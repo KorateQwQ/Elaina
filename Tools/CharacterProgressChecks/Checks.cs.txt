@@ -339,25 +339,25 @@ static class Checks
         character.CurrentLevel = 65;
         Check(lateSkill.Level == 12 && lateSkill.MaxLevel == 14, "Character leveling opens cap without granting learned levels");
         GameMain.player[0] = previousPlayer; GameMain.gameMenu = previousMenu;
-        var refundType = typeof(ElainaSkill).Assembly.GetType("伊蕾娜.ElainaModSkills.SkillForgetting")!;
-        var refund = refundType.GetMethod("Refund", flags)!;
-        int Refund(ElainaSkill skill) => (int)refund.Invoke(null, [skill, skill.Level])!;
+        var investment = typeof(ElainaSkill).GetProperty("PaidStudyPoints", BindingFlags.Instance | BindingFlags.NonPublic)!;
+        int Refund(ElainaSkill skill) => (int)investment.GetValue(skill)!;
         var cases = new (ElainaSkill Skill, int OldCost, int NewCost)[] {
             (new MagicMissileSkill(),5,10), (new WaterBallSkill(),15,30),
             (new 伊蕾娜.ElainaModSkills.Skills.Ice.ShardbindSkill(),20,30),
             (new 伊蕾娜.ElainaModSkills.Skills.Ice.IceConeSkill(),20,10) };
         foreach (var (skill, oldCost, newCost) in cases) {
             skill.DeserializeData(new TagCompound { ["Level"] = 4 });
-            Check(skill.Level == 4 && Refund(skill) == 3 * oldCost, "Old level and invested points preserved: " + skill.GetType().Name);
+            int initial = Leaves(skill.UnlockCondition).OfType<SkillPointUnlockCondition>().Sum(c => c.SkillPointCost);
+            Check(skill.Level == 4 && Refund(skill) == initial + 3 * oldCost, "Old first purchase and upgrade prices preserved: " + skill.GetType().Name);
             skill.Level++;
-            Check(Refund(skill) == 3 * oldCost + newCost, "New upgrades refund at the new price");
+            Check(Refund(skill) == initial + 3 * oldCost, "Granting a level without paying creates no refund");
             var tag = new TagCompound(); skill.SerializeData(tag);
             var restored = (ElainaSkill)Activator.CreateInstance(skill.GetType())!;
             restored.DeserializeData(tag);
             Check(Refund(restored) == Refund(skill), "Save/load preserves the old-price adjustment without repeating migration");
         }
         var fresh = new WaterBallSkill {Level = 4};
-        Check(Refund(fresh) == 90, "Fresh skills use only the new refund price");
+        Check(Refund(fresh) == 0, "Free grants have no paid investment");
     }
 
     static void CheckStudyCosts()
@@ -378,8 +378,7 @@ static class Checks
             Check(leaves.OfType<SkillPointUnlockCondition>().Sum(c => c.SkillPointCost) == unlock, id + " planned unlock cost");
             var items = leaves.OfType<ItemSkillUnlockCondition>().SelectMany(c => c.Items).ToArray();
             Check(skill is RecallSkill ? items.Length == 1 && items[0].ItemType == ItemID.RecallPotion && items[0].Stack == 1
-                : skill is WaterLaserSKill ? items.Length == 1 && items[0].ItemType == ModContent.ItemType<伊蕾娜.ElainaModSkills.item.WaterSpellbook>() && items[0].Stack == 1
-                : items.Length == 0, id + " required materials only: Recall potion or water spellbook");
+                : items.Length == 0, id + " only the recall potion is consumed");
             if (level > 1) {
                 Check(config.GetSkillLevelCap(config.Skills[id], 35) == level, id + " meat-pre progression nodes match budget");
                 var owned = new Skill();

@@ -23,7 +23,7 @@ public struct FireTornadoSpark
 public static class FireTornadoSparks
 {
     /// <summary>龙卷完全显现时每帧生成的火星数量</summary>
-    public const float SpawnPerFrame = 6f;
+    public static float SpawnPerFrame => 5f;
 
     // 龙卷可见轮廓（相对弹幕中心，像素，缩放 1）：底部、顶部高度与半径
     private const float BottomY = 320f;
@@ -32,6 +32,8 @@ public static class FireTornadoSparks
     private const float TopRadiusGain = 120f;
     // 轨道椭圆的纵向倾斜，正面略低，与气流圈的俯视角一致
     private const float OrbitTilt = 0.12f;
+    internal static float CenterHeightRatio => BottomY / Height;
+    internal static float HeightRatioFromPixels(float pixels) => pixels / Height;
 
     public static FireTornadoSpark Create(Random random)
     {
@@ -60,13 +62,18 @@ public static class FireTornadoSparks
     /// <summary>推进一帧，返回火星是否仍存活。</summary>
     public static bool Step(ref FireTornadoSpark spark)
     {
+        AdvanceOrbit(ref spark);
+        return spark.Age < spark.Life && spark.HeightRatio <= 1.25f;
+    }
+
+    internal static void AdvanceOrbit(ref FireTornadoSpark spark)
+    {
         spark.Age++;
         spark.Angle += spark.AngularSpeed;
         spark.HeightRatio += spark.Rise;
         spark.RadiusScale += spark.Outward;
         // 越往上越容易被甩出去
         spark.Outward *= 1.015f;
-        return spark.Age < spark.Life && spark.HeightRatio <= 1.25f;
     }
 
     /// <summary>是否位于龙卷正面（朝向镜头）。</summary>
@@ -105,7 +112,7 @@ public static class FireTornadoSparks
             new Vector2((motion.Length() * scale + thickness) / dot.Width, thickness / dot.Height), SpriteEffects.None, 0f);
     }
 
-    private static Vector2 Project(float angle, float heightRatio, float radiusScale)
+    internal static Vector2 Project(float angle, float heightRatio, float radiusScale)
     {
         float h = Math.Max(heightRatio, 0f);
         float radius = (BottomRadius + TopRadiusGain * MathF.Pow(h, 1.5f)) * radiusScale;

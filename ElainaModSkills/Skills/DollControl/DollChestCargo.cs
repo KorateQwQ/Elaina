@@ -81,6 +81,8 @@ public sealed partial class DollCommandPlayer
     {
         if (Player.TryGetModPlayer<global::伊蕾娜.ElainaModAlchemy.Gameplay.AlchemyRecipeDiscoveryPlayer>(out var discovery))
             discovery.Observe(item);
+        if (Player.TryGetModPlayer<Spellbooks.SpellPageReader>(out var pages))
+            pages.Observe(item);
         foreach (var (held, heldCarrier) in chestCargo)
         {
             if (heldCarrier != carrier || held.type != item.type || held.stack >= held.maxStack) continue;

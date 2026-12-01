@@ -14,13 +14,13 @@ namespace 伊蕾娜.ElainaModSkills.Skills.Ice;
 [SkillUIInfo(State = 7, Pixels = 500)]
 public class IceConeSkill : ElainaSkill
 {
-    protected override object[] SkillDescriptionArgs => [SkillValueText.Damage(GetConfiguredDamage(hitCount: 1), SkillValueKind.Ice), SkillHitBalance.IceConeBuildup, ShardbindSkill.NameFor(Player), (SkillHitBalance.IceConeWetDamageMultiplier - 1f) * 100f];
+    protected override object[] SkillDescriptionArgs => [SkillValueText.Damage(GetConfiguredDamage(hitCount: 1), SkillValueKind.Ice), SkillHitBalance.IceConeBuildup, (SkillHitBalance.IceConeWetDamageMultiplier - 1f) * 100f, KL.DamageSystem.ElementalStatusRules.WetToFreezeBuildupMultiplier];
     public override bool IsPassiveSkill => false;
 
-    // 当前 JSON 配置为血肉墙后开放（角色等级上限 40）；门槛由 unlockStageCap 决定，不要求实际等级达到上限。
     public override SkillUnlockCondition UnlockCondition { get; set; } =
-        new CompositeSkillUnlockCondition(DefaultUnlockCost, RequireConfiguredCharacterLevelCap(nameof(IceConeSkill), 25),
-            SkillUnlockCondition.ByItems(new SkillUnlockItem(ItemID.FrostCore, 1)));
+        StudyBook<Spellbooks.IceBookI>(DefaultUnlockCost);
+
+    public override string ConstellationRevealHint => SpellbookRevealHint<Spellbooks.IceBookI>();
 
 
     public override void Initialize()

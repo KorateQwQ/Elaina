@@ -25,15 +25,16 @@ public class FireLaserSkill : ElainaSkill
         return (float)((ratio + SkillHitBalance.FireLaserDomainBonusRatio) / ratio);
     }
 
-    private SkillUnlockCondition unlockCondition;
-    public override SkillUnlockCondition UnlockCondition
+    public override SkillUnlockCondition UnlockCondition { get; set; } =
+        StudyBook<Spellbooks.FireBookI>(DefaultUnlockCost);
+
+    public override string ConstellationRevealHint => SpellbookRevealHint<Spellbooks.FireBookI>();
+
+    public override (string Label, string Current, string Next, string Unit)[] GetConstellationUpgradePreview(int nextLevel)
     {
-        get => unlockCondition ??= new CompositeSkillUnlockCondition(DefaultUnlockCost,
-            SkillUnlockCondition.ByItems(new SkillUnlockItem(ModContent.ItemType<item.FlameSpellbook>(), 1)),
-            RequireConfiguredCharacterLevelCap(nameof(FireLaserSkill), 50),
-            new StageGateUnlockCondition((_, _) => NPC.downedMechBossAny, (_, _) => NPC.downedMechBossAny,
-                (_, _) => Language.GetTextValue("Conditions.DownedMechBossAny")));
-        set => unlockCondition = value;
+        int current = GetConfiguredDamage(skillLevel: Math.Max(1, nextLevel - 1));
+        int next = GetConfiguredDamage(skillLevel: nextLevel);
+        return [(UIText.LocalizeUI("Damage"), current.ToString(), next.ToString(), "")];
     }
 
     protected override object[] SkillDescriptionArgs

@@ -13,6 +13,65 @@ using GameMain = Terraria.Main;
 
 static partial class Checks
 {
+    static void CheckWindDiffusion()
+    {
+        var tornado = Attach(new 伊蕾娜.ElainaModSkills.Skills.Wind.WindTornado());
+        var wind = tornado.Projectile;
+        typeof(Projectile).GetField("_globals",All)!.SetValue(wind,new GlobalProjectile[] {wind.GetGlobalProjectile<ElementalGlobalProjectile>(),new KL.Utils.TimeStopManager.TimeStopGlobalProjectile()});
+        tornado.SetDefaults(); tornado.AI();
+        Check(wind.friendly && wind.penetrate == -1 && wind.usesLocalNPCImmunity && wind.localNPCHitCooldown == 10,
+            "the cast tornado can repeatedly hit enemies");
+        Check(tornado.Colliding(wind.Hitbox,wind.Hitbox) == true && tornado.Colliding(wind.Hitbox,new Microsoft.Xna.Framework.Rectangle(1000,1000,16,16)) == false,
+            "the tornado has a bounded area of contact");
+        var origin = new Microsoft.Xna.Framework.Vector2(20000, 20000);
+        NPC At(int index, float x, int root = -1) {
+            var npc = NpcFixture(index, root);
+            npc.width = npc.height = 16;
+            npc.Center = origin + new Microsoft.Xna.Framework.Vector2(x, 0);
+            return npc;
+        }
+        int fire = ModContent.BuffType<ElementalAffliction_Fire>(), wet = ModContent.BuffType<ElementalAffliction_Wet>();
+        int ice = ModContent.BuffType<ElementalAffliction_Freeze>();
+        float Progress(NPC npc, ElementType element) => npc.GetGlobalNPC<ElementalGlobalNPC>().GetCurrentAccumulation(element) ?? 0;
+        void Blow(NPC npc, int damage = 1) => Hit(npc, ElementType.Wind, damage, projectile: wind);
+        var source = At(90, 0); var body = At(91, 0, 90); var neighbor = At(92, 120); var distant = At(93, 250);
+        var damp = At(94, -100); damp.AddBuff(wet, 100);
+        var bystander = At(95, 64); bystander.friendly = true;
+        var secondSource = At(98,-70); secondSource.AddBuff(fire,2); var onlyNearSecond = At(99,-210);
+        Clock(30000); Blow(source);
+        Near(Progress(neighbor, ElementType.Fire), 0, "ordinary wind has no element to spread");
+        FireBurnNPC.ApplyPoints(FireBurnNPC.CaptureHit(neighbor)!.Value,0,94,1,1);
+        source.AddBuff(fire, 2); Blow(body, 0);
+        Near(source.buffTime[source.FindBuffIndex(fire)], 2, "zero damage cannot renew the source");
+        Blow(body, 5000); Blow(source); Blow(neighbor); Blow(secondSource);
+        Check(FireBurnNPC.IsBurning(neighbor), "wind completes existing buildup on a nearby enemy");
+        Near(source.buffTime[source.FindBuffIndex(fire)], FireBurnNPC.DurationTicks, "wind renews source across segments");
+        Near(Progress(damp,ElementType.Fire),3.6,"shared target receives one 6-point diffusion at replacement strength");
+        Near(Progress(distant,ElementType.Fire),0,"newly ignited receiver cannot relay in the same pulse");
+        Near(Progress(onlyNearSecond,ElementType.Fire),6,"a second independently burning direct target spreads into its own area");
+        Near(Progress(bystander,ElementType.Fire),0,"friendly NPCs do not receive wind buildup");
+        Clock(30010); Blow(neighbor);
+        Near(Progress(distant,ElementType.Fire),6,"next pulse may spread from newly ignited enemies");
+
+        source = At(90, 2000); neighbor = At(92, 2120); var frozen = At(96, 2050);
+        source.AddBuff(wet, 2); frozen.AddBuff(ice, 60);
+        Clock(30100); Blow(source);
+        Near(source.buffTime[source.FindBuffIndex(wet)],1800,"wind renews Wet");
+        Near(WaterProgress(neighbor),6,"airborne water applies fixed points without wind damage compensation");
+        Near(WaterProgress(frozen),0,"water diffusion cannot wet a frozen enemy");
+
+        source = At(90, 4000); neighbor = At(92, 4070); neighbor.AddBuff(wet, 30);
+        var fractured = At(97, 4030); FreezeCD(fractured,120);
+        source.AddBuff(ice, 20);
+        for (int i = 0; i < 14; i++) {
+            Clock((uint)(30200 + i*10)); Blow(source);
+            if (i == 0) Near(Progress(neighbor,ElementType.Ice),12,"diffused ice receives Wet catalysis once");
+        }
+        Near(source.buffTime[source.FindBuffIndex(ice)],80,"wind adds at most one second in a single freeze episode");
+        Check(ElementalStatusRules.IsFrozen(neighbor),"successive wind pulses can freeze neighbors");
+        Near(Progress(fractured,ElementType.Ice),0,"Frost Fracture blocks diffused ice");
+    }
+
     static void CheckStatusRules()
     {
         new ElementBuildUpSystem().Load();
@@ -71,20 +130,24 @@ static partial class Checks
         Check(WaterExposureNPC.IsWet(root) && !FireBurnNPC.IsBurning(root), "partial fire does not consume Wet");
         root.GetGlobalNPC<ElementalGlobalNPC>().SetCurrentAccumulation(ElementType.Ice, 70);
         Fire(root, 90);
+        Near(Progress(root, ElementType.Fire), 60, "Wet reduces two 50-point fire hits to 60 total");
+        Fire(root, 120);
         Check(FireBurnNPC.IsBurning(part) && !WaterExposureNPC.IsWet(root) && !part.HasBuff(wet), "ignition clears Wet across parts");
         Near(Progress(root, ElementType.Ice), 0, "ignition clears ice buildup");
         Near(Progress(root, ElementType.Water), 0, "ignition clears water buildup");
         var batch = new WaterExposureBatch();
         Check(batch.Capture(root), "water snapshot sees pre-hit Burning");
         Water(root, 180);
+        Near(Progress(root, ElementType.Water), 60, "a 100-point orb cannot immediately extinguish");
+        Water(root, 120);
         Check(!FireBurnNPC.IsBurning(part) && WaterExposureNPC.IsWet(part), "orb extinguishes and triggers Wet on same hit");
         Check(batch.Capture(part), "later body retains whole-orb Burning bonus");
 
         var consumed = NpcFixture(14); Fire(consumed, 180); Water(consumed, 10);
         Near(consumed.buffTime[consumed.FindBuffIndex(fire)], FireBurnNPC.DurationTicks, "partial water preserves burn duration");
-        Near(Progress(consumed, ElementType.Water), 100d / 18, "water accumulates on a burning target");
+        Near(Progress(consumed, ElementType.Water), 100d / 30, "water accumulates on a burning target");
         Fire(consumed, 10);
-        Near(Progress(consumed, ElementType.Water), 100d / 18, "renewing existing Burning does not clear new water buildup");
+        Near(Progress(consumed, ElementType.Water), 100d / 30, "renewing existing Burning does not clear new water buildup");
 
         var frozen = NpcFixture(15); var frozenPart = NpcFixture(16,15);
         Fire(frozen, 180);
@@ -101,14 +164,17 @@ static partial class Checks
         Check(!WaterExposureNPC.IsWet(frozen) && !WaterExposureNPC.IsWet(frozenPart), "frozen group cannot become Wet");
         Near(Progress(frozen, ElementType.Water), 0, "ordinary water cannot build up during freeze");
         Fire(frozen, 180);
+        Near(Progress(frozen, ElementType.Fire), 60, "frozen enemies resist replacement until ignition");
+        Fire(frozen, 120);
         Check(!frozen.HasBuff(ice) && !frozenPart.HasBuff(ice), "ignition thaws all parts immediately");
-        Near(frozen.GetFreezeCooldown(), 1500, "same-frame thaw starts thirty-second frost then deducts five seconds");
-        Near(frozenPart.GetFreezeCooldown(), 1500, "frost cooldown shared by body parts");
+        Near(frozen.GetFreezeCooldown(), 1680, "thaw deducts two seconds from the 40 effective points of the final hit");
+        Near(frozenPart.GetFreezeCooldown(), 1680, "frost cooldown shared by body parts");
         for (int i = 0; i < 60; i++) CooldownTick(frozen);
-        Near(frozen.GetFreezeCooldown(), 1410, "one burning second removes ninety frost ticks");
+        Near(frozen.GetFreezeCooldown(), 1590, "one burning second removes ninety frost ticks");
         Water(frozen, 180);
+        Water(frozen, 120);
         for (int i = 0; i < 60; i++) CooldownTick(frozen);
-        Near(frozen.GetFreezeCooldown(), 1350, "normal countdown resumes after extinguishing");
+        Near(frozen.GetFreezeCooldown(), 1530, "normal countdown resumes after extinguishing");
         Ice(frozen, 100);
         Near(Progress(frozen, ElementType.Ice), 0, "frost prevents stored ice buildup");
 
@@ -134,7 +200,7 @@ static partial class Checks
         Near(fractions.GetFreezeCooldown(), 0, "frost deduction clamps at zero");
         Check(fractions.IsFreezeAccumulating(), "ice buildup resumes after frost expires");
         var ongoing = NpcFixture(26); Fire(ongoing,180); Ice(ongoing,20); Fire(ongoing,10);
-        Near(Progress(ongoing,ElementType.Ice),20,"burn renewal preserves accumulated ice; only ignition clears it");
+        Near(Progress(ongoing,ElementType.Ice),12,"burn renewal preserves reduced ice buildup");
         var thaw = NpcFixture(27); Ice(thaw,100); Ice(thaw,100);
         CooldownTick(thaw);
         thaw.DelBuff(thaw.FindBuffIndex(ice));
@@ -190,11 +256,11 @@ static partial class Checks
         var stream = Attach(new WaterLaser());
         typeof(WaterLaser).GetField("primaryTarget",All)!.SetValue(stream,burning.whoAmI);
         mods = Modifiers(); stream.ModifyHitNPC(burning,ref mods);
-        Near(mods.SourceDamage.ApplyTo(100),110,"actual water stream receives ten percent bonus");
+        Near(mods.SourceDamage.ApplyTo(100),150,"actual water stream receives its burning bonus");
 
         int ignitions = 0;
         FireBurnSystem.Ignited += (_,_) => ignitions++;
-        var once = NpcFixture(22); Fire(once,180); Water(once,180); Fire(once,180);
+        var once = NpcFixture(22); Fire(once,180); Water(once,180); Water(once,120); Fire(once,180); Fire(once,120);
         Near(ignitions,1,"reignition never repeats first-ignition reward");
         var cooldownRoot = NpcFixture(23); var cooldownPart = NpcFixture(24,23); FreezeCD(cooldownRoot,1800);
         Clock(tick += 2);
@@ -218,11 +284,15 @@ static partial class Checks
         Clock(tick += 2);
         ordinary.GetGlobalNPC<ElementalGlobalNPC>().OnHitByElement(ElementType.Fire,ordinary,
             new NPC.HitInfo { Damage=5000, SourceDamage=5000 },0,1);
+        Near(Progress(ordinary,ElementType.Fire),60,"replacement also scales damage-derived fire buildup");
+        Fire(ordinary,120);
         Check(FireBurnNPC.IsBurning(ordinary) && !WaterExposureNPC.IsWet(ordinary),
             "ordinary elemental fire uses the same ignition transition");
         Clock(tick += 2);
         ordinary.GetGlobalNPC<ElementalGlobalNPC>().OnHitByElement(ElementType.Water,ordinary,
             new NPC.HitInfo { Damage=5000, SourceDamage=5000 },0,1);
+        Near(Progress(ordinary,ElementType.Water),60,"replacement also scales damage-derived water buildup");
+        Water(ordinary,120);
         Check(WaterExposureNPC.IsWet(ordinary) && !FireBurnNPC.IsBurning(ordinary),
             "ordinary elemental water uses the same Wet transition");
         var wetRoot = NpcFixture(31); var wetPart = NpcFixture(32,31);
@@ -245,8 +315,8 @@ static partial class Checks
         var parsed = 伊蕾娜.ElainaModSkills.SkillBalanceConfig.TryParse(File.ReadAllText(Path.Combine(rootDirectory,
             伊蕾娜.ElainaModSkills.SkillBalanceConfig.ResourcePath)),out var config,out var error);
         Check(parsed,"current skill balance parses: "+error);
-        Near(伊蕾娜.ElainaModSkills.SkillBalanceConfig.GetDpsRatio(config.Skills["IceConeSkill"],95),1.6,"ice cone current configured base DPS");
-        Near(伊蕾娜.ElainaModSkills.SkillBalanceConfig.GetDpsRatio(config.Skills["ShardbindSkill"],95),.1,"shardbind planned base DPS");
+        Near(伊蕾娜.ElainaModSkills.SkillBalanceConfig.GetDpsRatio(config.Skills["IceConeSkill"],95),1.1,"ice cone current configured base DPS");
+        Near(伊蕾娜.ElainaModSkills.SkillBalanceConfig.GetDpsRatio(config.Skills["ShardbindSkill"],95),.05,"shardbind current configured base DPS");
         CheckMultipartHealthBars();
         CheckElementalDamageOrder();
         CheckShardbindFinalBuildup();
@@ -341,6 +411,25 @@ static partial class Checks
         GameMain.netMode=NetmodeID.SinglePlayer; NpcFixture(181); Receive(NetmodeID.Server);
         Check(strikes==3 && relays==2,"slot reuse rejects both damage and points");
         GameMain.netMode=NetmodeID.SinglePlayer;
+
+        var windSource = NpcFixture(181); var recipient = NpcFixture(182);
+        windSource.Center = recipient.Center = new Microsoft.Xna.Framework.Vector2(31000, 31000);
+        windSource.AddBuff(ModContent.BuffType<ElementalAffliction_Wet>(),180);
+        var windPayload = StrikeSystem.GetMethod("Create",All)!.Invoke(null,[windSource,new ElementInfusion(ElementType.Wind),0]);
+        windPayload.GetType().GetProperty("WindPulse")!.SetValue(windPayload,123456ul);
+        void WriteWind() {
+            bytes.SetLength(0);
+            StrikeSystem.GetMethod("Write",All)!.Invoke(null,[writer,windSource.whoAmI,original,windPayload]);
+        }
+        WriteWind(); Receive(NetmodeID.MultiplayerClient);
+        Near(WaterProgress(recipient),0,"wind packet relay cannot diffuse on a client");
+        Receive(NetmodeID.Server); Receive(NetmodeID.Server);
+        WriteWind(); Receive(NetmodeID.Server);
+        Near(WaterProgress(recipient),6,"replayed and distinct strikes sharing a wire pulse diffuse only once");
+        windPayload.GetType().GetProperty("WindPulse")!.SetValue(windPayload,123457ul);
+        WriteWind(); Receive(NetmodeID.Server);
+        Near(WaterProgress(recipient),12,"independent wire pulse diffuses again");
+        GameMain.netMode=NetmodeID.SinglePlayer;
     }
 
     static void CheckMeleeBuildup(Player player)
@@ -358,6 +447,14 @@ static partial class Checks
         Near(root.GetGlobalNPC<ElementalGlobalNPC>().GetCurrentAccumulation(ElementType.Lightning) ?? 0, 8, "one enchanted swing across parts");
         state.UseAnimation(item, player); SwingHit(root);
         Near(root.GetGlobalNPC<ElementalGlobalNPC>().GetCurrentAccumulation(ElementType.Lightning) ?? 0, 16, "next swing attaches even on same tick");
+        var recipient = NpcFixture(185);
+        root.Center = body.Center = recipient.Center = new Microsoft.Xna.Framework.Vector2(34000,34000);
+        root.AddBuff(ModContent.BuffType<ElementalAffliction_Wet>(),60);
+        enchant.InfusionElement = ElementType.Wind;
+        state.UseAnimation(item,player); SwingHit(body); SwingHit(root);
+        Near(WaterProgress(recipient),6,"inherited melee wind shares one pulse across body hits");
+        state.UseAnimation(item,player); SwingHit(root);
+        Near(WaterProgress(recipient),12,"another swing can immediately diffuse again");
         enchant.InfusionElement = default;
     }
 

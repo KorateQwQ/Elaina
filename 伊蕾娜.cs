@@ -285,6 +285,7 @@ namespace 伊蕾娜
             DollMining,
             AlchemyRecipeDiscovery,
             RevealingRecipeChests,
+            SpellPageDiscovery,
         }
 
 
@@ -304,6 +305,9 @@ namespace 伊蕾娜
             int playernumber = reader.ReadInt32();
             switch (msgType)
             {
+                case MessageType.SpellPageDiscovery:
+                    ElainaModSkills.Spellbooks.SpellPageReader.Receive(reader, whoAmI, playernumber);
+                    break;
                 case MessageType.RevealingRecipeChests:
                     ElainaModAlchemy.Revealing.RevealingRecipeChests.HandlePacket(reader, playernumber);
                     break;

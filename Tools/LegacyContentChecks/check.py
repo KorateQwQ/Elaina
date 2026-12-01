@@ -33,7 +33,7 @@ assert 'Items/gItem.cs' not in compiled
 for name in ('魔力共享戒指', '白河豚项链', '妮可的冒险谭'):
     assert f'Items/accessories/{name}.cs' not in compiled
 assert 'Items/accessories/ElainaHat.cs' in compiled
-assert 'ElainaModSkills/Skills/Ice/IceCycleSystem.cs' in compiled
+assert 'ElainaModSkills/Skills/Ice/ShardbindSkill.cs' in compiled
 
 stream = io.BytesIO(Path(sys.argv[1]).read_bytes())
 def integer(): return struct.unpack('<i', stream.read(4))[0]
@@ -65,6 +65,15 @@ for path, size, compressed in entries:
         assert not ignored(path[:-7] + '.png'), f'Ignored texture in package: {path}'
 assert files[name + '.dll'] == (repo / f'bin/Debug/net8.0/{name}.dll').read_bytes()
 assert 'Items/accessories/ElainaHat.rawimg' in files
+book_art = ['WindBoundSpellbook', 'WaterBoundSpellbook', 'FireBoundSpellbook', 'IceBoundSpellbook']
+page_art = ['GaleTornPage', 'TidewornPage', 'ScorchedPage', 'RimeboundPage']
+for asset in book_art + page_art + [page + '2' for page in page_art] + ['ScorchedPage3']:
+    assert f'Items/魔法书/{asset}.rawimg' in files, asset
+for old in ('风', '水', '火焰', '寒冰', '雷电', '治疗'):
+    assert f'Items/魔法书/{old}魔法书.rawimg' not in files
+assert not any(path.startswith('Items/魔法书/') for path in compiled)
+assert not {'魔法书生成.cs', 'ElainaModSkills/item/WaterSpellbook.cs', 'ElainaModSkills/item/FlameSpellbook.cs'} & compiled
+print('PASS: four new covers and nine pages packaged; legacy books and their sources excluded.')
 print(f'PASS: {len(compiled)} compiled sources checked; legacy sources excluded from MSBuild and build.txt.')
 print(f'PASS: {len(files)} package entries checked; Projectiles/UI references absent; current DLL included.')
 print('PASS: retired accessories, gItem and temporary support assets absent; Elaina hat and KL freeze integration retained.')

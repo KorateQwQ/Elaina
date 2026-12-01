@@ -7,6 +7,7 @@ global using PlainSnippet = Terraria.GameContent.UI.Chat.PlainTagHandler.PlainSn
 global using Terraria;
 global using Terraria.Localization;
 using 伊蕾娜.System.Experience;
+using 伊蕾娜.Localization;
 using 伊蕾娜.ElainaModSkills;
 using Terraria.ID;
 using KL.SkillSystem;
@@ -356,19 +357,13 @@ namespace 伊蕾娜.ElainaModSkills
     // Use the production parser and bundled progression data for mastery gates.
     public static class SkillBalanceSystem
     {
-        public static readonly Dictionary<string, SkillBalanceEntry> Entries = Load();
-        private static Dictionary<string, SkillBalanceEntry> Load()
-        {
-            string json = File.ReadAllText(Path.Combine(PanelGame.Repo, SkillBalanceConfig.ResourcePath));
-            if (!SkillBalanceConfig.TryParse(json, out var config, out string error)) throw new Exception(error);
-            return config.Skills.ToDictionary(pair => pair.Key, pair => pair.Value);
-        }
+        public static readonly SkillBalanceConfig Config = SkillBalanceConfig.Parse(File.ReadAllText(Path.Combine(PanelGame.Repo, SkillBalanceConfig.ResourcePath)));
+        public static readonly Dictionary<string, SkillBalanceEntry> Entries = Config.Skills.ToDictionary(pair => pair.Key, pair => pair.Value);
         public static bool TryGetSkill(string id, out SkillBalanceEntry entry) => Entries.TryGetValue(id, out entry);
     }
 
     public abstract partial class ElainaSkill : ModSkill
     {
-        internal long LegacyUpgradeRefundAdjustment { get; set; }
         protected string SkillTexturePath => Fixtures.Icon(GetType().Name);
         public int ChargePointCost => SkillBalanceSystem.TryGetSkill(GetType().Name, out var entry) ? entry.EnergyCost : 0;
         public float MagicPointCost = 3;
@@ -384,6 +379,7 @@ namespace 伊蕾娜.ElainaModSkills
 // Isolated player fixtures. Production state, descriptions, layout and drawing are linked unchanged.
 [SkillUIInfo(State = 0, Pixels = 0)] public class AshenWitchSkill : 伊蕾娜.ElainaModSkills.ElainaSkill
 {
+    public override int MaxLevel => 1;
     public override bool IsPassiveSkill => true;
     public override bool IsToggleable => true;
     // Visual-only fixture shaped like AlchemySkill's level / EXP stats. Never used by the mod.
@@ -412,7 +408,7 @@ namespace 伊蕾娜.ElainaModSkills
 [SkillUIInfo(State = 1, Pixels = 100)] public class MagicBarrierSkill : AshenWitchSkill { public override Type[] PrerequisiteSkills => [typeof(AshenWitchSkill)]; protected override object[] SkillDescriptionArgs => [25f]; }
 [SkillUIInfo(State = 1, Pixels = 300)] public class WindBladeSkill : 伊蕾娜.ElainaModSkills.ElainaSkill
 {
-    protected override object[] SkillDescriptionArgs => [伊蕾娜.Localization.SkillValueText.Damage(95, 伊蕾娜.Localization.SkillValueKind.Magic)];
+    protected override object[] SkillDescriptionArgs => [伊蕾娜.Localization.SkillValueText.Damage(95, 伊蕾娜.Localization.SkillValueKind.Magic), Terraria.Localization.Language.GetTextValue("Mods.伊蕾娜.SkillInfo.Snippets.WindDiffusion", KL.DamageSystem.ElementalStatusRules.WindDiffusionPoints)];
     // Explicit free-upgrade fixture, independent of the current project default.
     public override SkillUnlockCondition GetConstellationUpgradeCondition(int level) => SkillUnlockCondition.None;
 }
@@ -433,10 +429,23 @@ internal static class SkillBalanceConfigForPreview
     }
 }
 [SkillUIInfo(State = 4, Pixels = 400)] public class WaterLaserSKill : 伊蕾娜.ElainaModSkills.ElainaSkill { protected override object[] SkillDescriptionArgs => [10f / 60f, 伊蕾娜.Localization.SkillValueText.Damage(96, 伊蕾娜.Localization.SkillValueKind.Water), 伊蕾娜.ElainaModSkills.SkillHitBalance.WaterStreamSplashDamageMultiplier * 100f, 1.25f, 伊蕾娜.ElainaModSkills.SkillHitBalance.WaterStreamBuildup, (伊蕾娜.ElainaModSkills.SkillHitBalance.WaterStreamBurningDamageMultiplier - 1f) * 100f]; }
-[SkillUIInfo(State = 6, Pixels = 600)] public class FireLaserSkill : 伊蕾娜.ElainaModSkills.ElainaSkill { public FireLaserSkill() { MagicPointCost = 10f / 6f; } protected override object[] SkillDescriptionArgs => [1f, 10f / 60f, 伊蕾娜.Localization.SkillValueText.Damage(95, 伊蕾娜.Localization.SkillValueKind.Fire), 10f / 6f, 100f / 18f, 40f, 10f]; }
+[SkillUIInfo(State = 6, Pixels = 600)] public class FireLaserSkill : 伊蕾娜.ElainaModSkills.ElainaSkill
+{
+    public FireLaserSkill() { MagicPointCost = 10f / 6f; }
+    // Unequipped preview character, using the production growth and damage curves.
+    private int GetConfiguredDamage(int skillLevel)
+    {
+        var config = SkillBalanceSystem.Config;
+        var entry = config.Skills[nameof(FireLaserSkill)];
+        int node = config.GetSkillCharacterLevel(entry, skillLevel);
+        return SkillBalanceConfig.ToHitDamage(config.GetSkillDamage(KL.Utils.KLDpsHelper.GetLevelDps(node), entry, node), entry.HitCount);
+    }
+    // LIVE_FIRE_DAMAGE_PREVIEW
+    protected override object[] SkillDescriptionArgs => [1f, 10f / 60f, SkillValueText.Damage(GetConfiguredDamage(Math.Max(1, Level)), SkillValueKind.Fire), 10f / 6f, 100f / 18f, 40f, 10f];
+}
 // Damage is a display fixture; fixed ice buildup follows the current production configuration.
-[SkillUIInfo(State = 7, Pixels = 500)] public class IceConeSkill : 伊蕾娜.ElainaModSkills.ElainaSkill { protected override object[] SkillDescriptionArgs => [伊蕾娜.Localization.SkillValueText.Damage(126, 伊蕾娜.Localization.SkillValueKind.Ice), 伊蕾娜.ElainaModSkills.SkillHitBalance.IceConeBuildup, Terraria.Localization.Language.GetTextValue("Mods.伊蕾娜.SkillInfo.SkillName.ShardbindSkill"), (伊蕾娜.ElainaModSkills.SkillHitBalance.IceConeWetDamageMultiplier - 1f) * 100f]; }
-[SkillUIInfo(State = 6, Pixels = 400)] public class ShardbindSkill : 伊蕾娜.ElainaModSkills.ElainaSkill { public ShardbindSkill() { MagicPointCost=250; } protected override object[] SkillDescriptionArgs => [伊蕾娜.Localization.SkillValueText.Damage(3600, 伊蕾娜.Localization.SkillValueKind.Ice), 伊蕾娜.ElainaModSkills.SkillHitBalance.ShardbindFinalBuildup, (伊蕾娜.ElainaModSkills.SkillHitBalance.ShardbindWetDamageMultiplier - 1f) * 100f]; }
+[SkillUIInfo(State = 7, Pixels = 500)] public class IceConeSkill : 伊蕾娜.ElainaModSkills.ElainaSkill { protected override object[] SkillDescriptionArgs => [伊蕾娜.Localization.SkillValueText.Damage(126, 伊蕾娜.Localization.SkillValueKind.Ice), 伊蕾娜.ElainaModSkills.SkillHitBalance.IceConeBuildup, (伊蕾娜.ElainaModSkills.SkillHitBalance.IceConeWetDamageMultiplier - 1f) * 100f, KL.DamageSystem.ElementalStatusRules.WetToFreezeBuildupMultiplier]; }
+[SkillUIInfo(State = 6, Pixels = 400)] public class ShardbindSkill : 伊蕾娜.ElainaModSkills.ElainaSkill { public ShardbindSkill() { MagicPointCost=250; } protected override object[] SkillDescriptionArgs => [伊蕾娜.Localization.SkillValueText.Damage(3600, 伊蕾娜.Localization.SkillValueKind.Ice), 伊蕾娜.ElainaModSkills.SkillHitBalance.ShardbindFinalBuildup, (伊蕾娜.ElainaModSkills.SkillHitBalance.ShardbindWetDamageMultiplier - 1f) * 100f, KL.DamageSystem.ElementalStatusRules.WetToFreezeBuildupMultiplier]; }
 [SkillUIInfo(State = 8, Pixels = 600)] public class FireBurstSkill : 伊蕾娜.ElainaModSkills.ElainaSkill { public FireBurstSkill() { MagicPointCost = 350; } protected override object[] SkillDescriptionArgs => [伊蕾娜.Localization.SkillValueText.Damage(900, 伊蕾娜.Localization.SkillValueKind.Fire), 350f, 1, 60f, 10f, 1f, 伊蕾娜.Localization.SkillValueText.Number(387, 伊蕾娜.Localization.SkillValueKind.Fire), 15f, 50, 50f]; }
 [SkillUIInfo(State = 12, Pixels = 400)] public class WaterBallSkill : 伊蕾娜.ElainaModSkills.ElainaSkill { public WaterBallSkill() { MagicPointCost=100; } protected override object[] SkillDescriptionArgs => [伊蕾娜.Localization.SkillValueText.Damage(1200, 伊蕾娜.Localization.SkillValueKind.Water), (伊蕾娜.ElainaModSkills.SkillHitBalance.WaterBallBurningDamageMultiplier - 1f) * 100f, 伊蕾娜.ElainaModSkills.SkillHitBalance.WaterBallBuildup, 1f]; }
 public class UnlistedSkill : 伊蕾娜.ElainaModSkills.ElainaSkill { }

@@ -56,7 +56,7 @@ internal sealed class ConstellationDetail
         Maxed = Owned && Level >= Max;
         if (!state.Discovered(node))
         {
-            if (state.Status(node) == "locked")
+            if (state.Status(node) is ("locked" or "hidden") && !string.IsNullOrWhiteSpace(node.ModSkill.ConstellationRevealHint))
             {
                 Heading(LocalizeUI("RevealRequirements"));
                 Paragraph(node.ModSkill.ConstellationRevealHint, DetailText);
@@ -172,11 +172,7 @@ internal sealed class ConstellationDetail
                 });
             }
         }
-        if (node.prereqs.Length > 0)
-        {
-            DotRule();
-            Relations(LocalizeUI("Prerequisites"), node.prereqs);
-        }
+        Relations(LocalizeUI("Prerequisites"), node.prereqs);
         // Only shown while a Book of Oblivion is carried; the two-step confirm lives in the state.
         if (Owned && state.ForgetBooks > 0)
         {
@@ -188,7 +184,7 @@ internal sealed class ConstellationDetail
                 d.Text(LocalizeUI("ForgetBooks", books), Width, 1, 10, Muted2, 1, 1.5f);
             });
             bool armed = state.ForgetArmed == node.id, possible = state.CanForget(node.id);
-            Paragraph(!possible ? LocalizeUI("ForgetAtFirstLevel")
+            Paragraph(!possible ? state.ForgetBlockedReason(node.id)
                 : armed ? LocalizeUI("ForgetConfirmPrompt", node.name)
                 : LocalizeUI("ForgetSummary", state.ForgetRefund(node.id)), armed ? new Color(214, 177, 155) : DetailText);
             if (possible)
@@ -231,6 +227,7 @@ internal sealed class ConstellationDetail
         {
             var related = ids.Distinct().ToArray();
             if (related.Length == 0) return;
+            DotRule();
             int relationLeft = (int)Math.Max(32, drawing.Measure(label, 10, 2) + 12);
             int columns = Math.Max(1, (Width - relationLeft) / 44);
             var actions = related.Select((id, i) => new ConstellationDetailAction(

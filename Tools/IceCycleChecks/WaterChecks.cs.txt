@@ -88,6 +88,7 @@ static partial class Checks
         burning.AddBuff(fire, 600); burningPart.AddBuff(fire, 600);
         var batch = new WaterExposureBatch();
         Check(batch.Capture(burning), "orb captures burning multiplier before reaction");
+        WaterHit(burning, 498, 120);
         WaterHit(burning, 500, 180);
         Check(!FireBurnNPC.IsBurning(burning) && !burningPart.HasBuff(fire), "orb extinguishes root and every body part");
         Check(WaterExposureNPC.IsWet(burning) && WaterProgress(burning)==0, "orb extinguishes and triggers Wet on the same hit");
@@ -98,20 +99,20 @@ static partial class Checks
         var burningStream = NpcFixture(118); burningStream.AddBuff(fire, 600);
         for(int i=1;i<=5;i++) WaterHit(burningStream, (uint)(600+i*12));
         Near(burningStream.buffTime[burningStream.FindBuffIndex(fire)], 600, "partial stream preserves existing burn duration");
-        Near(WaterProgress(burningStream), WaterExposureNPC.BuildupFromTicks(60), "stream builds Wet on the burning target");
+        Near(WaterProgress(burningStream), WaterExposureNPC.BuildupFromTicks(36), "stream builds reduced Wet on the burning target");
 
         var fireTarget = NpcFixture(119); var firePart = NpcFixture(120,119);
         WaterHit(fireTarget, 700, 180);
-        for(int i=1;i<=9;i++) {
+        for(int i=1;i<=16;i++) {
             Clock((uint)(700+i*18));
             var firePulse = new ElementBuildupBatch();
             fireTarget.GetGlobalNPC<FireBurnNPC>().ApplyExposure(fireTarget,0,18,1,false,firePulse);
             firePart.GetGlobalNPC<FireBurnNPC>().ApplyExposure(firePart,0,18,1,false,firePulse);
             Near(fireTarget.GetGlobalNPC<ElementalGlobalNPC>().GetCurrentAccumulation(ElementType.Fire) ?? 0,
-                i*10,"fire accumulates while Wet remains; body hit cannot duplicate attachment");
+                i*6,"fire accumulates while Wet remains; body hit cannot duplicate attachment");
         }
         Check(WaterExposureNPC.IsWet(fireTarget) && !FireBurnNPC.IsBurning(fireTarget), "partial fire preserves Wet");
-        Clock(880); fireTarget.GetGlobalNPC<FireBurnNPC>().ApplyExposure(fireTarget,0,18,1);
+        Clock(1006); fireTarget.GetGlobalNPC<FireBurnNPC>().ApplyExposure(fireTarget,0,18,1);
         Check(FireBurnNPC.IsBurning(fireTarget) && !WaterExposureNPC.IsWet(fireTarget), "threshold ignites and clears Wet");
         Capture("wet-cleared-by-ignition",fireTarget);
 
@@ -169,11 +170,11 @@ static partial class Checks
         var burning = NpcFixture(153); var wet = NpcFixture(154);
         int burnBuff = ModContent.BuffType<ElementalAffliction_Fire>(), wetBuff = ModContent.BuffType<ElementalAffliction_Wet>();
         burning.AddBuff(burnBuff, 900); wet.AddBuff(wetBuff, 1800);
-        for (int i = 1; i <= 18; i++) {
+        for (int i = 1; i <= 30; i++) {
             WaterHit(burning, (uint)(21000 + i * waterTicks), waterTicks);
             Clock((uint)(21000 + i * fireTicks));
             FireBurnNPC.ApplyBeamHit(FireBurnNPC.CaptureHit(wet)!.Value, 0, fireTicks, 1, 1);
-            if (i < 18) {
+            if (i < 30) {
                 Near(burning.buffTime[burning.FindBuffIndex(burnBuff)], 900, "partial water preserves Burning duration");
                 Near(wet.buffTime[wet.FindBuffIndex(wetBuff)], 1800, "partial fire preserves Wet duration");
             }
@@ -233,6 +234,7 @@ static partial class Checks
         var root=NpcFixture(140); var body=NpcFixture(141,140);
         int fire=ModContent.BuffType<ElementalAffliction_Fire>();
         root.AddBuff(fire,600); body.AddBuff(fire,600);
+        WaterHit(root,11998,120);
         var ball=Attach(new WaterBall { BurningDamageMultiplier=1.5f }); ball.Projectile.type=700; ball.Projectile.identity=500;
         ball.Projectile.GetGlobalProjectile<ElementalGlobalProjectile>().BeginBuildupBatch();
         Clock(12000);

@@ -15,9 +15,10 @@ namespace 伊蕾娜.ElainaModSkills.Skills.Wind;
 public class WindSlashSkill : ElainaSkill
 {
 
-    // 默认世吞／克脑后开放（角色等级上限 20）；具体门槛读取 JSON，不要求实际等级达到上限。
     public override SkillUnlockCondition UnlockCondition { get; set; } =
-        new CompositeSkillUnlockCondition(DefaultUnlockCost, RequireConfiguredCharacterLevelCap(nameof(WindSlashSkill), 20));
+        StudyBook<Spellbooks.WindBookI>(DefaultUnlockCost);
+
+    public override string ConstellationRevealHint => SpellbookRevealHint<Spellbooks.WindBookI>();
 
     /// <summary>风刃击退力度；原版按 knockBackResist 衰减，Boss 等免疫击退的敌人不受影响。</summary>
     private const float SlashKnockback = 6f;
@@ -50,8 +51,12 @@ public class WindSlashSkill : ElainaSkill
         return base.OnCast(source);
     }
 
+    internal static string DiffusionDescription => Terraria.Localization.Language.GetTextValue("Mods.伊蕾娜.SkillInfo.Snippets.WindDiffusion",
+        KL.DamageSystem.ElementalStatusRules.WindDiffusionPoints);
+
     protected override object[] SkillDescriptionArgs => new object[]
     {
         SkillValueText.Damage(GetConfiguredDamage(), SkillValueKind.Magic),
+        DiffusionDescription,
     };
 }

@@ -5,6 +5,14 @@ namespace 伊蕾娜.ElainaActions;
 
 public class Action_SimpleSlash : ElainaAction
 {
+    internal static int SwingStartFrame => 25;
+    internal static int RecoveryStartFrame => 35;
+    private static float RaiseTrailEndProgress => 0.65f;
+    internal int FirstDownstrokeTrailFrame => (int)(RaiseTrailEndProgress * (TotalFrame - 1)) + 1;
+    private readonly SlashTrailActionNode slashTrail;
+
+    internal Vector2 RaisedStarCenter(Player player) => slashTrail.GetSegmentEndPosition(player, 0);
+
     public override bool UseItemTime => true;
 
     protected override bool DrawWandTrail => false;
@@ -13,7 +21,8 @@ public class Action_SimpleSlash : ElainaAction
 
     public Action_SimpleSlash() : base(45)
     {
-        AddNode(new SlashTrailActionNode(0, 45, CreateSlashTrailSegments()))
+        slashTrail = new SlashTrailActionNode(0, TotalFrame, CreateSlashTrailSegments());
+        AddNode(slashTrail)
             .AddNode(new ArmActionNode(
                 0,
                 15,
@@ -24,23 +33,23 @@ public class Action_SimpleSlash : ElainaAction
                 -1.8f))
             .AddNode(new ArmActionNode(
                 15,
-                25,
+                SwingStartFrame,
                 ActionArmType.Front,
                 Player.CompositeArmStretchAmount.ThreeQuarters,
                 Player.CompositeArmStretchAmount.Quarter,
                 -1.8f,
                 -2.0f))
             .AddNode(new ArmActionNode(
-                25,
-                35,
+                SwingStartFrame,
+                RecoveryStartFrame,
                 ActionArmType.Front,
                 Player.CompositeArmStretchAmount.Quarter,
                 Player.CompositeArmStretchAmount.Full,
                 -2.0f,
                 1.0f))
             .AddNode(new ArmActionNode(
-                35,
-                45,
+                RecoveryStartFrame,
+                TotalFrame,
                 ActionArmType.Front,
                 Player.CompositeArmStretchAmount.Full,
                 Player.CompositeArmStretchAmount.Full,
@@ -55,7 +64,7 @@ public class Action_SimpleSlash : ElainaAction
             new SlashTrailActionNode.SlashTrailSegment
             {
                 StartProgress = 0f,
-                EndProgress = 0.65f,
+                EndProgress = RaiseTrailEndProgress,
                 StartPosition = new Vector2(-14f, 35f),
                 EndPosition = new Vector2(44f, -12f),
                 ControlPointA = new Vector2(-8f, 48f),
@@ -66,13 +75,13 @@ public class Action_SimpleSlash : ElainaAction
                 ProgressMap =
                 {
                     new SlashTrailActionNode.ProgressKey(0f, 0f),
-                    new SlashTrailActionNode.ProgressKey(0.3f / 0.65f, 0.75f),
+                    new SlashTrailActionNode.ProgressKey(0.3f / RaiseTrailEndProgress, 0.75f),
                     new SlashTrailActionNode.ProgressKey(1f, 1.25f)
                 }
             },
             new SlashTrailActionNode.SlashTrailSegment
             {
-                StartProgress = 0.65f,
+                StartProgress = RaiseTrailEndProgress,
                 EndProgress = 1f,
                 StartPosition = new Vector2(44f, -12f),
                 EndPosition = new Vector2(-42f, 18f),

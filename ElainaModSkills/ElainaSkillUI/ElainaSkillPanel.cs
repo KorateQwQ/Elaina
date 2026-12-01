@@ -49,6 +49,14 @@ public class ElainaSkillPanel : SkillPanelUI
         return Main.LocalPlayer.GetModPlayer<ElainaSkillModPlayer>();
     }
 
+    public override bool TryUnlockPanelSkill(Skill skill)
+    {
+        var player = GetSkillPlayer();
+        if (skill?.BasicStatus != Skill.SKillBasicStatus.Lock || !skill.ModSkill.TryUnlockSkill(player)) return false;
+        player.UnlockSkill(skill);
+        return true;
+    }
+
     protected override SkillToolTip CreateSkillToolTip()
     {
         return new ElainaSkillToolTip();

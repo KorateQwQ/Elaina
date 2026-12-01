@@ -57,7 +57,7 @@ static class Checks
         var p = new Projectile { whoAmI = index, type = ProjectileID.WoodenArrowFriendly, active = true, identity = index + 100, owner = owner };
         SetEntity(type, p);
         typeof(Projectile).GetProperty("ModProjectile", All)!.SetValue(p, type);
-        typeof(Projectile).GetField("_globals", All)!.SetValue(p, new GlobalProjectile[] { new FireWindState(), new ElementalGlobalProjectile() });
+        typeof(Projectile).GetField("_globals", All)!.SetValue(p, new GlobalProjectile[] { new ElementalGlobalProjectile() });
         GameMain.projectile[index] = p;
         return p;
     }
@@ -68,7 +68,7 @@ static class Checks
         for (int i=0;i<GameMain.npc.Length;i++) GameMain.npc[i] = new NPC { whoAmI=i };
         for (int i=0;i<GameMain.projectile.Length;i++) GameMain.projectile[i] = new Projectile { whoAmI=i };
         var mod = new CheckMod();
-        Register(mod, new FireBurnNPC()); Register(mod, new WaterExposureNPC()); Register(mod, new FireWindState()); Register(mod, new ElementalGlobalProjectile()); Register(mod, new ElementalAffliction_Fire()); Register(mod, new ElementalAffliction_Wet()); Register(mod, new ElementalAffliction_Freeze());
+        Register(mod, new FireBurnNPC()); Register(mod, new WaterExposureNPC()); Register(mod, new ElementalGlobalProjectile()); Register(mod, new ElementalAffliction_Fire()); Register(mod, new ElementalAffliction_Wet()); Register(mod, new ElementalAffliction_Freeze());
         // 元素进度实际同步/状态代码；跳过其仅用于游戏渲染的 Load 资源请求。
         var elementTemplate = new ElementalGlobalNPC();
         typeof(ModType).GetProperty("Mod",All)!.SetValue(elementTemplate,mod);
@@ -286,19 +286,7 @@ static class Checks
         Check(!interrupted.HasBuff<ElementalAffliction_Fire>(), "remote client cannot authoritatively ignite");
         GameMain.netMode=NetmodeID.SinglePlayer;
 
-        var blade=Proj(0,new WindSlash()); var first=Npc(3); var next=Npc(4);
-        typeof(FireCyclePlayer).GetMethod("SpreadFire",All)!.Invoke(null,[new FireBurnHit(first.whoAmI,first.GetGlobalNPC<FireBurnNPC>().InstanceId,first.whoAmI,first.GetGlobalNPC<FireBurnNPC>().InstanceId,FireBurnNPC.IsBurning(GameMain.npc[first.whoAmI])),0,blade.type,blade.identity]);
-        Check(!first.HasBuff<ElementalAffliction_Fire>(), "clean wind does not ignite");
-        typeof(FireCyclePlayer).GetMethod("SpreadFire",All)!.Invoke(null,[new FireBurnHit(lateBody.whoAmI,lateBody.GetGlobalNPC<FireBurnNPC>().InstanceId,lateBody.whoAmI,lateBody.GetGlobalNPC<FireBurnNPC>().InstanceId,FireBurnNPC.IsBurning(GameMain.npc[lateBody.whoAmI])),0,blade.type,blade.identity]);
-        typeof(FireCyclePlayer).GetMethod("SpreadFire",All)!.Invoke(null,[new FireBurnHit(next.whoAmI,next.GetGlobalNPC<FireBurnNPC>().InstanceId,next.whoAmI,next.GetGlobalNPC<FireBurnNPC>().InstanceId,FireBurnNPC.IsBurning(GameMain.npc[next.whoAmI])),0,blade.type,blade.identity]);
-        Check(blade.GetGlobalProjectile<FireWindState>().CarriesFire && next.HasBuff<ElementalAffliction_Fire>(), "burning contact carries fire to subsequent targets");
-        var stale=Npc(5); int generation=stale.GetGlobalNPC<FireBurnNPC>().InstanceId;
-        stale=Npc(5);
-        typeof(FireCyclePlayer).GetMethod("SpreadFire",All)!.Invoke(null,[new FireBurnHit(5,generation,5,generation,FireBurnNPC.IsBurning(GameMain.npc[5])),0,blade.type,blade.identity]);
-        Check(!stale.HasBuff<ElementalAffliction_Fire>(), "same-type NPC slot reuse rejects late hit");
-        var clean=Proj(1,new WindSlash());
-        typeof(FireCyclePlayer).GetMethod("SpreadFire",All)!.Invoke(null,[new FireBurnHit(stale.whoAmI,stale.GetGlobalNPC<FireBurnNPC>().InstanceId,stale.whoAmI,stale.GetGlobalNPC<FireBurnNPC>().InstanceId,FireBurnNPC.IsBurning(GameMain.npc[stale.whoAmI])),0,clean.type,clean.identity]);
-        Check(!stale.HasBuff<ElementalAffliction_Fire>(), "separate wind starts clean");
+        // Wind diffusion is exercised through StrikeProjectile in IceCycleChecks.CheckWindDiffusion.
 
         using var stream=new MemoryStream(); using var writer=new BinaryWriter(stream);
         state.SendExtraAI(npc, new Terraria.ModLoader.IO.BitWriter(),writer); stream.Position=0;

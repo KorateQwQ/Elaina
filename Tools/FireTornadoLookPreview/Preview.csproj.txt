@@ -9,8 +9,19 @@
   </PropertyGroup>
   <ItemGroup>
     <Compile Include="Program.cs" />
+    <FrameworkReference Include="Microsoft.AspNetCore.App" />
+    <Compile Include="$(ElainaPath)/Tools/FireTornadoLookPreview/Live.cs.txt" />
+    <Compile Include="$(ElainaPath)/ElainaModSkills/Skills/Fire/ButterflySettings.cs" />
+    <Compile Include="$(ElainaPath)/ElainaModSkills/Skills/Fire/FireButterflyTuning.cs" />
+    <Compile Include="$(ElainaPath)/Tools/FireTornadoLookPreview/Finale.cs.txt" />
     <Compile Include="$(KLPath)/Drawing/TornadoLayers.cs" />
     <Compile Include="$(ElainaPath)/ElainaModSkills/Skills/Fire/FireTornadoSparks.cs" />
+    <Compile Include="$(ElainaPath)/ElainaModSkills/Skills/Fire/FireTornadoOpening.cs" />
+    <Compile Include="$(ElainaPath)/ElainaModSkills/Skills/Fire/FireTornadoShell.cs" />
+    <Compile Include="$(ElainaPath)/ElainaModSkills/Skills/Fire/FireTornadoOpeningDrawing.cs" />
+    <Compile Include="$(ElainaPath)/ElainaModSkills/Skills/Fire/FireTornadoAirflow.cs" />
+    <Compile Include="$(ElainaPath)/ElainaModSkills/Skills/Fire/FireTornadoButterfly.cs" />
+    <Compile Include="$(ElainaPath)/ElainaModSkills/Skills/Fire/FireButterflyDrawing.cs" />
     <Reference Include="FNA" HintPath="$(TmlPath)/Libraries/FNA/1.0.0/FNA.dll" />
     <Reference Include="Microsoft.CodeAnalysis" HintPath="$(MSBuildSDKsPath)/../Roslyn/bincore/Microsoft.CodeAnalysis.dll" />
     <Reference Include="Microsoft.CodeAnalysis.CSharp" HintPath="$(MSBuildSDKsPath)/../Roslyn/bincore/Microsoft.CodeAnalysis.CSharp.dll" />

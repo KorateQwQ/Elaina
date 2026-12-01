@@ -1,0 +1,238 @@
+global using DewBloomCompiler = Program;
+using Microsoft.Xna.Framework;
+using Microsoft.Xna.Framework.Graphics;
+using Microsoft.Xna.Framework.Graphics.PackedVector;
+using SDL2;
+using static System.MathF;
+
+internal sealed class ButterflyPreview : Game
+{
+    const int Width = 720, Height = 448, Fps = 30;
+    static float CycleSeconds => 6f;
+    static int Count => 9;
+    static float OrbitWidth => 207f;
+    static float OrbitDepth => 132f;
+    static float Rise => 251f;
+    static float WingLength => 35f;
+    static float StrokeRadius => 1.4f;
+    static float CloseupSeconds => 4f;
+    static float CloseupWingLength => 89f;
+    static float CameraZ => 740f;
+    static Color Backdrop => new(23, 28, 42);
+
+    readonly string kl, output;
+    // A single pen contour around both lobes. The short return stroke divides the two wings.
+    static readonly Vector2[] Outline = Curve(new(0.015f, 0.12f),
+        new(.22f,.36f), new(.63f,.84f), new(.92f,.85f),
+        new(1.14f,.87f), new(.97f,.35f), new(.80f,.15f),
+        new(.73f,.07f), new(.66f,.035f), new(.60f,.01f),
+        new(.77f,-.11f), new(.70f,-.32f), new(.49f,-.47f),
+        new(.27f,-.64f), new(.14f,-.46f), new(.015f,-.12f));
+    static readonly Vector2[] Division = Curve(new(.60f,.01f), new(.43f,-.045f), new(.18f,.065f), new(.022f,.045f));
+    static readonly Vector2[] Axis = Curve(new(0,-.34f), new(0,-.12f), new(0,.10f), new(0,.27f));
+    static readonly Vector2[] Antenna = Curve(new(0,.25f), new(.025f,.33f), new(.064f,.37f), new(.12f,.40f));
+    readonly Vector2[] projected = new Vector2[Outline.Length];
+    readonly VertexPositionTexture[] strip = new VertexPositionTexture[Outline.Length * 2];
+    Texture2D ink;
+    BasicEffect material;
+    SpriteBatch batch;
+    RenderTarget2D scene;
+    DewBloomReplay bloom;
+
+    static void Main(string[] args)
+    {
+        System.Runtime.InteropServices.NativeLibrary.Load(Path.Combine(Environment.SystemDirectory, "d3d11.dll"));
+        using var preview = new ButterflyPreview(args[0], args[1]);
+        preview.RunOneFrame();
+    }
+
+    ButterflyPreview(string kl, string output)
+    {
+        this.kl = kl;
+        this.output = output;
+        _ = new GraphicsDeviceManager(this) { PreferredBackBufferWidth = Width, PreferredBackBufferHeight = Height,
+            GraphicsProfile = GraphicsProfile.HiDef, SynchronizeWithVerticalRetrace = false };
+        IsFixedTimeStep = false;
+        SDL.SDL_HideWindow(Window.Handle);
+        AssertHidden();
+    }
+
+    void AssertHidden()
+    {
+        var flags = (SDL.SDL_WindowFlags)SDL.SDL_GetWindowFlags(Window.Handle);
+        if (!flags.HasFlag(SDL.SDL_WindowFlags.SDL_WINDOW_HIDDEN) || flags.HasFlag(SDL.SDL_WindowFlags.SDL_WINDOW_SHOWN))
+            throw new InvalidOperationException("Offline preview window became visible.");
+    }
+
+    protected override void LoadContent()
+    {
+        AssertHidden();
+        batch = new SpriteBatch(GraphicsDevice);
+        bloom = new DewBloomReplay(GraphicsDevice, batch, Services, kl);
+        ink = MakePen();
+        scene = new RenderTarget2D(GraphicsDevice, Width, Height, false, SurfaceFormat.Color, DepthFormat.None,
+            0, RenderTargetUsage.PreserveContents);
+        material = new BasicEffect(GraphicsDevice) { TextureEnabled = true, Texture = ink,
+            Projection = Matrix.CreateOrthographicOffCenter(0, Width, Height, 0, 0, 1) };
+    }
+
+    static Vector2[] Curve(Vector2 start, params Vector2[] controls)
+    {
+        var points = new List<Vector2> { start };
+        for (int k = 0; k < controls.Length; k += 3)
+        {
+            for (int i = 1; i <= 16; i++)
+            {
+                float t = i / 16f, s = 1 - t;
+                points.Add(s*s*s*start + 3*s*s*t*controls[k] + 3*s*t*t*controls[k+1] + t*t*t*controls[k+2]);
+            }
+            start = controls[k+2];
+        }
+        return points.ToArray();
+    }
+
+    Texture2D MakePen()
+    {
+        // Transverse coverage of one stroke. All light outside the ribbon comes from KL.
+        const int samples = 64;
+        var pixels = new HalfVector4[samples];
+        for (int i = 0; i < samples; i++)
+        {
+            float distance = Abs(2f * i / (samples - 1) - 1);
+            float coverage = 1 - MathHelper.SmoothStep(0, 1, Math.Clamp((distance - .30f) / .70f, 0, 1));
+            float core = 1 - distance;
+            pixels[i] = new HalfVector4(3.1f * coverage, (.43f + .72f * core) * coverage,
+                (.06f + .38f * core * core) * coverage, coverage);
+        }
+        var texture = new Texture2D(GraphicsDevice, samples, 1, false, SurfaceFormat.HalfVector4);
+        texture.SetData(pixels);
+        return texture;
+    }
+
+    record struct Flight(Vector3 Center, Vector3 Forward, Vector3 Right, Vector3 Normal,
+        float Flap, float Size, float Opacity);
+
+    static Vector3 Position(int id, float age)
+    {
+        float phase = id * 2.39996f;
+        float angle = phase + age * Tau * (0.83f + 0.09f * (id % 5)) + 0.2f * Sin(age * Tau * 2 + phase);
+        float radius = 0.71f + 0.08f * (id % 4) + age * 0.17f;
+        return new Vector3(OrbitWidth * radius * Cos(angle) + 12 * Sin(3 * angle + phase),
+            Rise * (age - 0.5f) + 17 * Sin(2 * angle + phase) + 5 * Sin(7 * angle),
+            OrbitDepth * radius * Sin(angle) + 11 * Cos(3 * angle - phase));
+    }
+
+    static Flight Pose(int id, float seconds)
+    {
+        float age = (seconds / CycleSeconds + (id + 0.42f) / Count) % 1f;
+        float phase = id * 2.39996f;
+        Vector3 center = Position(id, age);
+        Vector3 tangent = Vector3.Normalize(Position(id, age + 0.001f) - Position(id, age - 0.001f));
+        Vector3 forward = Vector3.Normalize(tangent + Vector3.Up * 1.20f);
+        Vector3 right = Vector3.Normalize(Vector3.Cross(Vector3.Up, new Vector3(tangent.X, 0, tangent.Z)));
+        right = Vector3.Transform(right, Matrix.CreateFromAxisAngle(forward, 0.32f * Sin(age * Tau * 3 + phase)));
+        Vector3 normal = Vector3.Normalize(Vector3.Cross(right, forward));
+        float beat = Tau * (age * (14 + id % 5) + 0.10f * Sin(Tau * age * 2 + phase)) + phase;
+        float fade = MathHelper.SmoothStep(0, 1, Math.Clamp(Math.Min(age, 1 - age) / 0.105f, 0, 1));
+        return new Flight(center, forward, right, normal, beat, WingLength * (0.79f + 0.095f * (id % 5)), fade);
+    }
+
+    static Flight Solo(float seconds)
+    {
+        float a = Tau * seconds / CloseupSeconds;
+        var orientation = Matrix.CreateFromYawPitchRoll(.18f + 1.23f * Sin(a), -.33f + .16f * Cos(a*2), .33f + .21f * Sin(a*2));
+        return new Flight(new Vector3(29*Sin(a), 9*Sin(2*a), 30*Cos(a)), orientation.Up, orientation.Right,
+            orientation.Backward, 6*a - .85f + .25f * Sin(a), CloseupWingLength, 1);
+    }
+
+    void Stroke(Flight p, Vector2[] path, int side, float weight, bool flap = true)
+    {
+        for (int i = 0; i < path.Length; i++)
+        {
+            var uv = path[i];
+            float angle = flap ? .48f + .80f * Sin(p.Flap - .35f * uv.X + .17f * uv.Y) : 0;
+            var span = side * Cos(angle) * p.Right + Sin(angle) * p.Normal;
+            var world = p.Center + p.Size * (uv.X * span + uv.Y * p.Forward);
+            projected[i] = new Vector2(Width, Height) / 2 + new Vector2(world.X, -world.Y) * (CameraZ / (CameraZ - world.Z));
+        }
+        float radius = StrokeRadius * Sqrt(p.Size / WingLength) * weight * CameraZ / (CameraZ - p.Center.Z);
+        for (int i = 0; i < path.Length; i++)
+        {
+            Vector2 tangent = projected[Math.Min(path.Length-1,i+1)] - projected[Math.Max(0,i-1)];
+            float taper = .54f + .46f * Min(1, Math.Min(i, path.Length-1-i) / 5f);
+            Vector2 edge = new Vector2(-tangent.Y, tangent.X) * (taper * radius / Max(.0001f, tangent.Length()));
+            strip[2*i] = new(new Vector3(projected[i] - edge, 0), new(0,.5f));
+            strip[2*i+1] = new(new Vector3(projected[i] + edge, 0), new(1,.5f));
+        }
+        material.CurrentTechnique.Passes[0].Apply();
+        GraphicsDevice.DrawUserPrimitives(PrimitiveType.TriangleStrip, strip, 0, 2 * path.Length - 2);
+    }
+
+    void Wings(Flight p, int side)
+    {
+        Stroke(p, Outline, side, 1f);
+        Stroke(p, Division, side, .75f);
+    }
+
+    void Particles(float time, bool solo)
+    {
+        GraphicsDevice.BlendState = BlendState.AlphaBlend;
+        GraphicsDevice.DepthStencilState = DepthStencilState.None;
+        GraphicsDevice.RasterizerState = RasterizerState.CullNone;
+        GraphicsDevice.SamplerStates[0] = SamplerState.LinearClamp;
+        IEnumerable<Flight> flights = solo ? [Solo(time)] : Enumerable.Range(0, Count).Select(i => Pose(i, time)).OrderBy(p => p.Center.Z);
+        foreach (var p in flights)
+        {
+            material.Alpha = p.Opacity;
+            material.DiffuseColor = Vector3.One * (0.94f + 0.12f * p.Center.Z / OrbitDepth);
+            int far = p.Right.Z > 0 ? -1 : 1;
+            Wings(p, far);
+            Stroke(p, Axis, 1, 1.05f, false);
+            Stroke(p, Antenna, -1, .56f, false);
+            Stroke(p, Antenna, 1, .56f, false);
+            Wings(p, -far);
+        }
+    }
+
+    void Render(float time, bool glow, bool solo = false)
+    {
+        AssertHidden();
+        GraphicsDevice.SetRenderTarget(scene);
+        GraphicsDevice.Clear(Backdrop);
+        bloom.Draw(scene, Matrix.Identity, () => Particles(time, solo), glow);
+        GraphicsDevice.SetRenderTarget(null);
+    }
+
+    void Save(string name)
+    {
+        using var file = File.Create(Path.Combine(output, name));
+        scene.SaveAsPng(file, Width, Height);
+    }
+
+    protected override void Draw(GameTime gameTime)
+    {
+        AssertHidden();
+        Render(0, false);
+        Save("without-bloom.png");
+        int frames = (int)MathF.Round(CycleSeconds * Fps);
+        for (int i = 0; i < frames; i++)
+        {
+            Render((float)i / Fps, true);
+            Save($"frames/{i:D3}.png");
+        }
+        int closeups = (int)MathF.Round(CloseupSeconds * Fps);
+        for (int i = 0; i < closeups; i++)
+        {
+            Render((float)i / Fps, true, true);
+            Save($"closeup/{i:D3}.png");
+        }
+        File.WriteAllLines(Path.Combine(output, "frame-counts.txt"), [frames.ToString(), closeups.ToString()]);
+        Console.WriteLine($"Exported {frames} flight frames and {closeups} close-ups.");
+    }
+
+    protected override void UnloadContent()
+    {
+        bloom.Dispose(); material.Dispose(); scene.Dispose(); ink.Dispose(); batch.Dispose();
+        base.UnloadContent();
+    }
+}

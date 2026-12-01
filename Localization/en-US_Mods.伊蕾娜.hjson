@@ -54,6 +54,96 @@ Buffs: {
 }
 
 Items: {
+	GaleTornPage: {
+		DisplayName: Gale-Torn Page Ⅰ
+		Tooltip: ""
+	}
+
+	WindBookI: {
+		DisplayName: Wind Spellbook Ⅰ
+		Tooltip: Study {$Mods.伊蕾娜.SkillInfo.SkillName.WindSlashSkill}
+	}
+
+	GaleTornPage2: {
+		DisplayName: Gale-Torn Page Ⅱ
+		Tooltip: ""
+	}
+
+	WindBookII: {
+		DisplayName: Wind Spellbook Ⅱ
+		Tooltip: Study {$Mods.伊蕾娜.SkillInfo.SkillName.WindSlashSkill}, {$Mods.伊蕾娜.SkillInfo.SkillName.WindTornadoSkill}
+	}
+
+	TidewornPage: {
+		DisplayName: Tideworn Page Ⅰ
+		Tooltip: ""
+	}
+
+	WaterBookI: {
+		DisplayName: Water Spellbook Ⅰ
+		Tooltip: Study {$Mods.伊蕾娜.SkillInfo.SkillName.WaterLaserSKill}
+	}
+
+	TidewornPage2: {
+		DisplayName: Tideworn Page Ⅱ
+		Tooltip: ""
+	}
+
+	WaterBookII: {
+		DisplayName: Water Spellbook Ⅱ
+		Tooltip: Study {$Mods.伊蕾娜.SkillInfo.SkillName.WaterLaserSKill}, {$Mods.伊蕾娜.SkillInfo.SkillName.WaterBallSkill}
+	}
+
+	ScorchedPage: {
+		DisplayName: Scorched Page Ⅰ
+		Tooltip: ""
+	}
+
+	FireBookI: {
+		DisplayName: Fire Spellbook Ⅰ
+		Tooltip: Study {$Mods.伊蕾娜.SkillInfo.SkillName.FireLaserSkill}
+	}
+
+	ScorchedPage2: {
+		DisplayName: Scorched Page Ⅱ
+		Tooltip: ""
+	}
+
+	FireBookII: {
+		DisplayName: Fire Spellbook Ⅱ
+		Tooltip: Study {$Mods.伊蕾娜.SkillInfo.SkillName.FireLaserSkill}, {$Mods.伊蕾娜.SkillInfo.SkillName.FireBurstSkill}
+	}
+
+	ScorchedPage3: {
+		DisplayName: Scorched Page Ⅲ
+		Tooltip: ""
+	}
+
+	FireBookIII: {
+		DisplayName: Fire Spellbook Ⅲ
+		Tooltip: Study {$Mods.伊蕾娜.SkillInfo.SkillName.FireLaserSkill}, {$Mods.伊蕾娜.SkillInfo.SkillName.FireBurstSkill}, {$Mods.伊蕾娜.SkillInfo.SkillName.FireTornadoSkill}
+	}
+
+	RimeboundPage: {
+		DisplayName: Rimebound Page Ⅰ
+		Tooltip: ""
+	}
+
+	IceBookI: {
+		DisplayName: Ice Spellbook Ⅰ
+		Tooltip: Study {$Mods.伊蕾娜.SkillInfo.SkillName.IceConeSkill}
+	}
+
+	RimeboundPage2: {
+		DisplayName: Rimebound Page Ⅱ
+		Tooltip: ""
+	}
+
+	IceBookII: {
+		DisplayName: Ice Spellbook Ⅱ
+		Tooltip: Study {$Mods.伊蕾娜.SkillInfo.SkillName.IceConeSkill}, {$Mods.伊蕾娜.SkillInfo.SkillName.ShardbindSkill}
+	}
+
 	FlameSpellbook: {
 		DisplayName: Flame Spellbook
 		Tooltip: Used to learn Flame Beam or Flame Burst
@@ -65,7 +155,7 @@ Items: {
 			'''
 			A book on letting a spell fade from memory
 			While carried, a Forget option appears in the skill notebook's details
-			Returns a learned skill to level 1 and refunds the Study Points spent on its upgrades
+			Forget a skill and recover all Study Points spent learning and upgrading it
 			'''
 	}
 
@@ -418,6 +508,7 @@ Keybinds: {
 }
 
 Conditions: {
+	HoldSpellbook: Carry {0} or a higher-tier spellbook of the same school
 	IsElaina: Using Elaina character
 	Flame: Not yet learned flame
 	Freeze: Not yet learned freeze
@@ -435,7 +526,6 @@ Wand: {
 }
 
 Broom.CantUse: An ordinary broom
-IsElaina: Mods.伊蕾娜.IsElaina
 DamageClasses.ElainaBasicDamage.DisplayName: "[c/ff16e5:Elaina's Basic Attack Power] "
 
 ResourceDisplaySets: {
@@ -495,9 +585,5 @@ Terms: {
 			'''
 	}
 
-	WaterSpellbook.Description:
-		'''
-		The spellbook needed to study {$Mods.伊蕾娜.SkillInfo.SkillName.WaterLaserSKill}.
-		Crafted by hand while holding a {$ItemName.WaterBolt}, which is not consumed.
-		'''
+	WaterSpellbook.Description: Craft by hand with a {$ItemName.Book} and a {$Mods.伊蕾娜.Items.TidewornPage.DisplayName}.
 }

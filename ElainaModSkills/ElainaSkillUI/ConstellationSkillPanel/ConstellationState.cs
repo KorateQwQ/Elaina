@@ -289,7 +289,9 @@ internal sealed class ConstellationState
         Refresh();
         if (!CanUpgrade(id)) return false;
         var node = Find(id);
+        int before = Points;
         if (UpgradeCondition(id)?.TryUnlock(_player, node.ModSkill) != true) return false;
+        node.ModSkill.PaidStudyPoints += before - Points;
         node.ModSkill.TryLevelUp();
         _player.OnSkillsUpdated();
         Refresh();
@@ -299,7 +301,9 @@ internal sealed class ConstellationState
     internal string ForgetArmed;
     internal int ForgetBooks => SkillForgetting.Books(_player);
     internal bool CanForget(string id) => IsCurrentPlayer && IsLearned(id) && SkillForgetting.CanForget(_player, Resolve(id));
-    internal int ForgetRefund(string id) => IsLearned(id) && Resolve(id).ModSkill is ElainaSkill skill ? SkillForgetting.Refund(skill, Level(id)) : 0;
+    internal int ForgetRefund(string id) => IsLearned(id) && Resolve(id).ModSkill is ElainaSkill skill ? skill.PaidStudyPoints : 0;
+    internal string ForgetBlockedReason(string id) => SkillForgetting.LearnedDependent(_player, Resolve(id)) is { } dependent
+        ? LocalizeUI("ForgetDependent", Find(dependent.GetType().FullName)?.name ?? dependent.GetType().Name) : LocalizeUI("UnequipOnCooldown", Find(id).name);
     internal bool Forget(string id, out int refund)
     {
         refund = 0;
@@ -308,6 +312,7 @@ internal sealed class ConstellationState
         if (!CanForget(id) || !SkillForgetting.TryForget(_player, Resolve(id), out refund)) return false;
         _player.OnSkillsUpdated();
         Refresh();
+        Select(id);
         return true;
     }
     internal bool Toggle(string id)

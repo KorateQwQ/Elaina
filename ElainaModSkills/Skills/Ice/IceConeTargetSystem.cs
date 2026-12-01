@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using KL.SkillSystem;
 using KL.ActionsSystem;
+using KL.DamageSystem;
 using 伊蕾娜.ElainaActions;
 using Terraria.UI;
 using 伊蕾娜.ElainaModSkills.ElainaSkillUI.ConstellationSkillPanel;
@@ -10,17 +11,18 @@ using 伊蕾娜.Items;
 namespace 伊蕾娜.ElainaModSkills.Skills.Ice;
 
 /// <summary>
-/// 冰凌锁在鼠标附近优先锁定 Boss，同类优先锁定最大生命值高的敌人，
+/// 冰凌锁和冰锥术在鼠标附近优先锁定 Boss，同类优先锁定最大生命值高的敌人，
 /// 并在目标身上绘制「寒霜菱形框」准星（Effects/Content/IceReticle.fx）。
 /// </summary>
 public class IceConeTargetSystem : ModSystem
 {
     // 鼠标到敌人碰撞箱的最大锁定距离（世界像素）
-    private const float LockRange = 400f;
+    private static float LockRange => 400f;
     // 已锁定的目标放宽保持距离，避免在边界来回闪烁
-    private const float KeepRangeMultiplier = 1.15f;
+    private static float KeepRangeMultiplier => 1.15f;
 
     private static int targetIndex = -1;
+    private static NPC frozenTarget;
     private static readonly ConstellationUIClock visualClock = new();
     private static ReticlePresentation hover;
     private static bool VisualsActive => !Main.dedServ && !Main.gameMenu && Main.hasFocus && !Main.hideUI && !Main.gamePaused;
@@ -53,13 +55,27 @@ public class IceConeTargetSystem : ModSystem
         return hover;
     }
 
-    /// <summary>独立冰凌锁或冰锥快捷锁定期间的准星目标；未追踪时返回 null。</summary>
-    public static NPC LockedTarget => CanTrack && targetIndex >= 0 && IsValidTarget(Main.npc[targetIndex]) ? Main.npc[targetIndex] : null;
+    /// <summary>快捷冰凌锁准备期间优先显示其目标，冰锥本身仍只瞄准冻结敌人。</summary>
+    public static NPC LockedTarget => !CanTrack ? null : SelectedSkill switch
+    {
+        ShardbindSkill => targetIndex >= 0 && IsValidTarget(Main.npc[targetIndex]) ? Main.npc[targetIndex] : null,
+        IceConeSkill => QuickCastAction?.QuickCastTarget ?? (frozenTarget != null
+            && IsValidTarget(frozenTarget) && ElementalStatusRules.IsFrozen(frozenTarget) ? frozenTarget : null),
+        _ => null
+    };
 
     /// <summary>优先沿用准星锁定，否则按同样规则即时查找一次。</summary>
-    public static NPC ResolveTarget() => CanTrack ? LockedTarget ?? FindTarget(Main.MouseWorld, -1) : null;
+    public static NPC ResolveTarget() => CanTrack && SelectedSkill is ShardbindSkill
+        ? LockedTarget ?? FindTarget(Main.MouseWorld, -1) : null;
 
-    public static NPC FindTarget(Vector2 mouseWorld, int currentIndex)
+    internal static NPC ResolveFrozenTarget()
+    {
+        return frozenTarget = FindTarget(Main.MouseWorld, frozenTarget?.whoAmI ?? -1, frozenOnly: true);
+    }
+
+    public static NPC FindTarget(Vector2 mouseWorld, int currentIndex) => FindTarget(mouseWorld, currentIndex, frozenOnly: false);
+
+    public static NPC FindTarget(Vector2 mouseWorld, int currentIndex, bool frozenOnly)
     {
         NPC best = null;
         float bestDistance = float.MaxValue;
@@ -71,6 +87,8 @@ public class IceConeTargetSystem : ModSystem
             bool isCurrent = npc.whoAmI == currentIndex;
             float distance = DistanceToHitbox(mouseWorld, npc);
             if (distance > (isCurrent ? LockRange * KeepRangeMultiplier : LockRange))
+                continue;
+            if (frozenOnly && !ElementalStatusRules.IsFrozen(npc))
                 continue;
 
             // 优先级相同才比较碰撞箱距离，完全相同时保留已有锁定。
@@ -99,14 +117,16 @@ public class IceConeTargetSystem : ModSystem
 
     private static bool CanTrack => !Main.dedServ && !Main.gameMenu
         && Main.LocalPlayer is { active: true, dead: false, ghost: false }
-        && Main.LocalPlayer.HeldItem.ModItem is ElainaWand
-        && (ShardbindSelected() || QuickCastAction is { CanReleaseQuickCast: true, QuickCastTarget: not null });
+        && Main.LocalPlayer.HeldItem.ModItem is ElainaWand;
 
-    private static bool ShardbindSelected()
+    private static ModSkill SelectedSkill
     {
-        List<Skill> skills = ElainaSkillModPlayer.GetActiveSkill;
-        int index = ElainaSkillModPlayer.CurrentSkillIndex;
-        return index >= 0 && index < skills.Count && skills[index]?.ModSkill is ShardbindSkill;
+        get
+        {
+            List<Skill> skills = ElainaSkillModPlayer.GetActiveSkill;
+            int index = ElainaSkillModPlayer.CurrentSkillIndex;
+            return index >= 0 && index < skills.Count ? skills[index]?.ModSkill : null;
+        }
     }
 
     public override void OnWorldUnload()
@@ -119,6 +139,7 @@ public class IceConeTargetSystem : ModSystem
     private static void ResetTracking()
     {
         targetIndex = -1;
+        frozenTarget = null;
     }
 
 
@@ -133,8 +154,10 @@ public class IceConeTargetSystem : ModSystem
             return;
         }
 
-        NPC target = ShardbindSelected() ? FindTarget(Main.MouseWorld, targetIndex) : QuickCastAction?.QuickCastTarget;
-        targetIndex = target?.whoAmI ?? -1;
+        ModSkill skill = SelectedSkill;
+        targetIndex = skill is ShardbindSkill ? FindTarget(Main.MouseWorld, targetIndex)?.whoAmI ?? -1 : -1;
+        if (skill is not IceConeSkill) frozenTarget = null;
+        else if (QuickCastAction is not { IsAiming: true }) ResolveFrozenTarget();
     }
 
     public override void ModifyInterfaceLayers(List<GameInterfaceLayer> layers)

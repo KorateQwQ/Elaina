@@ -41,6 +41,8 @@ public sealed class Action_IceCone : ElainaAction
     private float worldAimRotation;
     private float lastSentAimRotation;
     private int framesSinceAimSync;
+    private NPC frozenTarget;
+    internal bool IsAiming => !ending;
     private NPC quickCastTarget;
     private uint quickCastTargetSerial;
 
@@ -166,7 +168,7 @@ public sealed class Action_IceCone : ElainaAction
     {
         if (owner.whoAmI != Main.myPlayer) return false;
         if (!CanReleaseQuickCast || owner.HeldItem.ModItem is not ElainaWand
-            || !ShardbindSkill.TryGetEquipped(owner, out var skill) || !skill.CanPrepareQuickCast())
+            || !ShardbindSkill.TryGetEquipped(owner, out var skill) || !skill.HasCastResources())
         {
             quickCastTarget = null;
             return false;
@@ -219,9 +221,20 @@ public sealed class Action_IceCone : ElainaAction
             _ => GetSpawnPosition(),
             damage,
             2f,
-            _ => GetShotDirection(worldAimRotation.ToRotationVector2(), GetSpawnPosition(),
-                owner.MountedCenter + worldAimRotation.ToRotationVector2() * AimDistance) * 35f,
-            projectile => projectile.GetGlobalProjectile<ElementalGlobalProjectile>().InfusionElement = new(ElementType.Ice, buildup));
+            _ => GetLaunchDirection(GetSpawnPosition()) * 35f,
+            projectile =>
+            {
+                projectile.GetGlobalProjectile<ElementalGlobalProjectile>().InfusionElement = new(ElementType.Ice, buildup);
+                if (frozenTarget != null && projectile.ModProjectile is IceConeProj cone)
+                    cone.LockOn(frozenTarget);
+            });
+    }
+
+    private Vector2 GetLaunchDirection(Vector2 spawnPosition)
+    {
+        Vector2 forward = worldAimRotation.ToRotationVector2();
+        return frozenTarget != null ? (frozenTarget.Center - spawnPosition).SafeNormalize(forward)
+            : GetShotDirection(forward, spawnPosition, owner.MountedCenter + forward * AimDistance);
     }
 
     // mouseWorld 接收调用方构造的固定距离虚拟目标，保留原有轻微偏转和上限。
@@ -326,7 +339,8 @@ public sealed class Action_IceCone : ElainaAction
         if (ending || owner.whoAmI != Main.myPlayer)
             return;
 
-        worldAimRotation = (Main.MouseWorld - owner.MountedCenter).ToRotation();
+        frozenTarget = IceConeTargetSystem.ResolveFrozenTarget();
+        worldAimRotation = ((frozenTarget?.Center ?? Main.MouseWorld) - owner.MountedCenter).ToRotation();
         if (Main.netMode == Terraria.ID.NetmodeID.SinglePlayer)
             return;
 

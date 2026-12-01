@@ -2,6 +2,7 @@ param(
     [ValidateSet('zh-Hans','en-US')][string]$Culture = 'zh-Hans',
     [switch]$LocalizationOnly,
     [switch]$FireOnly,
+    [switch]$DetailSectionsOnly,
     [switch]$IceWaterOnly,
     [switch]$ResolutionOnly,
     [switch]$NodeLabelsOnly,
@@ -76,6 +77,7 @@ $playerSource = [IO.File]::ReadAllText((Join-Path $repo '../KL/SkillSystem/KLSki
 $stateSource = [IO.File]::ReadAllText((Join-Path $repo 'System/ElainaStatePlayer.cs'))
 $skillPlayerSource = [IO.File]::ReadAllText((Join-Path $repo 'ElainaModSkills/ElainaSkillModPlayer.cs'))
 $members = @{
+    '// LIVE_FIRE_DAMAGE_PREVIEW' = [regex]::Match([IO.File]::ReadAllText("$repo/ElainaModSkills/Skills/Fire/FireLaserSkill.cs"), '(?ms)^    public override \(string Label, string Current, string Next, string Unit\)\[\] GetConstellationUpgradePreview\(int nextLevel\)\s*\{.*?^    \}').Value
     '// LIVE_MAX_LEVEL' = [regex]::Match($modSkillSource, '(?m)^    public virtual int MaxLevel =>[^\r\n]+').Value
     '// LIVE_TRY_LEVEL_UP' = [regex]::Match($modSkillSource, '(?s)    public virtual void TryLevelUp\(\)\s*\{.*?\n    \}').Value
     '// LIVE_SKILL_MAX_LEVEL' = [regex]::Match($skillSource, '(?m)^    public int MaxLevel =>[^\r\n]+').Value
@@ -116,7 +118,9 @@ $null = Add-Item 'Compile' "$repo/ElainaModSkills/Skills/Heal/HealSkill.Values.c
 $null = Add-Item 'Compile' "$repo/ElainaModSkills/Skills/Alchemy/AlchemySkill.Values.cs"
 $null = Add-Item 'Compile' "$repo/ElainaModAlchemy/Gameplay/AlchemyEfficiency.cs"
 $null = Add-Item 'Compile' "$repo/ElainaModSkills/SkillHitBalance.cs"
+$null = Add-Item 'Compile' "$repo/../KL/DamageSystem/ElementalStatusRules.Balance.cs"
 $null = Add-Item 'Compile' "$repo/ElainaModSkills/SkillBalanceConfig.cs"
+$null = Add-Item 'Compile' "$repo/../KL/Utils/KLDpsHelper.cs"
 $null = Add-Item 'Compile' "$repo/ElainaModSkills/SkillStageGate.cs"
 $null = Add-Item 'Compile' "$repo/ElainaModSkills/SkillForgetting.cs"
 $null = Add-Item 'Compile' "$repo/ElainaModSkills/CombatSkillProgression.cs"
@@ -142,6 +146,7 @@ $project.Save((Join-Path $out 'Preview.csproj'))
 $previewArgs = @($repo, (Join-Path $Tml '../Terraria/Content'), $Culture, "--tml=$Tml")
 if ($LocalizationOnly) { $previewArgs += '--localization-only' }
 if ($FireOnly) { $previewArgs += '--fire-only' }
+if ($DetailSectionsOnly) { $previewArgs += '--detail-sections-only' }
 if ($IceWaterOnly) { $previewArgs += '--ice-water-only' }
 if ($ResolutionOnly) { $previewArgs += '--resolution-only' }
 if ($NodeLabelsOnly) { $previewArgs += '--node-labels-only' }

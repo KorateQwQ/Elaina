@@ -1,0 +1,205 @@
+using KL.ActionsSystem;
+using KL.Utils;
+using Microsoft.Xna.Framework;
+using Microsoft.Xna.Framework.Graphics;
+using MonoMod.RuntimeDetour;
+using SDL2;
+using Terraria;
+using Terraria.DataStructures;
+using Terraria.ID;
+using 伊蕾娜.ElainaActions;
+using 伊蕾娜.ElainaModSkills.Skills.Ice;
+using GameMain = Terraria.Main;
+
+static partial class Checks
+{
+    sealed class ShardbindPosePreview : Game
+    {
+        delegate void DrawStar(ref PlayerDrawSet draw, Vector2 center, float progress);
+        readonly Player player;
+        public bool Exported { get; private set; }
+
+        public ShardbindPosePreview(Player player)
+        {
+            this.player = player;
+            _ = new GraphicsDeviceManager(this);
+            IsFixedTimeStep = false;
+            SDL.SDL_HideWindow(Window.Handle);
+            CheckHidden();
+        }
+
+        void CheckHidden() => Check(((SDL.SDL_WindowFlags)SDL.SDL_GetWindowFlags(Window.Handle)
+            & (SDL.SDL_WindowFlags.SDL_WINDOW_SHOWN | SDL.SDL_WindowFlags.SDL_WINDOW_HIDDEN))
+            == SDL.SDL_WindowFlags.SDL_WINDOW_HIDDEN, "Offline pose window stays hidden");
+
+        protected override void Draw(GameTime gameTime)
+        {
+            CheckHidden();
+            using var file = File.OpenRead(Path.Combine(rootDirectory, "Items/魔杖.png"));
+            using var wand = Texture2D.FromStream(GraphicsDevice, file);
+            typeof(ElainaAction).GetField("wandTex", All)!.SetValue(null, wand);
+            using var rpc = new Hook(typeof(KLNetModule).GetMethod("RPC")!,
+                (string type, int instance, string method, object[] parameters,
+                    KLNetModule.NetSendType destination, int ignoreClient, int owner) => { });
+            int burst = ShardbindSequence.BurstTick;
+            int[] samples = [24, 29, 55, 65, 100, burst - 10, burst - 3, burst];
+            const int cell = 112, scale = 2;
+            using var sheet = new RenderTarget2D(GraphicsDevice, samples.Length * cell * scale, 4 * cell * scale);
+            GraphicsDevice.SetRenderTarget(sheet);
+            GraphicsDevice.Clear(new Color(160, 173, 190));
+            using var batch = new SpriteBatch(GraphicsDevice);
+            using var pixel = new Texture2D(GraphicsDevice, 1, 1);
+            pixel.SetData(new[] { Color.White });
+            batch.Begin(SpriteSortMode.Deferred, BlendState.AlphaBlend, SamplerState.PointClamp,
+                DepthStencilState.None, RasterizerState.CullNone, null, Matrix.CreateScale(scale));
+            var actions = player.GetModPlayer<ActionModPlayer>();
+            var referencePlayer = GameMain.player[1];
+            var referenceActions = referencePlayer.GetModPlayer<ActionModPlayer>();
+            var reference = new Action_SimpleSlash();
+            reference.OnStart(referenceActions);
+            // 在正式提交入口截取几何与星芒参数，不依赖世界 Bloom 队列。
+            var submit = typeof(ElainaAction).GetMethod("SubmitActionVisuals", All)!;
+            var points = typeof(ElainaTrailSnapshot).GetField("points", All)!;
+            var color = typeof(ElainaTrailSnapshot).GetField("color", All)!;
+            var sample = typeof(ElainaAction).GetMethod("UpdateWandTrail", All)!;
+            Vector2[] trail = [];
+            Vector2[] motion = [];
+            (Vector2 Center, float Progress)? star = null;
+            using var captureTrail = new Hook(typeof(ElainaTrailSnapshot).GetMethod("RequestDraw")!,
+                (ElainaTrailSnapshot snapshot, float opacity) => {
+                    var vertices = (Vector2[])points.GetValue(snapshot)!;
+                    if ((Color)color.GetValue(snapshot)! == ElainaTrailVisualStyle.DefaultWandTrailColor) motion = vertices;
+                    else trail = vertices;
+                });
+            using var captureStar = new Hook(typeof(ElainaTrailVisualStyle).GetMethod("DrawDefaultStar")!,
+                (DrawStar)((ref PlayerDrawSet draw, Vector2 center, float progress) => star = (center, progress)));
+
+            (DrawData Wand, Vector2[] Trail, (Vector2, float)? Star, Vector2[] Motion) Capture(ElainaAction clip, ActionModPlayer actor, int frame)
+            {
+                var draw = new PlayerDrawSet { DrawDataCache = new List<DrawData>() };
+                trail = []; motion = []; star = null;
+                submit.Invoke(clip, [actor, frame]);
+                clip.Draw(actor, ref draw, frame, clip.GetProgress(frame), ActionDrawLayerType.OverPlayer);
+                clip.Draw(actor, ref draw, frame, clip.GetProgress(frame), ActionDrawLayerType.UnderArm);
+                return (draw.DrawDataCache.Single(), trail, star, motion);
+            }
+
+            var advance = typeof(ActionModPlayer).GetMethod("UpdateCurrentAction", All)!;
+            void DrawTrace(Vector2[] vertices, Vector2 offset)
+            {
+                for (int i = 1; i < vertices.Length; i++)
+                {
+                    Vector2 delta = vertices[i] - vertices[i - 1];
+                    if (delta == Vector2.Zero) continue;
+                    batch.Draw(pixel, offset + vertices[i - 1], null, new Color(176, 48, 153),
+                        MathF.Atan2(delta.Y, delta.X), Vector2.Zero, new Vector2(delta.Length(), 1.5f), SpriteEffects.None, 0);
+                }
+            }
+            player.bodyFrame = referencePlayer.bodyFrame = new Rectangle(0, 0, 40, 56);
+            foreach (int facing in new[] { 1, -1 })
+            {
+                player.direction = -facing;
+                referencePlayer.direction = facing;
+                reference.Update(referenceActions, 34, reference.GetProgress(34));
+                float originalImpact = referencePlayer.itemRotation;
+                var action = new Action_Shardbind();
+                int token = facing + 5;
+                typeof(ActionModPlayer).GetMethod("StartActionLocal", All)!.Invoke(actions,
+                    [action, true, facing == 1 ? 0f : MathHelper.Pi, token]);
+                Check(player.direction == facing, "Turn toward cast target on startup");
+                var target = NpcFixture(0);
+                target.Center = player.MountedCenter + new Vector2(160 * facing, 0);
+                var source = Attach(new ShardbindProj());
+                source.BindTarget(target, target.GetGlobalNPC<IceboundNPC>().SpawnSerial);
+                typeof(ShardbindProj).GetProperty("CastActionToken", All)!.SetValue(source, token);
+                int wall = 0, columns = 0, bursts = 0;
+                float previousLength = 0f;
+                using var damage = new Hook(typeof(Projectile).GetMethod("Damage", Type.EmptyTypes)!,
+                    (Projectile p) => {
+                        if (p.ai[1] != burst) return;
+                        bursts++;
+                        Near(player.itemRotation, originalImpact, "Original downstroke endpoint in final damage callback");
+                    });
+                while (actions.HasAction)
+                {
+                    Check(++wall < 420, "Cast finishes after recovery");
+                    // 等待定点时也要能跟随目标换边。水平重合时保留上一朝向。
+                    bool crossing = wall is >= 38 and <= 45 || facing < 0 && wall is >= 96 and <= 103;
+                    int expectedDirection = crossing ? -facing : facing;
+                    int elapsed = (int)source.Projectile.ai[1];
+                    if (elapsed is >= 48 and < 65 or >= 136 and < 156 || facing < 0 && wall is >= 160 and < 178)
+                        player.position += new Vector2(2 * facing, elapsed < 56 ? -1 : 0);
+                    referencePlayer.position = player.position;
+                    if (target.active)
+                        target.Center = player.MountedCenter + new Vector2(wall == 40 ? 0 : 160 * expectedDirection, 0);
+                    if (facing < 0 && wall == 213)
+                    {
+                        target.active = false;
+                        target.Center = player.MountedCenter + new Vector2(-160 * facing, 0);
+                    }
+                    player.direction = -expectedDirection;
+                    advance.Invoke(actions, null);
+                    if (!actions.HasAction || wall == 1) continue;
+                    // 与游戏一致：PostUpdatePlayers 在本帧弹幕 AI 之前采样一次。
+                    sample.Invoke(action, null);
+                    // 左向样本故意让定点迟到超过整个正常动作时长。
+                    GameMain.netMode = facing < 0 && wall < 202 ? NetmodeID.MultiplayerClient : NetmodeID.SinglePlayer;
+                    source.AI();
+                    Check(player.direction == expectedDirection, "Cast follows target or last strike position despite opposing movement");
+                    referencePlayer.direction = expectedDirection;
+                    int t = (int)source.Projectile.ai[1];
+                    int originalFrame = t < 25 ? t : t < burst - 9 ? 24 : Math.Min(44, 34 + t - burst);
+                    reference.Update(referenceActions, originalFrame, reference.GetProgress(originalFrame));
+                    Check(player.compositeFrontArm.Equals(referencePlayer.compositeFrontArm), "Original arm angle and stretch");
+                    var actual = Capture(action, actions, actions.CurrentActionFrame);
+                    var original = Capture(reference, referenceActions, originalFrame);
+                    Check(actual.Wand.Equals(original.Wand), "Original wand transform and grip");
+                    Check(actual.Star == original.Star && actual.Star.HasValue, "Original star position and progress");
+                    if (t is >= 50 and <= 65 || t == 150 || facing < 0 && wall == 175)
+                    {
+                        Check(actual.Motion.Length >= 2 && actual.Motion[0] == actual.Star.Value.Item1,
+                            "Moving hold trail starts on the visible wand star, even while the seal is delayed");
+                        Check((actual.Motion[0].X - actual.Motion[^1].X) * facing > 0, "Older world samples follow behind the moving wand");
+                    }
+                    if (t == 100) Check(actual.Motion.Length >= 2 && actual.Motion.All(p => p == actual.Motion[0]),
+                        "Stopping drains the entire movement trail");
+                    if (t < 24 || originalFrame >= 29) Check(actual.Motion.Length == 0, "Only the original arc is drawn outside the hold and handoff");
+                    if (wall == 38 || wall == 46) Check(actual.Motion.Length < 2, "Turning starts a fresh trajectory");
+                    if (t >= 29 && originalFrame < 29)
+                        Check(actual.Trail.Length == 0, "Raised wand submits no lingering arc, including delayed seal");
+                    else if (t <= 28 && t > 24)
+                    {
+                        var retiring = Capture(reference, referenceActions, t);
+                        Check(actual.Trail.SequenceEqual(retiring.Trail), "Original raised arc keeps retracting");
+                    }
+                    else Check(actual.Trail.SequenceEqual(original.Trail), "Original moving slash trail geometry");
+                    if (t is >= 24 and <= 28)
+                    {
+                        float length = Vector2.Distance(actual.Trail[0], actual.Trail[^1]);
+                        if (t > 24) Check(length <= previousLength, "Raised arc never regrows");
+                        if (t == 28) Near(length, 0, "Raised arc fully retracts before disappearing");
+                        previousLength = length;
+                    }
+                    if (columns >= samples.Length || t != samples[columns]) continue;
+                    CheckHidden();
+                    var offset = new Vector2((columns + .5f) * cell, (facing > 0 ? .5f : 2.5f) * cell);
+                    original.Wand.position += offset - referencePlayer.MountedCenter;
+                    actual.Wand.position += offset + new Vector2(0, cell) - player.MountedCenter;
+                    DrawTrace(original.Trail, offset);
+                    DrawTrace(actual.Trail, offset + new Vector2(0, cell));
+                    DrawTrace(actual.Motion, offset + new Vector2(0, cell) - player.MountedCenter);
+                    original.Wand.Draw(batch);
+                    actual.Wand.Draw(batch);
+                    columns++;
+                }
+                Check(columns == samples.Length, "Captured complete timeline");
+                Check(bursts == 1, "Checked one real final damage pulse");
+            }
+            batch.End();
+            GraphicsDevice.SetRenderTarget(null);
+            using var png = File.Create(Path.Combine(rootDirectory, ".vissandbox/ice-cycle-checks/shardbind-wand.png"));
+            sheet.SaveAsPng(png, sheet.Width, sheet.Height);
+            Exported = true;
+        }
+    }
+}

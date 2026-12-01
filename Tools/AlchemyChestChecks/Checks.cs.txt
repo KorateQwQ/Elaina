@@ -3,6 +3,8 @@ using System.Buffers.Binary;
 using Microsoft.Xna.Framework;
 using Terraria;
 using Terraria.ID;
+using Terraria.DataStructures;
+using Terraria.GameContent.ItemDropRules;
 using Terraria.ModLoader;
 using Terraria.ModLoader.IO;
 using Terraria.Net;
@@ -12,7 +14,15 @@ using 伊蕾娜;
 using 伊蕾娜.ElainaModAlchemy.Gameplay;
 using 伊蕾娜.ElainaModAlchemy.item.Recipes;
 using 伊蕾娜.ElainaModAlchemy.Revealing;
+using KL.SkillSystem;
+using 伊蕾娜.ElainaModSkills.ElainaSkillUI.ConstellationSkillPanel;
 using 伊蕾娜.ElainaModSkills.Skills.DollControl;
+using 伊蕾娜.ElainaModSkills;
+using 伊蕾娜.ElainaModSkills.Spellbooks;
+using 伊蕾娜.ElainaModSkills.Skills.Fire;
+using 伊蕾娜.ElainaModSkills.Skills.Ice;
+using 伊蕾娜.ElainaModSkills.Skills.Water;
+using 伊蕾娜.ElainaModSkills.Skills.Wind;
 using GameMain = Terraria.Main;
 
 static class Checks
@@ -40,7 +50,7 @@ static class Checks
     static Player MakePlayer(int index)
     {
         var player = new Player { active = true, whoAmI = index, chest = -1 };
-        ModPlayer[] parts = [new ElainaModplayer(), new AlchemyProgressPlayer(), new AlchemyRecipeDiscoveryPlayer(), new DollCommandPlayer()];
+        ModPlayer[] parts = [new ElainaModplayer(), new AlchemyProgressPlayer(), new AlchemyRecipeDiscoveryPlayer(), new DollCommandPlayer(), new SpellPageReader(), new ElainaSkillModPlayer()];
         for (ushort i = 0; i < parts.Length; i++)
         {
             typeof(ModPlayer).GetProperty("Entity", All)!.SetValue(parts[i], player);
@@ -52,6 +62,7 @@ static class Checks
         player.GetModPlayer<ElainaModplayer>().Elaina = true;
         player.GetModPlayer<AlchemyProgressPlayer>().Initialize();
         player.GetModPlayer<AlchemyRecipeDiscoveryPlayer>().Initialize();
+        player.GetModPlayer<SpellPageReader>().Initialize();
         return GameMain.player[index] = player;
     }
 
@@ -93,9 +104,11 @@ static class Checks
         World.PostWorldGen();
         Check(!Has(first, PainType) && !Has(second, PainType) && !Has(third, PainType), "Worldgen only registers, never rolls");
         Player.GetModPlayer<ElainaModplayer>().Elaina = false; Open(0);
-        Check(Misses(Pain) == 0, "Other characters do not consume opportunities");
-        Player.GetModPlayer<ElainaModplayer>().Elaina = true;
-        Open(0); Check(Misses(Pain) == 1 && Chance(Pain) == 60, "First failure raises painkiller to 60 percent");
+        Check(Misses(Pain) == 1 && Chance(Pain) == 60, "An ordinary opener's first failure advances their own pity");
+        var peer = GameMain.player[1];
+        Static("PrepareOpening", peer, 0);
+        Check((int)Call(peer.GetModPlayer<AlchemyRecipeDiscoveryPlayer>(), "Misses", Pain) == 0 && !Has(first, PainType),
+            "Elaina cannot reroll an ordinary teammate's spent chest");
         Open(0); Check(Misses(Pain) == 1, "Reopening cannot farm pity");
         Open(1); Check(Misses(Pain) == 2 && Chance(Pain) == 100, "Second failure guarantees next painkiller");
         var playerSave = new TagCompound(); State.SaveData(playerSave);
@@ -150,11 +163,16 @@ static class Checks
             var second = ChestAt(1, 84, 100, style);
             var third = ChestAt(2, 88, 100, style);
             World.PostWorldGen(); GameMain.rand = new RollRandom(0);
+            Player.GetModPlayer<ElainaModplayer>().Elaina = false;
             Open(0);
             Check(Has(first, type) && Chance(recipe) == 5 && !Player.inventory.Any(i => i.type == type),
                 "Chest discovery counts before any pickup: " + recipe);
             Check((int)Call(GameMain.player[1].GetModPlayer<AlchemyRecipeDiscoveryPlayer>(), "ChancePercent", recipe)
                 == (recipe == Pain ? 30 : 20), "Only the opener's first-copy chance is consumed: " + recipe);
+            var recipient = GameMain.player[1];
+            Static("PrepareOpening", recipient, 0);
+            Check((int)Call(recipient.GetModPlayer<AlchemyRecipeDiscoveryPlayer>(), "ChancePercent", recipe)
+                == (recipe == Pain ? 30 : 20), "Seeing a teammate's scroll in a spent chest preserves personal progress");
             GameMain.rand = new RollRandom(5);
             Check(!Revealed(second), "Dust forecast immediately uses the reduced repeat chance: " + recipe);
             Open(1);
@@ -162,6 +180,12 @@ static class Checks
                 "Leaving the first scroll behind cannot restart pity or keep a higher drop rate: " + recipe);
             GameMain.rand = new RollRandom(4); Open(2);
             Check(Has(third, type) && Chance(recipe) == 5, "Repeat drop still succeeds below the 5 percent threshold: " + recipe);
+            int scrollSlot = Array.FindIndex(first.item, item => item.type == type);
+            recipient.inventory[0] = first.item[scrollSlot];
+            first.item[scrollSlot] = new Item();
+            Call(recipient.GetModPlayer<AlchemyRecipeDiscoveryPlayer>(), "ObservePossessions");
+            Check((int)Call(recipient.GetModPlayer<AlchemyRecipeDiscoveryPlayer>(), "ChancePercent", recipe) == 5,
+                "Taking an ordinary teammate's scroll records discovery for Elaina");
         }
     }
 
@@ -232,7 +256,8 @@ static class Checks
         Player.GetModPlayer<ElainaModplayer>().Elaina = false;
         Check(Revealed(chest), "Existing scrolls can be discovered by any dust user");
         chest.item[1].TurnToAir(); World.PostWorldGen();
-        Check(!Revealed(chest), "Non-Elaina user cannot forecast an Elaina-only drop");
+        GameMain.rand = new RollRandom(4);
+        Check(Revealed(chest), "Ordinary dust users can forecast their own repeat drop");
         Player.GetModPlayer<ElainaModplayer>().Elaina = true;
         State.Initialize(); // Independent first-copy guarantee fixture after the earlier successful opening.
         Call(State, "RecordRoll", Pain, false); Call(State, "RecordRoll", Pain, false);
@@ -336,7 +361,7 @@ static class Checks
         Reset(); GameMain.netMode = NetmodeID.Server;
         Packet(0, true, 0, 0, 2, 1);
         Check(Chance(Pain) == 30, "Another sender cannot initialize this character");
-        Packet(0, true, 0, 0, 2);
+        Packet(0, false, 0, 0, 2);
         Check(Chance(Pain) == 100, "Join snapshot restores server pity");
         Packet(0, true, 0, 0, 0);
         Check(Chance(Pain) == 100, "Repeated join snapshot cannot rewind server pity");
@@ -390,13 +415,289 @@ static class Checks
         Check(Chance(Pain) == 5 && Chance(Feather) == 60, "Late server snapshot preserves local pickup and updates independent pity");
     }
 
+    static void SpellPages()
+    {
+        Reset();
+        var sites = ModContent.GetInstance<SpellPageChests>();
+        var water = ChestAt(0, 80, 100, style: 17);
+        var shadow = ChestAt(1, 82, 100, style: 4);
+        var miss = ChestAt(2, 84, 100, style: 4);
+        var snapshot = new TagCompound();
+        _ = WorldGen.genRand;
+        WorldGen._genRand = new RollRandom(29);
+        sites.PostWorldGen(); sites.SaveWorldData(snapshot);
+        sites.ClearWorld(); WorldGen._genRand = new RollRandom(30); sites.PostWorldGen();
+        Check(!SpellPageChests.HasPage(Player, miss), "30 percent excludes roll 30");
+        sites.LoadWorldData(snapshot);
+        Check(SpellPageChests.HasPage(Player, shadow), "Locked winning shadow chest reveals before unlocking");
+        SpellPageChests.Open(Player, shadow);
+        Check(SpellPageChests.HasPage(Player, shadow), "Locked opening never spends a discovery");
+        for (int dx = 0; dx < 2; dx++) for (int dy = 0; dy < 2; dy++) GameMain.tile[82+dx,100+dy].TileFrameX -= 36;
+        Player.GetModPlayer<ElainaModplayer>().Elaina = false;
+        var peer = GameMain.player[1]; peer.GetModPlayer<ElainaModplayer>().Elaina = true;
+        // Use the server's actual private grant packets, including reopened and reconstructed chests.
+        GameMain.netMode = NetmodeID.Server;
+        var sockets = new[] { new MemorySocket(), new MemorySocket() };
+        foreach (var p in new[] { Player, peer })
+        {
+            Netplay.Clients[p.whoAmI] = new RemoteClient { State = 10, Socket = sockets[p.whoAmI] };
+            using var stream = new MemoryStream(Guid.NewGuid().ToByteArray().Append((byte)0).ToArray());
+            typeof(SpellPageReader).GetMethod("Receive", All)!.Invoke(null, [new BinaryReader(stream), p.whoAmI, p.whoAmI]);
+        }
+        foreach (var chest in new[] { water, shadow })
+        {
+            Check(SpellPageChests.HasPage(Player, chest), "First reader can discover page");
+            SpellPageChests.Open(Player, chest); SpellPageChests.Open(Player, chest);
+            Check(!SpellPageChests.HasPage(Player, chest) && SpellPageChests.HasPage(peer, chest), "Markers are private after discovery");
+            SpellPageChests.Open(peer, chest);
+        }
+        Check(sockets.All(socket => socket.Sent.Count == 2), "Each reader gets one water and one fire grant");
+        sites.SaveWorldData(snapshot); sites.ClearWorld(); sites.LoadWorldData(snapshot);
+        Check(!SpellPageChests.HasPage(peer, shadow), "Shadow reader persists across world save");
+        GameMain.netMode = NetmodeID.SinglePlayer;
+        var sharedBook = new Item(ModContent.ItemType<WaterBookI>());
+        sharedBook.ModItem.OnPickup(Player);
+        var peerReader = peer.GetModPlayer<SpellPageReader>();
+        peerReader.Initialize();
+        Check(SpellPageChests.HasPage(peer, water), "A new recipient can still find their first water page");
+        new Item(ModContent.ItemType<TidewornPage>()).ModItem.OnPickup(peer);
+        Check(!SpellPageChests.HasPage(peer, water), "A shared water page satisfies the recipient's first discovery");
+        Check(!(bool)Call(peerReader, "KnowsBook", BookSchool.Water, 1), "A teammate's book has not yet reached Elaina");
+        sharedBook.ModItem.OnPickup(peer);
+        Check((bool)Call(peerReader, "KnowsBook", BookSchool.Water, 1), "Receiving a teammate's bound book reveals its tier for Elaina");
+        Player.GetModPlayer<ElainaModplayer>().Elaina = true;
+        var skills = Player.GetModPlayer<ElainaSkillModPlayer>();
+        var reader = Player.GetModPlayer<SpellPageReader>();
+        reader.Initialize();
+        for (int slot = 0; slot < Player.inventory.Length; slot++) Player.inventory[slot].TurnToAir();
+        var laser = new FireLaserSkill(); var tornado = new FireTornadoSkill();
+        skills.SkillPoint = 100;
+        Check(!StageGateUnlockCondition.AllReachable(laser.UnlockCondition, skills, laser)
+            && !StageGateUnlockCondition.AllReachable(tornado.UnlockCondition, skills, tornado),
+            "Unobtained spellbook pages keep spellbook skills hidden");
+
+        Skill.RegisterSkill.Clear();
+        Type[] bookSkills =
+        [
+            typeof(WindSlashSkill), typeof(WindTornadoSkill),
+            typeof(WaterLaserSKill), typeof(WaterBallSkill),
+            typeof(FireLaserSkill), typeof(FireBurstSkill), typeof(FireTornadoSkill),
+            typeof(IceConeSkill), typeof(ShardbindSkill)
+        ];
+        foreach (var type in bookSkills)
+        {
+            Skill.RegisterSkill[type.FullName!] = Skill.NewSkill(type, Mod);
+        }
+        var ordinary = Player.GetModPlayer<ElainaModplayer>();
+        ordinary.Elaina = false;
+        var peerSkills = peer.GetModPlayer<ElainaSkillModPlayer>();
+        peerSkills.UnlockSkill(Skill.NewSkill(typeof(WaterLaserSKill), Mod));
+        reader.PostUpdate();
+        Check(SpellPageChests.HasPage(Player, water), "A teammate who knows Water Laser cannot block the ordinary opener's first water page");
+        skills.UnlockSkill(Skill.NewSkill(typeof(WaterLaserSKill), Mod));
+        reader.PostUpdate();
+        Check(!SpellPageChests.HasPage(Player, water), "An ordinary character with a saved Water Laser skill cannot claim the first water page");
+        reader.Initialize();
+        ordinary.Elaina = true;
+        reader.PostUpdate();
+        Check(!SpellPageChests.HasPage(Player, water), "Elaina who already knows Water Laser cannot claim the first water page");
+        skills.UnlockedSkill.Remove(nameof(WaterLaserSKill));
+        peerSkills.UnlockedSkill.Remove(nameof(WaterLaserSKill));
+        reader.Initialize();
+
+        ordinary.Elaina = false;
+        Player.inventory[0] = new Item(ModContent.ItemType<FireBookI>());
+        reader.PostUpdate();
+        Check((bool)Call(reader, "KnowsBook", BookSchool.Fire, 1), "An ordinary courier records physical book discovery");
+        var registeredLaser = Skill.RegisterSkill[typeof(FireLaserSkill).FullName!].ModSkill;
+        Check(!registeredLaser.TryUnlockSkill(skills) && skills.SkillPoint == 100, "An ordinary courier with a book and enough points cannot pay for study");
+        Check(!StageGateUnlockCondition.AllReachable(laser.UnlockCondition, skills, laser), "A courier's discovery cannot reveal a learnable spell");
+        peer.inventory[0] = Player.inventory[0];
+        Player.inventory[0] = new Item();
+        peerSkills.SkillPoint = 100;
+        Check(registeredLaser.TryUnlockSkill(peerSkills) && peerSkills.SkillPoint == 80 && skills.SkillPoint == 100,
+            "Elaina can pay for study with the courier's book using her own identity and points");
+        reader.Initialize();
+        ordinary.Elaina = true;
+        GameMain.gameMenu = false;
+        var assembly = typeof(ElainaSkill).Assembly;
+        var stateType = assembly.GetType("伊蕾娜.ElainaModSkills.ElainaSkillUI.ConstellationSkillPanel.ConstellationState")!;
+        var trackerType = assembly.GetType("伊蕾娜.ElainaModSkills.ElainaSkillUI.ConstellationSkillPanel.ConstellationDiscoveryTracker")!;
+        var constellation = Activator.CreateInstance(stateType, All, null, [skills], null)!;
+        var tracker = Activator.CreateInstance(trackerType, true)!;
+        var nodes = (Array)stateType.GetProperty("Skills", All)!.GetValue(constellation)!;
+        var statusMethod = stateType.GetMethod("Status", All, null, [nodes.GetType().GetElementType()!], null)!;
+        string NodeId(object node) => (string)node.GetType().GetProperty("id", All)!.GetValue(node)!;
+        string NodeStatus(object node) => (string)statusMethod.Invoke(constellation, [node])!;
+        (string Id, string Status)[] ObserveStates() => nodes.Cast<object>().Select(n => (NodeId(n), NodeStatus(n))).ToArray();
+        System.Collections.IList ObserveOn(object target) => (System.Collections.IList)Call(target, "Observe", (object)ObserveStates());
+        string[] EventIds(System.Collections.IList list) => list.Cast<object>()
+            .Select(e => (string)e.GetType().GetProperty("Id", All)!.GetValue(e)!).ToArray();
+        string[] EventKinds(System.Collections.IList list) => list.Cast<object>()
+            .Select(e => e.GetType().GetProperty("Kind", All)!.GetValue(e)!.ToString()!).ToArray();
+
+        Check(nodes.Cast<object>().All(n => NodeStatus(n) == "hidden"),
+            "All nine spellbook skills start hidden on a fresh character");
+        Check(ObserveOn(tracker).Count == 0,
+            "Initial world entry emits no spellbook discovery toast");
+
+        // Simulate an old save where Fire Tornado was recorded as hidden before StudyBook replaced its level gate.
+        var savedDiscovery = new TagCompound
+        {
+            ["discoveryIds"] = nodes.Cast<object>().Select(NodeId).ToList(),
+            ["discoveryStates"] = Enumerable.Repeat("hidden", nodes.Length).ToList(),
+            ["discoveryFresh"] = new List<string>()
+        };
+        var discoveryPlayer = new ConstellationDiscoveryPlayer();
+        discoveryPlayer.LoadData(savedDiscovery);
+        var playerTracker = typeof(ConstellationDiscoveryPlayer).GetField("Tracker", All)!.GetValue(discoveryPlayer)!;
+        Check(ObserveOn(playerTracker).Count == 0,
+            "Old save without ScorchedPage3 or FireBookIII does not announce Fire Tornado on world entry");
+
+        Player.inventory[0] = new Item(ModContent.ItemType<ScorchedPage3>());
+        reader.PostUpdate();
+        var appeared = ObserveOn(playerTracker);
+        Check(appeared.Count == 0 && nodes.Cast<object>().Where(n => NodeId(n).Contains("Fire"))
+            .All(n => NodeStatus(n) == "hidden"),
+            "Obtaining ScorchedPage3 alone does not reveal Fire skills before a book is held");
+
+        Check(!StageGateUnlockCondition.AllReachable(tornado.UnlockCondition, skills, tornado)
+            && !tornado.UnlockCondition.CanUnlock(skills, tornado),
+            "Page III does not reveal or unlock Fire Tornado without the book");
+        Player.inventory[0] = new Item(ModContent.ItemType<FireBookIII>());
+        reader.PostUpdate();
+        var bookUpgrade = ObserveOn(playerTracker);
+        Check(bookUpgrade.Count == 3
+            && EventIds(bookUpgrade).ToHashSet().SetEquals([typeof(FireLaserSkill).FullName!, typeof(FireBurstSkill).FullName!, typeof(FireTornadoSkill).FullName!])
+            && EventKinds(bookUpgrade).All(k => k == "Appeared"),
+            "Holding FireBookIII reveals all covered Fire skills in one discovery");
+
+        Player.inventory[0].TurnToAir();
+        var savedBooks = new TagCompound(); reader.SaveData(savedBooks);
+        reader.Initialize(); reader.LoadData(savedBooks);
+        Check(StageGateUnlockCondition.AllReachable(tornado.UnlockCondition, skills, tornado)
+            && !tornado.UnlockCondition.CanUnlock(skills, tornado) && ObserveOn(playerTracker).Count == 0,
+            "Discovery survives dropping and reloading without permitting study");
+        Player.inventory[0] = new Item(ModContent.ItemType<FireBookIII>());
+        Check(ObserveOn(playerTracker).Count == 0 && tornado.UnlockCondition.CanUnlock(skills, tornado),
+            "Picking the book back up permits study without repeating discovery");
+        Player.inventory[0].TurnToAir();
+
+        reader.Initialize();
+        Player.GetModPlayer<DollCommandPlayer>().GetType().GetMethod("AddCargo", All)!
+            .Invoke(Player.GetModPlayer<DollCommandPlayer>(), [new Item(ModContent.ItemType<RimeboundPage>()), null]);
+        var iceCone = new IceConeSkill(); var shardbind = new ShardbindSkill();
+        Check(!StageGateUnlockCondition.AllReachable(iceCone.UnlockCondition, skills, iceCone)
+            && !StageGateUnlockCondition.AllReachable(shardbind.UnlockCondition, skills, shardbind),
+            "Doll cargo page pickup does not reveal Ice skills before a book is held");
+
+        reader.Initialize();
+        Player.inventory[0] = new Item(ModContent.ItemType<FireBookI>());
+        Check(StageGateUnlockCondition.AllReachable(laser.UnlockCondition, skills, laser)
+            && !StageGateUnlockCondition.AllReachable(tornado.UnlockCondition, skills, tornado)
+            && laser.UnlockCondition.CanUnlock(skills, laser) && !tornado.UnlockCondition.CanUnlock(skills, tornado),
+            "First-tier book reveals and teaches only its tier");
+        Player.inventory[0] = new Item(ModContent.ItemType<FireBookIII>());
+        Check(StageGateUnlockCondition.AllReachable(laser.UnlockCondition, skills, laser)
+            && StageGateUnlockCondition.AllReachable(tornado.UnlockCondition, skills, tornado)
+            && laser.UnlockCondition.CanUnlock(skills, laser) && tornado.UnlockCondition.CanUnlock(skills, tornado),
+            "High book reveals and permits basic and advanced study without bosses");
+        laser.UnlockCondition.Consume(skills, laser);
+        Check(skills.SkillPoint == 80 && Player.inventory[0].type == ModContent.ItemType<FireBookIII>() && Player.inventory[0].stack == 1, "Study spends points and retains the actual book");
+        Player.inventory[0] = new Item(ModContent.ItemType<WaterBookII>());
+        Check(!laser.UnlockCondition.CanUnlock(skills, laser), "Books cannot cross schools");
+        var store = typeof(SkillBalanceSystem).GetField("store", All)!.GetValue(null)!;
+        Call(store, "Apply", File.ReadAllText(SkillBalanceConfig.ResourcePath));
+        foreach (var (advanced, basic, book, required) in new (ElainaSkill, Type, int, int)[] {
+            (new WaterBallSkill(), typeof(WaterLaserSKill), ModContent.ItemType<WaterBookII>(), 13),
+            (new FireBurstSkill(), typeof(FireLaserSkill), ModContent.ItemType<FireBookII>(), 21),
+            (new ShardbindSkill(), typeof(IceConeSkill), ModContent.ItemType<IceBookII>(), 27) })
+        {
+            Player.inventory[0] = new Item(book);
+            Check(advanced.PrerequisiteSkills.SequenceEqual(new[] {basic}) && !advanced.UnlockCondition.CanUnlock(skills, advanced), "Missing prerequisite blocks study");
+            var parent = Skill.NewSkill(basic, Mod); skills.UnlockSkill(parent);
+            parent.Level = required - 1;
+            Check(!advanced.UnlockCondition.CanUnlock(skills, advanced), "One level short blocks study");
+            parent.Level++;
+            Check(advanced.UnlockCondition.CanUnlock(skills, advanced), "Stage mastery and book permit study");
+            Player.inventory[0].TurnToAir();
+            Check(!advanced.UnlockCondition.CanUnlock(skills, advanced), "Mastery alone does not replace the book");
+        }
+        Skill.RegisterSkill.Clear();
+    }
+
+    static void SpellPageDrops()
+    {
+        Reset();
+        var globals = new SpellPageNpcLoot();
+        var db = new ItemDropDatabase();
+        Call(db, "RegisterBoss_FrostMoon");
+        var queenLoot = new NPCLoot(NPCID.IceQueen, db);
+        globals.ModifyNPCLoot(new NPC { type = NPCID.IceQueen }, queenLoot);
+        List<DropRateInfo> rates = [];
+        foreach (var rule in queenLoot.Get(false)) rule.ReportDroprates(rates, new DropRateInfoChainFeed(1f));
+        var staff = rates.Single(r => r.itemId == ItemID.BlizzardStaff);
+        var page = rates.Single(r => r.itemId == ModContent.ItemType<RimeboundPage2>());
+        Check(Math.Abs(staff.dropRate - page.dropRate) < 1e-6 && staff.conditions.SequenceEqual(page.conditions), "Ice page follows the real staff pool and wave gate");
+
+        var slime = new NPC { type = NPCID.BlueSlime };
+        GameMain.rand = new RollRandom(0);
+        GameMain._shouldUseWindyDayMusic = false;
+        globals.OnSpawn(slime, new EntitySource_SpawnNPC());
+        Check(slime.ai[1] == 0, "Calm surface slimes have no wind page");
+        GameMain._shouldUseWindyDayMusic = true;
+        globals.OnSpawn(slime, new EntitySource_SpawnNPC());
+        Check(slime.netUpdate && slime.ai[1] == ModContent.ItemType<GaleTornPage>() && new SlimeBodyItemDropRule().CanDrop(new DropAttemptInfo { npc = slime }), "Carried page is the synchronized item dropped by vanilla slime death");
+    }
+
+    static void SpellbookCrafting()
+    {
+        Reset();
+        var books = Enumerable.Range(ItemID.Count, ItemLoader.ItemCount - ItemID.Count)
+            .Select(ItemLoader.GetItem).OfType<BoundSpellbook>().ToArray();
+        GameMain.recipe = new Terraria.Recipe[Terraria.Recipe.maxRecipes];
+        Terraria.Recipe.numRecipes = 0;
+        typeof(RecipeLoader).GetField("FirstRecipeForItem", All)!.SetValue(null, new Terraria.Recipe[ItemLoader.ItemCount]);
+        typeof(RecipeLoader).GetProperty("CurrentMod", All)!.SetValue(null, Mod);
+        typeof(RecipeLoader).GetField("setupRecipes", All)!.SetValue(null, true);
+        foreach (var book in books) book.AddRecipes();
+        typeof(RecipeLoader).GetField("setupRecipes", All)!.SetValue(null, false);
+        var recipes = GameMain.recipe.Take(Terraria.Recipe.numRecipes).ToArray();
+        Check(books.Length == 9 && recipes.Length == books.Length, "All nine binding and upgrade recipes are registered");
+        Player.GetModPlayer<ElainaModplayer>().Elaina = false;
+        foreach (var book in books)
+        {
+            var recipe = recipes.Single(r => r.createItem.type == book.Type);
+            for (int slot = 0; slot < recipe.requiredItem.Count; slot++)
+            {
+                Player.inventory[slot] = recipe.requiredItem[slot].Clone();
+                GameMain.player[1].inventory[slot] = recipe.requiredItem[slot].Clone();
+            }
+            GameMain.myPlayer = 0;
+            Check(!RecipeLoader.RecipeAvailable(recipe), $"Ordinary courier with ingredients cannot craft {book.Name}");
+            GameMain.myPlayer = 1;
+            Check(RecipeLoader.RecipeAvailable(recipe), $"Elaina with the same ingredients can craft {book.Name}");
+        }
+        GameMain.myPlayer = 0;
+    }
+
     static void MainEntry()
     {
         Terraria.Program.SavePath = Path.GetTempPath();
         typeof(Mod).GetField("netID", All)!.SetValue(Mod, (short)0);
         typeof(ModNet).GetField("netMods", All)!.SetValue(null, new Mod[] { Mod });
         Register(new FeatherlightPotionRecipe()); Register(new PainkillerRecipe());
+        Register(new BoolTagSerializer());
         Register(new RevealingDustArea()); Register(RevealSystem);
+        Register(new SpellPageChests()); Register(new TidewornPage()); Register(new ScorchedPage());
+        Register(new TidewornPage2()); Register(new ScorchedPage2());
+        Register(new ScorchedPage3());
+        Register(new WindBookI()); Register(new WindBookII());
+        Register(new WaterBookI()); Register(new WaterBookII());
+        Register(new FireBookI()); Register(new FireBookII()); Register(new FireBookIII());
+        Register(new IceBookI()); Register(new IceBookII());
+        Register(new RimeboundPage()); Register(new RimeboundPage2());
+        Register(new GaleTornPage()); Register(new GaleTornPage2());
         _ = new Item(ItemID.Torch); _ = GameMain.player;
         System.Runtime.CompilerServices.RuntimeHelpers.RunClassConstructor(typeof(ProjectileID.Sets).TypeHandle);
         SetFactory.ResizeArrays(false);
@@ -406,6 +707,9 @@ static class Checks
         MakePlayer(0); MakePlayer(1);
         for (int i = 2; i < GameMain.player.Length; i++) GameMain.player[i] = new Player { active = false, chest = -1 };
         ProbabilitiesAndWorld(); JungleRange(); Acquisition(); Networking(); UnclaimedRecipes(); Revealing(); RevealVisibility();
+        SpellPages();
+        SpellPageDrops();
+        SpellbookCrafting();
         Console.WriteLine($"Alchemy chest discovery: {passed} checks passed against compiled production code and real tML types.");
     }
     public static void Main(string[] args) => MainEntry();

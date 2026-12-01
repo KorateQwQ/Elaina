@@ -1,9 +1,9 @@
 Snippets: {
+	WindDiffusion: 命中[klicon/16,0:KL/Drawing/Snippets/Icons/FireIcon][c/FF8F5A:燃烧]、[klicon/16,0:KL/Drawing/Snippets/Icons/WaterIcon][c/66C3E8:潮湿]或[klicon/16,0:KL/Drawing/Snippets/Icons/IceIcon][c/8FE3FF:冻结]的敌人时，延续该状态，并使附近敌人积累{0:0.##}点对应的异常值。
 	MagicPoint: "[klicon/16,0:伊蕾娜/Snippets/MagicStarIcon][c/4C91FF:魔力]"
 	Shield: "[klicon/16,0:伊蕾娜/Snippets/ShieldIcon]"
 	NoLifeConversion: "[c/E28096:无法通过灰之魔女转换魔力释放]"
 	MagicCrystalCost: "[klicon/16,0:伊蕾娜/ElainaAttribute/ResourceBarAssets/Star][c/BBA7EA:{$Mods.伊蕾娜.Terms.MagicCrystal.Name}] ×{0}"
-	HiddenSkill: 技能???
 }
 
 Values: {
@@ -37,7 +37,7 @@ SkillName: {
 }
 
 SkillDesc: {
-	WindTornadoSkill: 在杖尖召唤一道环绕着风刃的旋涡。
+	WindTornadoSkill: 在杖尖召唤一道持续攻击敌人的旋涡。{0}
 	FireBurstSkill:
 		'''
 		以自身为中心展开持续{4:0.##}秒的火焰领域，领域内的敌人会不断遭到炎爆轰击，敌人越多轰击越密集。
@@ -86,14 +86,13 @@ SkillDesc: {
 		召唤15枚冰刺追袭鼠标附近的敌人，命中时造成小范围伤害，最后引发大范围冰爆，共造成{0}。
 		最终冰爆积累{1:0.###}点[klicon/16,0:KL/Drawing/Snippets/Icons/IceIcon][c/8FE3FF:冻结]值。
 		攻击期间冰封目标，使其无法行动。
-		对[klicon/16,0:KL/Drawing/Snippets/Icons/WaterIcon][c/66C3E8:潮湿]的敌人伤害提高{2:0.#}%，冻结积累翻倍。
-		此术式初始封印，自身触发[klicon/16,0:KL/Drawing/Snippets/Icons/IceIcon][c/8FE3FF:冻结]后可施放一次。
+		对[klicon/16,0:KL/Drawing/Snippets/Icons/WaterIcon][c/66C3E8:潮湿]的敌人伤害提高{2:0.#}%，冻结积累为平时的{3:0.##}倍。
 		'''
 	IceConeSkill:
 		'''
 		持续发射冰锥，每枚造成{0}，并积累{1:0.###}点[klicon/16,0:KL/Drawing/Snippets/Icons/IceIcon][c/8FE3FF:冻结]值。
-		对[klicon/16,0:KL/Drawing/Snippets/Icons/WaterIcon][c/66C3E8:潮湿]的敌人伤害提高{3:0.#}%，冻结积累翻倍。
-		自身触发[klicon/16,0:KL/Drawing/Snippets/Icons/IceIcon][c/8FE3FF:冻结]时解封一次{2}。
+		冰锥会锁定并射向鼠标附近已[klicon/16,0:KL/Drawing/Snippets/Icons/IceIcon][c/8FE3FF:冻结]的敌人。
+		对[klicon/16,0:KL/Drawing/Snippets/Icons/WaterIcon][c/66C3E8:潮湿]的敌人伤害提高{2:0.#}%，冻结积累为平时的{3:0.##}倍。
 		'''
 	WaterBallSkill:
 		'''
@@ -133,7 +132,7 @@ SkillDesc: {
 	WindSlashSkill:
 		'''
 		挥出一道贯穿的风刃，对沿途所有敌人造成{0}。
-		风刃会将弱小的敌人沿飞行方向击退。接触[klicon/16,0:KL/Drawing/Snippets/Icons/FireIcon][c/FF8F5A:燃烧]的敌人后，会点燃后续命中的敌人。
+		风刃会将弱小的敌人沿飞行方向击退。{1}
 		'''
 }
 
@@ -145,6 +144,7 @@ DollStats: {
 }
 
 UnlockConditions: {
+	FindSpellbook: 持有{0}
 	ObtainedReturnPotion: 获得过{$ItemName.RecallPotion}
 	IceQueen: 在霜月事件中击败霜月女王
 	ShardbindReveal: 经历某个冬季夜间事件

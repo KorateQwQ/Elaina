@@ -7,6 +7,19 @@ namespace 伊蕾娜.ElainaModSkills;
 
 public abstract partial class ElainaSkill
 {
+    internal int PaidStudyPoints { get; set; }
+
+    public override bool TryUnlockSkill(KLSkillModPlayer player)
+    {
+        if (player == null || player.UnlockedSkill.ContainsKey(GetType().Name)) return false;
+        foreach (var parent in PrerequisiteSkills)
+            if (!player.UnlockedSkill.ContainsKey(parent.Name)) return false;
+        int before = player.SkillPoint;
+        if (!base.TryUnlockSkill(player)) return false;
+        PaidStudyPoints = before - player.SkillPoint;
+        return true;
+    }
+
     /// <summary>是否已启封信息；使用面板所属玩家，避免共享模板串用角色进度。</summary>
     public virtual bool IsConstellationRevealed(Player player) => true;
 

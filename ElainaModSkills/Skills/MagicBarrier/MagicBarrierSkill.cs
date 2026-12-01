@@ -34,6 +34,9 @@ public class MagicBarrierSkill : ElainaSkill
     public override SkillUnlockCondition UnlockCondition { get; set; } =
         new CompositeSkillUnlockCondition(SkillUnlockCondition.BySkillPoint(10), RequireCharacterLevel(5));
 
+    public override string ConstellationRevealHint =>
+        CharacterLevelRevealHint(nameof(MagicBarrierSkill), 5);
+
     public override void Initialize()
     {
         MaxCD = -1;

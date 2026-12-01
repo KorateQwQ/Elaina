@@ -3,7 +3,6 @@ using Terraria.ID;
 using Terraria.ModLoader;
 using 伊蕾娜.Items;
 using 伊蕾娜.Items.消耗品;
-using 伊蕾娜.Items.魔法书;
 
 namespace 伊蕾娜.System;
 
@@ -25,7 +24,6 @@ public sealed class LegacyItemRecipeSystem : ModSystem
     }
 
     private static bool IsLegacyItem(ModItem item) => item is
-        MagicBook or
         寒霜药水 or
         焰火药水 or
         潋滟药水 or

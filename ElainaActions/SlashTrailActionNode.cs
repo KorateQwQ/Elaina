@@ -235,6 +235,12 @@ public class SlashTrailActionNode : ElainaNode
         return position;
     }
 
+    internal Vector2 GetSegmentEndPosition(Player owner, int index)
+    {
+        SlashTrailSegment segment = Segments[index];
+        return GetMountedLocalDrawPosition(owner, ApplyDirection(owner, segment, segment.EndPosition)).Floor();
+    }
+
     private static float BezierEase(float progress)
     {
         return progress * progress * (3f - 2f * progress);

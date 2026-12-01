@@ -21,7 +21,14 @@ internal static class Program
 {
     static void Main(string[] args)
     {
+        if (args.Contains("--live")) { ButterflyEditor.Run(args[1], args[2]); return; }
         using var game = new LookPreview(args[0], args[1], args[2]);
+        game.ShowButterflies = args.Contains("--butterflies");
+        game.BakeShell = args.Contains("--bake-shell");
+        game.ShellBurst = game.BakeShell || args.Contains("--shell-burst") || args.Contains("--opening");
+        game.ShowOpening = args.Contains("--opening") || game.ShellBurst;
+        game.CheckDefaults = args.Contains("--check-defaults");
+        game.BenchmarkButterflies = args.Contains("--benchmark-butterflies");
         game.RunOneFrame();
     }
 
@@ -151,7 +158,7 @@ sealed record Look(string Name)
     public Vector4 SlashOver = new Color(50, 10, 0, 255).ToVector4();
 }
 
-sealed class LookPreview : Game
+sealed partial class LookPreview : Game
 {
     const int Width = 1000, Height = 1400;
     static readonly Vector2 Center = new(500, 640);
@@ -255,7 +262,7 @@ sealed class LookPreview : Game
         var data = new Color[texture.Width * texture.Height];
         texture.GetData(data);
         for (int i = 0; i < data.Length; i++)
-            data[i] = Color.FromNonPremultiplied(data[i].ToVector4());
+            data[i] = ShellBurst ? (data[i].A == 0 ? Color.Transparent : data[i]) : Color.FromNonPremultiplied(data[i].ToVector4());
         texture.SetData(data);
         return texture;
     }
@@ -265,7 +272,9 @@ sealed class LookPreview : Game
         if (done) return;
         done = true;
         AssertHidden();
-        Execute();
+        if (ShowOpening) ExportOpening();
+        else if (ShowButterflies) ExportButterflies();
+        else Execute();
         Console.Out.Flush();
         Console.Error.Flush();
         // FNA 的 D3D11 后端在进程退出清理时会卡住，写完结果后直接终止进程
@@ -341,23 +350,215 @@ sealed class LookPreview : Game
                 else sparks.RemoveAt(j);
             }
         }
+        return Composite(look, frame, night);
+    }
+
+    Color[] Composite(Look look, int frame, bool night)
+    {
         using var scene = new RenderTarget2D(GraphicsDevice, Width, Height, false, SurfaceFormat.Color, DepthFormat.None,
             0, RenderTargetUsage.PreserveContents);
+        DrawScene(scene, look, frame, night);
+        if (BakeShell && ShellVisible(frame)) CompositeShellGlow(scene, look, frame);
+        var pixels = new Color[Width * Height];
+        if (ShowOpening && frame >= 0 && frame < FireTornadoOpening.BlurTicks)
+        {
+            using var post = new RenderTarget2D(GraphicsDevice, Width, Height);
+            GraphicsDevice.SetRenderTarget(post);
+            openingBlur.Parameters["center"].SetValue(Center / new Vector2(Width, Height));
+            openingBlur.Parameters["Iteration"].SetValue(FireTornadoOpening.BlurSamples);
+            openingBlur.Parameters["strength"].SetValue(FireTornadoOpening.BlurStrength * (1 - frame / (float)FireTornadoOpening.BlurTicks));
+            batch.Begin(SpriteSortMode.Immediate, BlendState.Opaque, SamplerState.LinearClamp, DepthStencilState.None, RasterizerState.CullNone);
+            openingBlur.CurrentTechnique.Passes[0].Apply();
+            batch.Draw(scene, Vector2.Zero, Color.White);
+            batch.End();
+            GraphicsDevice.SetRenderTarget(null);
+            post.GetData(pixels);
+            return pixels;
+        }
+        scene.GetData(pixels);
+        return pixels;
+    }
+
+    void DrawScene(RenderTarget2D scene, Look look, int frame, bool night)
+    {
         Set(draw, "CanUseRender", true);
         GraphicsDevice.SetRenderTarget(scene);
         GraphicsDevice.Clear(Color.Black);
         DrawSky(night);
 
         // 背面气流圈：BehindNPCsAndTiles 层，随后画图块盖住
-        DrawLayer("BehindNPCsAndTiles", "After", () => DrawBack(look, frame));
+        bool body = (!ShowOpening || frame >= 0) && (!ShowButterflies || frame <= FireTornadoTiming.LifetimeTicks);
+        if (body || ShellVisible(frame))
+            DrawLayer("BehindNPCsAndTiles", "After", () => {
+                if (body) DrawBack(look, frame);
+                if (ShellVisible(frame)) DrawSlash(look, frame, true, shell: true);
+            });
         DrawTiles(night);
 
-        DrawLayer("OverPlayers", "Before", () => DrawFront(look, frame));
+        DrawLayer("OverPlayers", "Before", () => {
+            if (body) DrawFront(look, frame);
+            else
+            {
+                DrawSparks(look, false); DrawButterflies(false);
+                DrawSparks(look, true); DrawButterflies(true);
+                Begin(0);
+            }
+            if (ShowOpening && frame < FireTornadoOpening.FlashTicks)
+            {
+                int duration = FireTornadoOpening.GatherTicks;
+                var projection = Matrix.CreateOrthographicOffCenter(0, Width, Height, 0, 0, 1);
+                var additive = (BlendState)forBloom.Invoke(null, [BlendState.Additive]);
+                Begin(0);
+                if (frame < 0) openingDrawing.DrawAirflow(projection, Center, frame + duration, openingFlow, 1, additive);
+                Begin(1);
+                FireTornadoOpening.DrawFire(batch, sparkDot, openingGlow, Center, frame + duration, duration, 1);
+                Begin(0);
+                if (frame < 0) FireTornadoOpening.DrawWings(butterflyDrawing,
+                    projection, Center, frame + duration, duration, 1);
+                if (FireTornadoOpening.Exposure(frame) > 0) DrawFront(look, frame, burstOnly: true);
+                if (ShellVisible(frame)) DrawSlash(look, frame, false, shell: true);
+                Begin(0);
+                if (ShellVisible(frame) && !BakeShell) FireTornadoShell.DrawGlow(batch, shellAtlas, Center, frame);
+            }
+        });
 
         GraphicsDevice.SetRenderTarget(null);
-        var pixels = new Color[Width * Height];
-        scene.GetData(pixels);
-        return pixels;
+    }
+
+    internal bool ShowOpening;
+    internal bool ShellBurst;
+    internal bool BakeShell;
+    Texture2D shellAtlas;
+    bool ShellVisible(int frame) => ShellBurst && FireTornadoOpening.Exposure(frame) > 0;
+    static float ShellSize => FireTornadoShell.Size;
+    Vector4 ShellInk(int frame)
+    {
+        if (drawingGlowMask) return Vector4.One;
+        return FireTornadoShell.Ink(frame);
+    }
+    static float ShellRise(int frame) => FireTornadoShell.Rise(frame);
+    Texture2D shellRingMask;
+    bool drawingGlowMask;
+    RenderTarget2D glowMask, glowSmall, glowScratch;
+    BlendState addRadiance;
+    static int GlowDownsample => 12;
+    static float GlowSigma => 112f;
+    static Color GlowTint => new(255, 58, 13);
+
+    void CompositeShellGlow(RenderTarget2D scene, Look look, int frame)
+    {
+        GraphicsDevice.SetRenderTarget(glowMask);
+        GraphicsDevice.Clear(Color.Transparent);
+        batch.Begin();
+        drawingGlowMask = true;
+        DrawSlash(look, frame, true, shell: true);
+        DrawFront(look, frame, burstOnly: true);
+        DrawSlash(look, frame, false, shell: true);
+        drawingGlowMask = false;
+        batch.End();
+
+        GraphicsDevice.SetRenderTarget(glowSmall);
+        var coverage = new Color[Width * Height];
+        glowMask.GetData(coverage);
+        // 加色轮廓的覆盖度在红通道，保存成可检查的不透明灰度遮罩。
+        for (int i = 0; i < coverage.Length; i++) coverage[i] = new Color((int)coverage[i].R, (int)coverage[i].R, (int)coverage[i].R);
+        SaveCrop($"shell/mask-{frame + FireTornadoOpening.FlashLead - 1:00}.png", coverage, new Rectangle(0, 0, Width, Height));
+        batch.Begin(SpriteSortMode.Deferred, BlendState.Opaque, SamplerState.LinearClamp, DepthStencilState.None, RasterizerState.CullNone);
+        batch.Draw(glowMask, glowSmall.Bounds, Color.White);
+        batch.End();
+        BlurAxis(glowSmall, glowScratch, Vector2.UnitX);
+        BlurAxis(glowScratch, glowSmall, Vector2.UnitY);
+        GraphicsDevice.SetRenderTarget(scene);
+        batch.Begin(SpriteSortMode.Deferred, addRadiance, SamplerState.LinearClamp, DepthStencilState.None, RasterizerState.CullNone);
+        float energy = FireTornadoOpening.Exposure(frame);
+        batch.Draw(glowSmall, scene.Bounds, GlowTint * (energy * energy));
+        batch.End();
+        GraphicsDevice.SetRenderTarget(null);
+    }
+
+    void BlurAxis(RenderTarget2D source, RenderTarget2D target, Vector2 axis)
+    {
+        float sigma = GlowSigma / GlowDownsample;
+        const int taps = 12;
+        float Weight(int i) => MathF.Exp(-.5f * i*i * 9f / (taps*taps));
+        float sum = 0;
+        for (int i = -taps; i <= taps; i++) sum += Weight(i);
+        GraphicsDevice.SetRenderTarget(target);
+        GraphicsDevice.Clear(Color.Transparent);
+        batch.Begin(SpriteSortMode.Deferred, addRadiance, SamplerState.LinearClamp, DepthStencilState.None, RasterizerState.CullNone);
+        for (int i = -taps; i <= taps; i++)
+            batch.Draw(source, axis * (i * sigma * 3 / taps), Color.White * (Weight(i) / sum));
+        batch.End();
+    }
+    Texture2D openingGlow;
+    Effect openingBlur;
+    FireTornadoOpeningDrawing openingDrawing;
+    FireTornadoAirflow openingFlow;
+
+    void ExportOpening()
+    {
+        using var glow = Png(FireTornadoOpening.GlowPath + ".png", elaina);
+        openingGlow = glow;
+        using var flow = Png(FireTornadoOpeningDrawing.AirflowTexture + ".png");
+        using var drawing = new FireTornadoOpeningDrawing(GraphicsDevice, flow);
+        openingDrawing = drawing;
+        using var effects = new ContentManager(Services, Path.Combine(kl, "Effects/Content"));
+        openingBlur = effects.Load<Effect>("RadialBlur");
+        using var stream = File.OpenRead(Path.Combine(elaina, FireButterflyDrawing.LinePath + ".png"));
+        using var line = Texture2D.FromStream(GraphicsDevice, stream);
+        using var wings = new FireButterflyDrawing(GraphicsDevice, line);
+        butterflyDrawing = wings;
+        var frames = new List<Color[]>();
+        var look = new Look("current");
+        int gather = FireTornadoOpening.GatherTicks;
+        openingFlow = new FireTornadoAirflow(703, gather);
+        string directory = Path.Combine(output, ShellBurst ? "shell" : "opening");
+        Directory.CreateDirectory(directory);
+        if (ShellBurst)
+        {
+            using var maskTarget = new RenderTarget2D(GraphicsDevice, Width, Height);
+            using var smallTarget = new RenderTarget2D(GraphicsDevice, Width / GlowDownsample, Height / GlowDownsample, false, SurfaceFormat.HalfVector4, DepthFormat.None);
+            using var scratchTarget = new RenderTarget2D(GraphicsDevice, smallTarget.Width, smallTarget.Height, false, SurfaceFormat.HalfVector4, DepthFormat.None);
+            using var add = new BlendState { ColorSourceBlend = Blend.One, ColorDestinationBlend = Blend.One, AlphaSourceBlend = Blend.Zero, AlphaDestinationBlend = Blend.One };
+            glowMask = maskTarget; glowSmall = smallTarget; glowScratch = scratchTarget; addRadiance = add;
+            using var mask = new Texture2D(GraphicsDevice, windSlash.Width, windSlash.Height);
+            var coverage = new Color[mask.Width * mask.Height];
+            windSlash.GetData(coverage);
+            for (int i = 0; i < coverage.Length; i++) coverage[i] = new Color(255, 255, 255, (int)coverage[i].A);
+            mask.SetData(coverage);
+            using var packedRing = BakeShell ? null : Png(FireTornadoShell.RingPath + ".png", elaina);
+            using var packedAtlas = BakeShell ? null : Png(FireTornadoShell.GlowPath + ".png", elaina);
+            shellRingMask = packedRing ?? mask;
+            shellAtlas = packedAtlas;
+            if (BakeShell)
+            {
+                int first = 1 - FireTornadoOpening.FlashLead;
+                int end = FireTornadoOpening.FlashTicks;
+                for (int frame = first; frame < end; frame++) { AssertHidden(); Composite(look, frame, true); }
+                File.WriteAllText(Path.Combine(directory, "shell-count.txt"), (end - first).ToString());
+                return;
+            }
+            foreach (bool night in new[] { false, true })
+            for (int age = 1; age <= gather + 24; age++)
+            {
+                AssertHidden();
+                int frame = age - gather;
+                var image = Composite(look, frame, night);
+                string name = night ? "night" : "day";
+                SaveCrop($"shell/{name}-{age:000}.png", image, new Rectangle(0, 50, Width, 1200));
+                if (frame == 0) SaveCrop($"shell/{name}-detail.png", image, new Rectangle(560, 265, 235, 205), 2);
+            }
+            return;
+        }
+        for (int age = 1; age <= gather + 24; age++)
+        {
+            AssertHidden();
+            int frame = age - gather;
+            var image = Composite(look, frame, true);
+            SaveCrop($"opening/{age:000}.png", image, new Rectangle(48, 110, 904, 1088));
+            if (age == gather / 4 || age == 3 * gather / 4 || frame == -4 || frame == 0 || frame == 7 || frame == 18) frames.Add(image);
+        }
+        SaveSheet("opening-sheet.png", frames);
     }
 
     void DrawLayer(string layerName, string timingName, Action callback)
@@ -416,7 +617,7 @@ sealed class LookPreview : Game
 
     void DrawBack(Look look, int frame) => DrawSlash(look, frame, true);
 
-    void DrawFront(Look look, int frame)
+    void DrawFront(Look look, int frame, bool burstOnly = false)
     {
         float rotTime = RotTime(frame);
         var shape = new TornadoLayerShape
@@ -443,7 +644,24 @@ sealed class LookPreview : Game
             RampTexture = fireRamp,
         };
         float colorFade = look.ColorFade ? 1 - fade : 1;
+        if (burstOnly)
+        {
+            Begin(0);
+            if (ShellBurst)
+            {
+                shape.DissolveThreshold = 0;
+                shape.DissolveEdgeWidth = 0;
+                float rise = ShellRise(frame);
+                TornadoLayerRenderer.Draw(batch, tornadoLayered, Center, shape,
+                    [FireTornadoShell.Body(pixel, new Vector2(wind1.Width, wind1.Height), frame, ShellInk(frame))]);
+                return;
+            }
+            TornadoLayerRenderer.Draw(batch, tornadoLayered, Center, shape,
+                [FireTornadoOpening.BurstMantle(waterNoi, frame), FireTornadoOpening.BurstFlame(wind1, frame)]);
+            return;
+        }
         DrawSparks(look, false);
+        DrawButterflies(false);
         Begin(0);
         TornadoLayerRenderer.Draw(batch, tornadoLayered, Center, shape, [
             new TornadoLayer(waterNoi, look.PadTint * colorFade, new Vector2(1.2f, 2.3f) * 2.0f) { UseRForAlpha = true, Tilt = 1.0f, RampGain = look.PadRamp, BurnEdge = look.BurnEdge },
@@ -474,6 +692,7 @@ sealed class LookPreview : Game
 
         DrawSlash(look, frame, false);
         DrawSparks(look, true);
+        DrawButterflies(true);
         Begin(0);
     }
 
@@ -488,7 +707,7 @@ sealed class LookPreview : Game
                 FireTornadoSparks.Draw(batch, sparkDot, Center, spark);
     }
 
-    void DrawSlash(Look look, int frame, bool inner)
+    void DrawSlash(Look look, int frame, bool inner, bool shell = false)
     {
         float rotTime = RotTime(frame);
         float slashFade = FrameTime(0.2f, 0.5f, 30, frame);
@@ -507,13 +726,24 @@ sealed class LookPreview : Game
         p["ImageScale"].SetValue(new Vector2(0.4f, 0.5f));
         p["TexScale"].SetValue(Vector2.One);
         p["dissolveTexScale"].SetValue(Vector2.One);
-        p["DualAddColor"].SetValue(look.SlashAdd);
-        p["DualOverColor"].SetValue(look.SlashOver);
-        p["dualAddDissolve"].SetValue(DarkDissolve(look, slashFade - 0.04f));
-        p["dualOverDissolve"].SetValue(DarkDissolve(look, slashFade));
+        bool originalBurst = ShowOpening && !ShellBurst;
+        p["DualAddColor"].SetValue(shell ? Vector4.Zero : originalBurst ? FireTornadoOpening.RingRim(look.SlashAdd, frame) : look.SlashAdd);
+        p["DualOverColor"].SetValue(shell ? Vector4.Zero : originalBurst ? FireTornadoOpening.RingFace(look.SlashOver, frame) : look.SlashOver);
+        p["dualAddDissolve"].SetValue(shell ? 0 : DarkDissolve(look, slashFade - 0.04f));
+        p["dualOverDissolve"].SetValue(shell ? 0 : DarkDissolve(look, slashFade));
         GraphicsDevice.Textures[1] = perlinX;
-        sphere.CurrentTechnique.Passes[inner ? 3 : 2].Apply();
-        DrawCentered(windSlash, Color.White, new Vector2(1.5f, slashHeight), new Vector2(0, 400) + new Vector2(0, -slashHeight * 150));
+        var pass = sphere.CurrentTechnique.Passes[inner ? 3 : 2];
+        float rise = shell ? ShellRise(frame) : 1;
+        var scale = new Vector2(1.5f, slashHeight) * rise;
+        var offset = new Vector2(0, 400 - slashHeight * 150) * rise;
+        if (shell)
+        {
+            offset *= ShellSize;
+            p["DualAddColor"].SetValue(ShellInk(frame));
+            scale *= ShellSize;
+        }
+        pass.Apply();
+        DrawCentered(shell ? shellRingMask : windSlash, Color.White, scale, offset);
     }
 
     void DrawCentered(Texture2D texture, Color color, Vector2 scale, Vector2 offset = default)

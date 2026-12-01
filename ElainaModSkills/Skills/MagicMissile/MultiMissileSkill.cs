@@ -22,6 +22,9 @@ public class MultiMissileSkill : ElainaSkill
     public override SkillUnlockCondition UnlockCondition { get; set; } =
         new CompositeSkillUnlockCondition(DefaultUnlockCost, RequireSkillLevel<MagicMissileSkill>(5));
 
+    public override string ConstellationRevealHint =>
+        SkillLevelRevealHint<MagicMissileSkill>(5);
+
     public override (string Label, string Current, string Next, string Unit)[] GetConstellationUpgradePreview(int nextLevel)
     {
         int current = GetConfiguredDamage(skillLevel: Math.Max(1, nextLevel - 1));

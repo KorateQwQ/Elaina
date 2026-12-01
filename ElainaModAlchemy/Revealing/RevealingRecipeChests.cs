@@ -50,7 +50,8 @@ public sealed class RevealingRecipeChests : ModSystem
                     foreach (var area in areas)
                     {
                         if (!area.Contains(center)) continue;
-                        if (AlchemyRecipeChestLoot.RevealsRecipe(player, chest)) found.Add(new(chest.x, chest.y));
+                        if (AlchemyRecipeChestLoot.RevealsRecipe(player, chest) || ElainaModSkills.Spellbooks.SpellPageChests.HasPage(player, chest))
+                            found.Add(new(chest.x, chest.y));
                         break;
                     }
                 }

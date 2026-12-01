@@ -14,6 +14,7 @@ internal sealed class PanelGame : Game
     private static bool HeadersOnly;
     private static bool LocalizationOnly;
     private static bool FireOnly;
+    private static bool DetailSectionsOnly;
     private static bool IceWaterOnly;
     private static bool ResolutionOnly;
     private static bool NodeLabelsOnly;
@@ -150,6 +151,7 @@ internal sealed class PanelGame : Game
         if (PrimaryOnly) { PrimaryButtonPreview.Run(Device, batch, output); Exit(); return; }
         if (PolishOnly) PolishPreview.Run(Device, batch, output);
         string[] scenes = IceWaterOnly ? ["ice-water-stream", "ice-water-orb", "ice-water-cone", "ice-water-lock", "ice-water-lock-bottom"]
+            : DetailSectionsOnly ? ["witch-relations", "barrier-prerequisites", "fire-beam-growth"]
             : FireOnly ? ["fire-beam", "fire-beam-bottom", "fire-burst", "fire-burst-bottom", "fire-wind"]
             : AlchemyOnly ? ["alchemy-stats", "alchemy-growth", "alchemy-max"]
             : ForgetOnly ? ["forget", "forget-armed", "forget-lv1"]
@@ -160,7 +162,9 @@ internal sealed class PanelGame : Game
             : CameraOnly ? ["camera-0", "camera-100", "camera-200", "camera-350", "camera-retarget"]
             : RequirementsOnly || PolishOnly ? ["requirements-learn", "requirements-upgrade", "requirements-ready", "requirements-tooltip", "requirements-long", "requirements-term"]
             : ["new", "passive", "passive-stats", "active", "equipped", "cooldown-shake", "missing", "off", "empty", "bottom", "editor", "editor-moved", "maxed", "growth", "growth-poor", "growth-long", "growth-maxed"];
-        foreach (var (w, h, scale) in new[] { (1600, 1000, 1f), (1280, 720, 1f), (1600, 1000, 1.25f) })
+        var sizes = DetailSectionsOnly ? new[] { (1920, 1080, 1f), (1920, 1080, 1.25f), (3840, 2160, 2f) }
+            : new[] { (1600, 1000, 1f), (1280, 720, 1f), (1600, 1000, 1.25f) };
+        foreach (var (w, h, scale) in sizes)
         foreach (string scene in scenes)
         {
             AssertHidden();
@@ -199,6 +203,7 @@ internal sealed class PanelGame : Game
         SkipChecks = args.Contains("--skip-checks");
         LocalizationOnly = args.Contains("--localization-only");
         FireOnly = args.Contains("--fire-only");
+        DetailSectionsOnly = args.Contains("--detail-sections-only");
         IceWaterOnly = args.Contains("--ice-water-only");
         ResolutionOnly = args.Contains("--resolution-only");
         NodeLabelsOnly = args.Contains("--node-labels-only");
@@ -238,18 +243,18 @@ internal sealed class PanelGame : Game
         // The mods register these in KL ElementBuildUpSystem and 伊蕾娜 ElainaTerms; same paths, keys and freeze constants.
         KL.Drawing.Snippets.KLTerms.Register(new("KL/Drawing/Snippets/Icons/IceIcon", new Color(143, 227, 255),
             () => Terraria.Localization.Language.GetTextValue("Mods.KL.Terms.Freeze.Name"),
-            () => Terraria.Localization.Language.GetTextValue("Mods.KL.Terms.Freeze.Description", 100f),
+            () => Terraria.Localization.Language.GetTextValue("Mods.KL.Terms.Freeze.Description", 100f, KL.DamageSystem.ElementalStatusRules.ReplacementBuildupMultiplier * 100f),
             () => [(Terraria.Localization.Language.GetTextValue("Mods.KL.Terms.Freeze.Duration"), "4", Terraria.Localization.Language.GetTextValue("Mods.KL.Terms.Seconds")),
                 (Terraria.Localization.Language.GetTextValue("Mods.KL.Terms.Freeze.Cooldown"), "30", Terraria.Localization.Language.GetTextValue("Mods.KL.Terms.Seconds"))],
             () => Terraria.Localization.Language.GetTextValue("Mods.KL.Terms.Categories.Mechanic")));
         KL.Drawing.Snippets.KLTerms.Register(new("KL/Drawing/Snippets/Icons/WaterIcon", new Color(102,195,232),
             () => Terraria.Localization.Language.GetTextValue("Mods.KL.Terms.Wet.Name"),
-            () => Terraria.Localization.Language.GetTextValue("Mods.KL.Terms.Wet.Description", 100),
+            () => Terraria.Localization.Language.GetTextValue("Mods.KL.Terms.Wet.Description", 100, KL.DamageSystem.ElementalStatusRules.ReplacementBuildupMultiplier * 100f, KL.DamageSystem.ElementalStatusRules.WetToFreezeBuildupMultiplier),
             () => [(Terraria.Localization.Language.GetTextValue("Mods.KL.Terms.Wet.Duration"), "30", Terraria.Localization.Language.GetTextValue("Mods.KL.Terms.Seconds"))],
             () => Terraria.Localization.Language.GetTextValue("Mods.KL.Terms.Categories.Mechanic")));
         KL.Drawing.Snippets.KLTerms.Register(new("KL/Drawing/Snippets/Icons/FireIcon", new Color(255, 143, 90),
             () => Terraria.Localization.Language.GetTextValue("Mods.KL.Terms.Burning.Name"),
-            () => Terraria.Localization.Language.GetTextValue("Mods.KL.Terms.Burning.Description", 100),
+            () => Terraria.Localization.Language.GetTextValue("Mods.KL.Terms.Burning.Description", 100, KL.DamageSystem.ElementalStatusRules.ReplacementBuildupMultiplier * 100f),
             () => [(Terraria.Localization.Language.GetTextValue("Mods.KL.Terms.Burning.Duration"), "15", Terraria.Localization.Language.GetTextValue("Mods.KL.Terms.Seconds"))],
             () => Terraria.Localization.Language.GetTextValue("Mods.KL.Terms.Categories.Mechanic")));
         KL.Drawing.Snippets.KLTerms.Register(new("伊蕾娜/Snippets/MagicStarIcon", new Color(76, 145, 255),

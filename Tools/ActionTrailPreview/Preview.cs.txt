@@ -62,7 +62,7 @@ internal sealed class TrailProbe : Game
         var slash = Read(Path.Combine(root, "ElainaActions/SlashTrailActionNode.cs")).DescendantNodes()
             .OfType<ClassDeclarationSyntax>().First();
         slash = slash.WithMembers(new(slash.Members.Where(m => m is not MethodDeclarationSyntax method
-            || method.Identifier.Text is not ("Draw" or "DrawDebugPoint" or "GetStarCenter"))));
+            || method.Identifier.Text is not ("Draw" or "DrawDebugPoint" or "GetStarCenter" or "GetSegmentEndPosition"))));
         var fields = style.DescendantNodes().OfType<FieldDeclarationSyntax>().Where(f => f.Declaration.Variables
             .Any(v => v.Identifier.Text.StartsWith("Default")));
         string source = """

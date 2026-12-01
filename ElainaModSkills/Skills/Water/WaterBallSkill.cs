@@ -42,11 +42,10 @@ public class WaterBallSkill: ElainaSkill
     }
 
     public override Type[] PrerequisiteSkills => [typeof(WaterLaserSKill)];
+    public override SkillUnlockCondition UnlockCondition { get; set; } = new CompositeSkillUnlockCondition(
+        StudyBook<Spellbooks.WaterBookII>(SkillUnlockCondition.BySkillPoint(25)), RequireStageMastery<WaterLaserSKill>(KL.Utils.KLGameStateManager.Skeletron));
 
-    // 学习门槛读取配置中的角色等级上限，默认至少达到 30；水流术需已投入到 3 级。
-    public override SkillUnlockCondition UnlockCondition { get; set; } =
-        new CompositeSkillUnlockCondition(SkillUnlockCondition.BySkillPoint(25), RequireConfiguredCharacterLevelCap(nameof(WaterBallSkill), 30),
-            RequireSkillLevel<WaterLaserSKill>(3));
+    public override string ConstellationRevealHint => SpellbookRevealHint<Spellbooks.WaterBookII>();
 
 
     protected override object[] SkillDescriptionArgs =>

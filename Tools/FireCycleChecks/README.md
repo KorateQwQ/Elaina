@@ -1,5 +1,7 @@
 # 火焰体系行为回归
 
+2026-11-30 起，风命中已有燃烧、潮湿或冻结的目标时给附近敌人施加积蓄。原风刃携火并直接点燃后续命中的逻辑已移除。风的回归入口为 `Tools/IceCycleChecks/run.ps1 -BuildupOnly`，火焰射线命中仍使用本目录的 `run.ps1 -RayOnly`。
+
 2026-11-11：新版异常容量 100 点、点燃上限 15 秒。火积蓄在潮湿期间正常推进，触发点燃时清潮湿/冻结及其积蓄；每 100 点火积蓄削减 5 秒霜裂，点燃每秒额外削减 0.5 秒。`run.ps1 -RayOnly` 的 20 项实际射线回调/伤害补偿检查已同步新单位并通过；新增公共异常与完整冰水回归见 `../IceCycleChecks/README.md`。下文完整火系旧入口含历史炎爆预算、充能和旧状态单位断言，不能作为当前完整火系验收，本次未将其报告为通过。
 
 2026-11-08 附着去重移到发起端：`FireBurnNPC` 删除按弹幕 identity 与脉冲序号去重的 `BeamPulse`/`lastBeamPulse`，`ApplyBeamHit`/`ApplyExposure` 不再接收这两项。重新施法分到旧槽位时，旧实现会把序号未超过旧值的新脉冲全部拒绝。现由 `FireLaser.ignitedAnchors` 在发起端保证每次付费脉冲对同一元素主体只提交首个命中部位，服务器保留主体级两帧附着冷却兜底；时间保底与伤害补偿取较大值的规则不变。下文“按弹幕标识、脉冲序号去重”的描述为历史记录。新增真实 `FireLaser` 回调回归：同脉冲蠕虫越过服务器冷却仍只提交一次、独立敌人各自提交、同 identity 的后续脉冲继续积累。`run.ps1 -RayOnly` 20 项通过；完整入口仍因既有炎爆预算/充能旧断言失败，临时改为收集失败后运行：117 项通过，仅 `damage independent of mana conversion`、`not recovered early`、`one charge and next recovery` 三项既有失败。

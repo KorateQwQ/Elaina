@@ -34,7 +34,7 @@ static partial class Checks
     static Player PlayerFixture(int index)
     {
         var player = new Player { whoAmI = index, active = true };
-        var parts = new ModPlayer[] { new IceCyclePlayer(), new ElainaSkillModPlayer(), new ElementalInfusionPlayer(),
+        var parts = new ModPlayer[] { new ElainaSkillModPlayer(), new ElementalInfusionPlayer(),
             new ElainaAttributeModPlayer(), new ActionModPlayer(), new global::伊蕾娜.ElainaModplayer { Elaina = true },
             new ElainaManaElixirPlayer() };
         for (ushort i = 0; i < parts.Length; i++) {
@@ -113,12 +113,6 @@ static partial class Checks
     }
     static FireBurnNPC NewFire(NPC npc) { var fire = new FireBurnNPC(); fire.SetDefaults(npc); return fire; }
     static void FreezeCD(NPC npc, int ticks) => typeof(ElementalGlobalNPC).GetField("freezeCooldown", All)!.SetValue(npc.GetGlobalNPC<ElementalGlobalNPC>(), ticks);
-    static void TriggerFreeze(NPC npc, int sourcePlayer)
-    {
-        var global = npc.GetGlobalNPC<ElementalGlobalNPC>();
-        global.SetCurrentAccumulation(ElementType.Ice, 99);
-        global.OnHitByElement(ElementType.Ice, npc, new NPC.HitInfo { Damage = 10, SourceDamage = 10 }, sourcePlayer, 2.8f);
-    }
     static T Attach<T>(T modProjectile, int owner = 0) where T : ModProjectile
     {
         var projectile = new Projectile { type = ProjectileID.WoodenArrowFriendly, owner = owner, active = true, damage = 100 };
@@ -141,18 +135,29 @@ static partial class Checks
         ContentInstance.Register(template);
         Register(mod, new IceboundNPC()); Register(mod, new FireBurnNPC()); Register(mod, new WaterExposureNPC());
         Register(mod, new ElementalGlobalProjectile());
+        Register(mod, new KL.Utils.TimeStopManager.TimeStopGlobalProjectile());
+        Register(mod, new global::伊蕾娜.ElainaModSkills.ElainaDamageClass.ElainaBasicDamage());
         Register(mod, new ElementalGlobalItem());
         Register(mod, new ElementalAffliction_Freeze()); Register(mod, new ElementalAffliction_Fire());
         Register(mod, new ElementalAffliction_Electrocuted()); Register(mod, new ElementalAffliction_Wet());
         System.Runtime.CompilerServices.RuntimeHelpers.RunClassConstructor(typeof(BuffID.Sets).TypeHandle);
         SetFactory.ResizeArrays(false);
         typeof(BuffLoader).GetMethod("ResizeArrays", All)!.Invoke(null, null);
+        using var normalCooldown = args.Contains("--all") || args.Contains("--ice-action")
+            ? new Hook(typeof(ShardbindSkill).GetProperty("VisualTestMode", All)!.GetMethod!, () => false) : null;
         var player = PlayerFixture(0); var otherPlayer = PlayerFixture(1);
-        var cycle = player.GetModPlayer<IceCyclePlayer>();
+        if (args.Contains("--shardbind-pose")) {
+            using var preview = new ShardbindPosePreview(player);
+            preview.RunOneFrame();
+            Check(preview.Exported, "Hidden pose sheet exported");
+            Console.WriteLine($"Shardbind pose: {passed} checks passed.");
+            return;
+        }
         var skill = player.GetModPlayer<ElainaSkillModPlayer>().UnlockedSkill[nameof(ShardbindSkill)];
         var otherSkill = otherPlayer.GetModPlayer<ElainaSkillModPlayer>().UnlockedSkill[nameof(ShardbindSkill)];
         if (args.Contains("--buildup")) {
             new ElementBuildUpSystem().Load();
+            CheckWindDiffusion();
             CheckElementalDamageOrder();
             CheckShardbindFinalBuildup();
             CheckMeleeBuildup(player);
@@ -179,7 +184,10 @@ static partial class Checks
             return;
         }
         if (args.Contains("--ice-action")) {
+            CheckShardbindTargetPriority(frozenOnly: true);
+            CheckFrozenConeProjectile();
             CheckIceConeAction(player);
+            CheckIndependentCasting(player);
             CheckIceQuickCast(player);
             Console.WriteLine($"Ice Cone action: {passed} checks passed against compiled action/node/shoot code.");
             return;
@@ -203,46 +211,21 @@ static partial class Checks
         Check(renamedLoader.UnlockedSkill.Count == 0 && renamedLoader.ActiveSkill.All(s => s == null),
             "Save with removed IceShardLockSkill type loads without error and drops it");
 
-        Check(typeof(IceCyclePlayer).GetMethod("ReduceLockCooldown") == null && typeof(IceCyclePlayer).GetMethod("ApplyWaterHit") == null,
-            "Water cooldown refund entry points removed");
         CheckWaterExposure(player, skill);
 
         var buildUp = new ElementBuildUpSystem(); buildUp.Load();
-        new IceCycleSystem().Load();
         int freezeEvents = 0;
         ElementBuildUpSystem.FreezeTriggered += (_, _) => freezeEvents++;
         Clock(100);
         var global = target.GetGlobalNPC<ElementalGlobalNPC>();
-        var sealedSkill = (ShardbindSkill)skill.ModSkill;
-        var otherSealed = (ShardbindSkill)otherSkill.ModSkill;
-        Check(sealedSkill.IsSealed && otherSealed.IsSealed, "Skills start sealed even when cooldown can recover");
         target.AddBuff(ModContent.BuffType<ElementalAffliction_Wet>(), 600);
         for (int i = 0; i < 8; i++) { Clock((uint)(100 + i * 2)); global.OnHitByElement(ElementType.Ice, target, new NPC.HitInfo { Damage = 10, SourceDamage = 10 }, 0, 5.6f); }
-        Check(!target.HasBuff<ElementalAffliction_Freeze>() && sealedSkill.IsSealed, "8 wet hits do not freeze or unseal");
+        Check(!target.HasBuff<ElementalAffliction_Freeze>(), "8 wet hits do not freeze");
         Clock(134); global.OnHitByElement(ElementType.Ice, target, new NPC.HitInfo { Damage = 10, SourceDamage = 10 }, 0, 5.6f);
         Check(target.HasBuff<ElementalAffliction_Freeze>() && part.HasBuff<ElementalAffliction_Freeze>(), "9th wet hit freezes shared group");
         Near(target.buffTime[target.FindBuffIndex(ModContent.BuffType<ElementalAffliction_Freeze>())], 240, "Freeze lasts four seconds");
-        Check(!sealedSkill.IsSealed && otherSealed.IsSealed, "Freeze unseals only its source player");
         Near(skill.CurrentCD, 60, "Freeze does not refund cooldown");
         Near(otherSkill.CurrentCD, 60, "Other player's cooldown unchanged");
-        Near(sealedSkill.SealReleaseAge, 0, "Unseal starts visual animation");
-        Clock(135); TriggerFreeze(NpcFixture(3), 0);
-        Check(!sealedSkill.Unseal(), "Repeated freezes do not bank another release");
-        Near(sealedSkill.SealReleaseAge, 1f / 60, "Repeated freeze does not restart release animation");
-        sealedSkill.Seal();
-        cycle.ReceiveFreezeReward(2); Check(sealedSkill.IsSealed, "Duplicate event cannot unseal after a cast");
-        Clock(136); TriggerFreeze(NpcFixture(4), 0);
-        Check(!sealedSkill.IsSealed, "A new freeze immediately unseals without old15second reward gate");
-        Near(skill.CurrentCD, 60, "New target cannot bypass cooldown");
-        sealedSkill.Seal();
-        TriggerFreeze(NpcFixture(5), -1); Check(sealedSkill.IsSealed, "Unknown-source freeze cannot unseal");
-        GameMain.myPlayer = 1; TriggerFreeze(NpcFixture(6), 1);
-        Check(!otherSealed.IsSealed && sealedSkill.IsSealed, "Other player's freeze stays on their skill");
-        GameMain.myPlayer = 0;
-        sealedSkill.Unseal(); cycle.UpdateDead(); Check(sealedSkill.IsSealed, "Death reseals without refreshing CD");
-        sealedSkill.Unseal(); cycle.OnEnterWorld(); Check(sealedSkill.IsSealed, "Entering a world reseals");
-        sealedSkill.Unseal(); sealedSkill.OnLockSkill(); Check(sealedSkill.IsSealed, "Unlearning reseals");
-        Near(skill.CurrentCD, 60, "Lifecycle resealing does not change cooldown");
         target.DelBuff(target.FindBuffIndex(ModContent.BuffType<ElementalAffliction_Freeze>()));
         global.SetAffliction(ElementType.Ice, false);
         FreezeCD(target, 600); int previousEvents = freezeEvents;
@@ -374,12 +357,18 @@ static partial class Checks
         for (int i = 0; i < GameMain.npc.Length; i++) GameMain.npc[i].active = false;
         new IceConeTargetSystem().OnWorldUnload();
         var target = NpcFixture(0); target.Center = GameMain.MouseWorld;
-        Check(!(bool)typeof(IceConeTargetSystem).GetMethod("ShardbindSelected", All)!.Invoke(null, null)!,
-            "Selecting Ice Cone does not enable enemy lock targeting");
-        Check(IceConeTargetSystem.ResolveTarget() == null, "Ice Cone selection does not resolve a locked target");
+        var tracking = new IceConeTargetSystem();
+        tracking.PostUpdateEverything();
+        Check(IceConeTargetSystem.LockedTarget == null, "Ice Cone ignores unfrozen enemies");
+        target.AddBuff(ModContent.BuffType<ElementalAffliction_Freeze>(), 60, quiet: true);
+        tracking.PostUpdateEverything();
+        Check(IceConeTargetSystem.LockedTarget == target, "Equipped Ice Cone previews the frozen enemy before casting");
+        int freezeSlot = target.FindBuffIndex(ModContent.BuffType<ElementalAffliction_Freeze>());
+        target.buffType[freezeSlot] = target.buffTime[freezeSlot] = 0;
+        Check(IceConeTargetSystem.LockedTarget == null, "Thaw clears Ice Cone hover");
         ElainaSkillModPlayer.CurrentSkillIndex = 1;
         Check(IceConeTargetSystem.ResolveTarget() == target, "Shardbind resolves the cursor target");
-        typeof(IceConeTargetSystem).GetField("targetIndex", All)!.SetValue(null, target.whoAmI);
+        tracking.PostUpdateEverything();
         Check(IceConeTargetSystem.ResolveTarget() == IceConeTargetSystem.LockedTarget, "Shardbind reuses its reticle target");
         Check(shard.ModSkill.CanDragInSkillPanel(), "Learned Shardbind is equippable");
         Check(skills.ActiveSkill[1] == shard && shard.SkillSlot == 1, "Shardbind occupies a normal skill slot");
@@ -397,27 +386,17 @@ static partial class Checks
         Check(!wand.CanUseItem(player), "Ice Cone still checks its own cooldown");
         ElainaSkillModPlayer.CurrentSkillIndex = 1;
         Check(!wand.AltFunctionUse(player), "Shardbind is a normal primary-use spell");
-        Check((bool)typeof(IceConeTargetSystem).GetMethod("ShardbindSelected", All)!.Invoke(null, null)!,
-            "Selecting independent Shardbind enables its reticle");
-        var sealedSkill = (ShardbindSkill)shard.ModSkill;
-        Check(!wand.CanUseItem(player), "Ready but sealed skill cannot cast");
-        wand.UseItem(player); Check(casts == 0 && shard.Stack == 1, "Sealed attempt spends no charge");
-        Near(attributes.MagicPoint, 150, "Sealed attempt spends no mana");
-        sealedSkill.Unseal();
-        Check(wand.CanUseItem(player), "Unsealed selected Shardbind is usable independently of Ice Cone");
+        Check(IceConeTargetSystem.LockedTarget == target, "Selecting independent Shardbind enables its reticle");
+        Check(wand.CanUseItem(player), "Ready Shardbind casts on an unfrozen target without any prior freeze");
         Near(attributes.MagicPoint, 150, "Eligibility does not spend magic");
         acceptAction = false; wand.UseItem(player);
-        Check(!sealedSkill.IsSealed && shard.Stack == 1 && shard.CurrentCD == 0 && casts == 0,
-            "Failed action start preserves release and cooldown");
+        Check(shard.Stack == 1 && shard.CurrentCD == 0 && casts == 0, "Failed action start preserves charge and cooldown");
         Near(attributes.MagicPoint, 150, "Failed action start does not pay");
         acceptAction = true;
         wand.UseItem(player);
         Check(casts == 1 && shard.Stack == 0, "Left click uses the selected nonzero slot and spends one charge");
         Near(attributes.MagicPoint, 50, "Shardbind pays its own cost");
         Near(shard.CurrentCD, 60, "Shardbind starts its own cooldown");
-        Check(sealedSkill.IsSealed, "Successful cast reseals");
-        sealedSkill.Unseal(); Check(!wand.CanUseItem(player), "Unsealing during cooldown cannot bypass it");
-        Near(shard.CurrentCD, 60, "Unsealing preserves full cooldown");
         Near(cone.CurrentCD, 10, "Casting does not alter Ice Cone cooldown");
         Check(!wand.CanUseItem(player), "Cooling skill cannot cast");
         wand.UseItem(player); Check(casts == 1, "Repeated input cannot cast through cooldown");
@@ -431,13 +410,9 @@ static partial class Checks
         update.Invoke(skills, [58f]); Check(shard.Stack == 1 && shard.CurrentCD == 0, "Charge recovers without equipping Ice Cone");
         Check(!wand.CanUseItem(player), "Empty selected slot cannot cast Shardbind");
         ElainaSkillModPlayer.CurrentSkillIndex = 1;
-        sealedSkill.Seal();
-        Check(!wand.CanUseItem(player), "Fully recovered cooldown still needs a new unseal");
-        sealedSkill.Unseal();
         Check(!wand.CanUseItem(player), "Insufficient own magic blocks cast");
         wand.UseItem(player);
         Check(casts == 1 && shard.Stack == 1 && shard.CurrentCD == 0, "Failed mana attempt preserves charge and cooldown");
-        Check(!sealedSkill.IsSealed, "Insufficient mana preserves unseal");
         attributes.Attributes.SetBase(ElainaMagicAttributes.MagicPoint, 150);
         target.dontTakeDamage = true; Check(!wand.CanUseItem(player), "Invulnerable target blocks Shardbind");
         target.dontTakeDamage = false; target.chaseable = false;
@@ -445,17 +420,14 @@ static partial class Checks
         target.chaseable = true; target.active = false;
         wand.UseItem(player); Check(casts == 1 && shard.Stack == 1, "Missing target does not spend a charge");
         Near(attributes.MagicPoint, 150, "Missing target does not spend magic");
-        Check(!sealedSkill.IsSealed, "Missing target preserves unseal");
         target.active = true;
         attributes.Attributes.SetBase(CharacterAttributes.CooldownHaste, 100); attributes.Attributes.Commit();
         wand.UseItem(player); Near(shard.CurrentCD, 30, "Skill cooldown uses published haste");
-        Check(casts == 2 && sealedSkill.IsSealed, "Recovered unsealed skill casts and reseals");
+        Check(casts == 2 && shard.Stack == 0, "Recovered Shardbind casts again without a freeze between casts");
         Near(shard.CurrentCD, 30, "No water refund changes the equipped instance");
-        sealedSkill.Unseal();
         var saved = new Terraria.ModLoader.IO.TagCompound();
-        sealedSkill.SerializeData(saved);
-        sealedSkill.DeserializeData(saved);
-        Check(sealedSkill.IsSealed, "Deserializing a skill does not restore temporary unseal");
+        shard.ModSkill.SerializeData(saved);
+        shard.ModSkill.DeserializeData(saved);
         Near(shard.CurrentCD, 30, "Loading preserves independent cooldown");
         KLSkillManager.UnEquipSkill(skills.ActiveSkill, 1);
         Check(!wand.CanUseItem(player), "Unequipped Shardbind cannot cast");
@@ -463,7 +435,7 @@ static partial class Checks
         GameMain.dedServ = true;
     }
 
-    static void CheckShardbindTargetPriority()
+    static void CheckShardbindTargetPriority(bool frozenOnly = false)
     {
         Vector2 cursor = new(8000, 1000);
         var first = NpcFixture(30);
@@ -472,7 +444,12 @@ static partial class Checks
         second.Center = cursor + new Vector2(200, 0);
         second.lifeMax = first.lifeMax + 1;
         second.life = 1;
-        NPC Pick(int current = -1) => IceConeTargetSystem.FindTarget(cursor, current);
+        if (frozenOnly)
+        {
+            foreach (NPC npc in new[] { first, second })
+                npc.AddBuff(ModContent.BuffType<ElementalAffliction_Freeze>(), 60, quiet: true);
+        }
+        NPC Pick(int current = -1) => IceConeTargetSystem.FindTarget(cursor, current, frozenOnly);
         Check(Pick(first.whoAmI) == second, "Higher maximum life wins even at one remaining HP and greater distance");
         first.boss = true;
         Check(Pick(second.whoAmI) == first, "Boss outranks a normal enemy with higher maximum life");

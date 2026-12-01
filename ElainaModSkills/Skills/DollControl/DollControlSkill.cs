@@ -26,6 +26,9 @@ public class DollControlSkill : ElainaSkill
             RequireConfiguredCharacterLevelCap(nameof(DollControlSkill), 10),
             RequireConfiguredCharacterLevel(nameof(DollControlSkill), 6));
 
+    public override string ConstellationRevealHint =>
+        CharacterLevelCapRevealHint(nameof(DollControlSkill), 10);
+
     public override SkillUnlockCondition GetConstellationUpgradeCondition(int nextLevel) => SkillUnlockCondition.BySkillPoint(DollControlProgression.UpgradeCost);
 
     protected override object[] SkillDescriptionArgs =>
@@ -65,6 +68,20 @@ public class DollControlSkill : ElainaSkill
         MaxCD = 1f;
     }
 
+    public override void OnLockSkill()
+    {
+        base.OnLockSkill();
+        if (Main.netMode != NetmodeID.Server && Player.active) DismissTeam(Player);
+    }
+
+    private void DismissTeam(Player player)
+    {
+        player.GetModPlayer<DollCommandPlayer>().ClearTasks();
+        DollPetProjectile.DismissAll(player);
+        appliedLevel = 0;
+        summonPending = wasEquipped = false;
+    }
+
     public override void UpdateEquips(Player player)
     {
         base.UpdateEquips(player);
@@ -75,13 +92,7 @@ public class DollControlSkill : ElainaSkill
         if (!equipped)
         {
             if (wasEquipped || DollPetProjectile.FindOwned(player) != null)
-            {
-                player.GetModPlayer<DollCommandPlayer>().ClearTasks();
-                DollPetProjectile.DismissAll(player);
-                appliedLevel = 0;
-                summonPending = false;
-            }
-            wasEquipped = false;
+                DismissTeam(player);
             return;
         }
 

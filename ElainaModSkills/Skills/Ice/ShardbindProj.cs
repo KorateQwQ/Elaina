@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.IO;
+using KL.ActionsSystem;
 using KL.DamageSystem;
 using KL.Drawing;
 using KL.Drawing.ThreeD;
@@ -12,6 +13,7 @@ using KL.Extensions;
 using KL.SkillSystem.SilkyUI;
 using KL.Utils;
 using Terraria.ID;
+using 伊蕾娜.ElainaActions;
 
 
 namespace 伊蕾娜.ElainaModSkills.Skills.Ice;
@@ -36,6 +38,7 @@ public class ShardbindProj : ElainaBasicProjectile
 
     private int time = 0;
     internal int ElapsedTicks => time;
+    internal int CastActionToken { get; set; }
     internal ReticlePresentation ReticlePresentation { get; set; }
     internal float ReticleRadius { get; private set; } = 43.2f;
 
@@ -72,6 +75,7 @@ public class ShardbindProj : ElainaBasicProjectile
 
     public override void SendExtraAI(BinaryWriter writer)
     {
+        writer.Write(CastActionToken);
         writer.Write(targetSpawnSerial);
         writer.Write(targetLost);
         writer.Write(ReticleRadius);
@@ -82,6 +86,7 @@ public class ShardbindProj : ElainaBasicProjectile
 
     public override void ReceiveExtraAI(BinaryReader reader)
     {
+        CastActionToken = reader.ReadInt32();
         targetSpawnSerial = reader.ReadUInt32();
         bool lost = reader.ReadBoolean();
         ReticleRadius = reader.ReadSingle();
@@ -134,6 +139,12 @@ public class ShardbindProj : ElainaBasicProjectile
         if (!controlsSeal && strikeCenter.HasValue) nextTime = Math.Max(nextTime, sealTick);
         time = nextTime;
         Projectile.ai[1] = time;
+        if (CastActionToken != 0)
+        {
+            var actions = Main.player[Projectile.owner].GetModPlayer<ActionModPlayer>();
+            if (actions.CurrentActionToken == CastActionToken && actions.CurrentAnimAction is Action_Shardbind action)
+                action.ApplyControllerPose(actions, this, exploded ? time : Math.Min(time, burstTime));
+        }
         Projectile.timeLeft = Math.Min(Projectile.timeLeft, Math.Max(1, ShardbindVisualSettings.ControllerLifetime - time));
         Vector2 center = strikeCenter ?? Projectile.Center;
         if (!strikeCenter.HasValue && target != null)

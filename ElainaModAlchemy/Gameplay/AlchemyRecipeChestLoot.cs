@@ -82,7 +82,7 @@ public sealed partial class AlchemyRecipeChestLoot : ModSystem
         Tile tile = Main.tile[chest.x, chest.y];
         if (!tile.HasTile || !TileID.Sets.BasicChest[tile.TileType]) return false;
         if (chest.item.Any(item => item is { IsAir: false, ModItem: AlchemyRecipeScroll })) return true;
-        if (!player.GetModPlayer<ElainaModplayer>().Elaina || Chest.IsLocked(chest.x, chest.y)
+        if (Chest.IsLocked(chest.x, chest.y)
             || !chest.item.Any(item => item == null || item.IsAir)) return false;
         if (!candidates.TryGetValue(new(chest.x, chest.y), out var candidate)
             || !ReferenceEquals(chest, candidate.Chest)) return false;
@@ -111,7 +111,7 @@ public sealed partial class AlchemyRecipeChestLoot : ModSystem
     internal static void PrepareOpening(Player player, int index)
     {
         if (Main.netMode == NetmodeID.MultiplayerClient || player is not { active: true, dead: false }
-            || !player.GetModPlayer<ElainaModplayer>().Elaina || index < 0 || index >= Main.chest.Length
+            || index < 0 || index >= Main.chest.Length
             || Main.chest[index] is not { } chest) return;
         Point point = new(chest.x, chest.y);
         if (!candidates.TryGetValue(point, out var candidate)) return;

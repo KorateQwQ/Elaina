@@ -11,7 +11,7 @@ internal enum ConstellationDiscoveryKind { Appeared, Unsealed }
 internal readonly record struct ConstellationDiscoveryEvent(string Id, ConstellationDiscoveryKind Kind);
 
 /// <summary>
-/// 记录每个技能上次通知时的状态。未显现→待研习/待启封为“显现”，待启封→待研习为“启封”。
+/// 按角色记录各技能曾达到的发现阶段；重复达到同一阶段不再通知。
 /// 第一次观察（新角色或旧存档）只记录不通知；新加入的技能同样静默记录。
 /// </summary>
 internal sealed class ConstellationDiscoveryTracker
@@ -33,7 +33,7 @@ internal sealed class ConstellationDiscoveryTracker
         foreach (var (id, status) in statuses)
         {
             bool had = Known.TryGetValue(id, out string previous);
-            Known[id] = status;
+            if (!had || Stage(status) > Stage(previous)) Known[id] = status;
             if (status is "hidden" or "learned") { Fresh.Remove(id); continue; }
             if (!Initialized || !had) continue;
             if (previous == "hidden") events.Add(new(id, ConstellationDiscoveryKind.Appeared));
@@ -44,6 +44,9 @@ internal sealed class ConstellationDiscoveryTracker
         Initialized = true;
         return events;
     }
+
+    private static int Stage(string status) => status switch { "hidden" => 0, "locked" => 1, "ready" => 2, "learned" => 3,
+        _ => throw new ArgumentOutOfRangeException(nameof(status), status, null) };
 }
 
 internal sealed class ConstellationToast(ConstellationDiscoveryKind kind)

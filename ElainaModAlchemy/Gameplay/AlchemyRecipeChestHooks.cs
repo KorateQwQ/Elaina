@@ -4,6 +4,7 @@ using Microsoft.Xna.Framework;
 using Terraria;
 using Terraria.ID;
 using Terraria.Localization;
+using 伊蕾娜.ElainaModSkills.Spellbooks;
 
 namespace 伊蕾娜.ElainaModAlchemy.Gameplay;
 
@@ -37,7 +38,11 @@ public sealed partial class AlchemyRecipeChestLoot
     private static void OpenLocalChest(On_Player.orig_OpenChest orig, Player player, int x, int y, int newChest)
     {
         if (Main.netMode == NetmodeID.SinglePlayer && newChest >= 0 && player.chest != newChest)
+        {
+            player.GetModPlayer<SpellPageReader>().UpdateDiscovery();
+            SpellPageChests.Open(player, Main.chest[newChest]);
             PrepareOpening(player, newChest);
+        }
         orig(player, x, y, newChest);
     }
 
@@ -63,13 +68,17 @@ public sealed partial class AlchemyRecipeChestLoot
         int number, float number2, float number3, float number4, int number5, int number6, int number7)
     {
         if (Main.netMode == NetmodeID.MultiplayerClient && msg == MessageID.RequestChestOpen)
+        {
+            Main.LocalPlayer.GetModPlayer<SpellPageReader>().UpdateDiscovery();
             Main.LocalPlayer.GetModPlayer<AlchemyRecipeDiscoveryPlayer>().SyncBeforeOpening();
+        }
         if (Main.netMode == NetmodeID.Server && msg == MessageID.SyncChestItem && remote == openingPlayer
             && openingPlayer >= 0 && number >= 0 && number < Main.chest.Length
             && Main.chest[number] is { } chest && chest.x == openingPoint.X && chest.y == openingPoint.Y)
         {
             int owner = openingPlayer;
             openingPlayer = -1; // Once, BEFORE the first slot is serialized; no subsequent item pop-in.
+            SpellPageChests.Open(Main.player[owner], chest);
             PrepareOpening(Main.player[owner], number);
         }
         orig(msg, remote, ignore, text, number, number2, number3, number4, number5, number6, number7);

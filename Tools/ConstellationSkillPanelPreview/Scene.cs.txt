@@ -112,12 +112,19 @@ internal sealed class PanelScene
             if (scenario == "maxed") for (int i = 0; i < 10; i++) _state.Current.ModSkill.TryLevelUp();
         }
         if (scenario == "missing") _state.Select(nameof(WaterLaserSKill));
+        if (scenario is "witch-relations" or "barrier-prerequisites")
+        {
+            _state.Select(nameof(MagicBarrierSkill));
+            if (!_state.Unlock()) throw new InvalidOperationException("Expected the shield to be learnable.");
+            if (scenario == "witch-relations") _state.Select(nameof(AshenWitchSkill));
+        }
         if (scenario.StartsWith("fire-"))
         {
             _state.Select(scenario.StartsWith("fire-beam") ? nameof(FireLaserSkill)
                 : scenario.StartsWith("fire-burst") ? nameof(FireBurstSkill) : nameof(WindBladeSkill));
             _state.Current.Skill.MaxCD = scenario.StartsWith("fire-burst") ? 60f : 1f;
             _state.Current.Skill.MaxStack = 1;
+            if (scenario == "fire-beam-growth" && !_state.Unlock()) throw new InvalidOperationException("Expected the beam to be learnable.");
         }
         if (scenario == "off")
         {
@@ -174,7 +181,7 @@ internal sealed class PanelScene
             if (scenario != "forget-lv1" && !(_state.Upgrade(_state.Selected) && _state.Upgrade(_state.Selected)))
                 throw new Exception("Forget preview could not reach Lv.3.");
             if (scenario == "forget-armed") _state.ForgetArmed = _state.Selected;
-            if (_state.CanForget(_state.Selected) != (scenario != "forget-lv1")) throw new Exception("Forget preview availability mismatch.");
+            if (!_state.CanForget(_state.Selected)) throw new Exception("Forget preview availability mismatch.");
         }
         if (scenario.StartsWith("terms-"))
         {
@@ -283,6 +290,13 @@ internal sealed class PanelScene
         _draw.Batch = batch; _draw.Scale = scale; _draw.Origin = origin;
         var detail = new ConstellationDetail(_state, _draw);
         _detail = detail;
+        if (scenario is "witch-relations" or "barrier-prerequisites")
+        {
+            int toggle = detail.Rows.FindIndex(row => row.Actions.Any(a => a.Kind == "toggle"));
+            int relation = detail.Rows.FindIndex(row => row.Actions.Any(a => a.Kind == "relation"));
+            if (!detail.Maxed || toggle < 1 || relation != toggle + 2 || detail.Rows[toggle - 1].Height != detail.Rows[toggle + 1].Height)
+                throw new InvalidOperationException($"{scenario}: expected matching dividers above and below the toggle.");
+        }
         // Hover the first requirement row (the term item), as the pointer would in the panel.
         _pointer = scenario == "requirements-term" ? new Vector2(ConstellationDetail.Left + 30, detail.FooterTop + 13 + 9 + 9) : null;
         batch.Begin(SpriteSortMode.Deferred, BlendState.AlphaBlend, SamplerState.LinearClamp, DepthStencilState.None, RasterizerState.CullNone);
@@ -308,7 +322,7 @@ internal sealed class PanelScene
         batch.GraphicsDevice.ScissorRectangle = Clip(ConstellationDetail.Left, detail.Top, ConstellationDetail.Width, detail.Height);
         batch.Begin(SpriteSortMode.Deferred, BlendState.AlphaBlend, SamplerState.LinearClamp, DepthStencilState.None, clip);
         float offset = scrollPosition?.Invoke(detail) ??
-            (scenario is "bottom" or "fire-beam-bottom" or "fire-burst-bottom" or "ice-water-lock-bottom" or "growth-long" or "healing-growth" or "alchemy-growth" or "alchemy-max" or "forget" or "forget-armed" or "forget-lv1" ? Math.Max(0, detail.ContentHeight - detail.Height)
+            (scenario is "bottom" or "witch-relations" or "barrier-prerequisites" or "fire-beam-growth" or "fire-beam-bottom" or "fire-burst-bottom" or "ice-water-lock-bottom" or "growth-long" or "healing-growth" or "alchemy-growth" or "alchemy-max" or "forget" or "forget-armed" or "forget-lv1" ? Math.Max(0, detail.ContentHeight - detail.Height)
                 : scenario == "healing-description" ? 120 : 0);
         float y = detail.Top - offset;
         // Term scenes hover the first registered term, as the panel does under the pointer.

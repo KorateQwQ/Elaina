@@ -6,7 +6,7 @@ namespace 伊蕾娜.System
 {
     public class ElainaSystem : ModSystem
     {
-        public static readonly Condition IsElaina = new("Mods.伊蕾娜.IsElaina", () => Main.LocalPlayer.EMP().Elaina);
+        public static readonly Condition IsElaina = new("Mods.伊蕾娜.Conditions.IsElaina", () => Main.LocalPlayer.EMP().Elaina);
         public override void AddRecipes()
         {
             Recipe recipe = Recipe.Create(ItemID.Cauldron)// 大锅

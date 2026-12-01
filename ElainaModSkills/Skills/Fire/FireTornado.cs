@@ -2,6 +2,7 @@ using KL.Drawing;
 using KL.Extensions;
 using 伊蕾娜.Managers;
 using DrawHelper = 伊蕾娜.Managers.DrawHelper;
+using static 伊蕾娜.ElainaModSkills.Skills.Fire.FireTornadoTiming;
 
 namespace 伊蕾娜.ElainaModSkills.Skills.Fire;
 
@@ -9,8 +10,11 @@ public class FireTornado : ElainaBasicProjectile
 {
     float tornadoScale = 1f;
     float totalFadeTime = 0;
-    int time = 0;
-    private float fadeNeedTime = 60;
+    int Age => (int)Projectile.ai[0];
+    int GatherDuration => (int)Projectile.ai[1];
+    int time => Age - GatherDuration;
+    bool burstPlayed;
+    FireTornadoAirflow openingFlow;
     // 龙卷主体中形状相同的四层共用，合并为一次绘制
     private readonly TornadoLayerShape bodyShape = new()
     {
@@ -35,44 +39,71 @@ public class FireTornado : ElainaBasicProjectile
     };
     //火星生成的小数累计（仅客户端视觉，火星本身是 FireTornadoSparkDust，生命周期独立于弹幕）
     private float sparkCarry;
+    private FireTornadoButterfly.Layout butterflyLayout;
 
-    //淡入淡出时序：火焰层消融速度倍率；暗色层（条带、石块、气流圈）在进度达到 DarkFadeDelay 后才开始消融，
-    //淡出时火焰先在暗色碎片的掩护下烧尽，淡入时则先出现焦黑碎片再燃起。
-    //淡入用较小的倍率让中心火柱更早出现
-    private const float FireFadeSpeed = 1.8f;
-    private const float FireFadeInSpeed = 1.2f;
-    private const float DarkFadeDelay = 0.35f;
+    // 散场时火焰先烧尽，再消融暗色条带和碎片。
+    private static float FireFadeSpeed => 1.8f;
+    private static float DarkFadeDelay => .35f;
 
     public override void SetDefaults()
     {
-        totalFadeTime = 1;
-        Projectile.timeLeft = 350;
-        fadeNeedTime = 60;
+        Projectile.timeLeft = FireTornadoOpening.GatherTicks + LifetimeTicks;
         base.SetDefaults();
     }
 
+    public override void OnSpawn_AllClient()
+    {
+        // 首帧取样，之后随弹幕同步。
+        if (GatherDuration == 0) Projectile.ai[1] = FireTornadoOpening.GatherTicks;
+        if (Age == 0) Projectile.timeLeft = GatherDuration + LifetimeTicks;
+        base.OnSpawn_AllClient();
+    }
+
+    public override void SendExtraAI(global::System.IO.BinaryWriter writer)
+    {
+        base.SendExtraAI(writer);
+        writer.Write(Projectile.timeLeft);
+    }
+
+    public override void ReceiveExtraAI(global::System.IO.BinaryReader reader)
+    {
+        base.ReceiveExtraAI(reader);
+        Projectile.timeLeft = reader.ReadInt32();
+    }
+
+    public override bool ShouldUpdatePosition() => time >= 0 && GatherDuration > 0;
+    public override bool? CanDamage() => time < 0 || GatherDuration == 0 ? false : base.CanDamage();
+
     public override void AI()
     {
-        Projectile.velocity = new Vector2(2, 0);
-
-        tornadoScale = 1f;
-        time++;
-        if (Projectile.timeLeft <= fadeNeedTime)
-        {
-            totalFadeTime+=1/fadeNeedTime;
-        }
-        else if (time < fadeNeedTime)
-        {
-            totalFadeTime-=1/fadeNeedTime;
-        }
+        Projectile.ai[0]++;
+        base.AI();
+        if (time < 0) return;
+        totalFadeTime = MathHelper.Clamp((FadeTicks + 1f - Projectile.timeLeft) / FadeTicks, 0, 1);
         if (!Main.dedServ)
         {
+            if (time == 0 && !burstPlayed)
+            {
+                burstPlayed = true;
+                float impact = MathHelper.SmoothStep(1, 0, Vector2.Distance(Main.LocalPlayer.Center, Projectile.Center) / FireTornadoOpening.CameraRange);
+                if (impact > 0)
+                {
+                    ShakeScreen(Projectile.Center, new Vector2(Projectile.velocity.X < 0 ? -.8f : .8f, -.6f),
+                        FireTornadoOpening.ShakeStrength * impact, FireTornadoOpening.ShakeFrequency, FireTornadoOpening.ShakeTicks);
+                    CreateRadialBlur(Projectile.Center, FireTornadoOpening.BlurStrength * impact, FireTornadoOpening.BlurTicks,
+                        iteration: FireTornadoOpening.BlurSamples);
+                }
+            }
+            // 首次客户端 AI 也是远端同步生成的龙卷的取样入口。
+            butterflyLayout ??= new FireTornadoButterfly.Layout(FireButterflyTuning.Capture());
             //生成量随火焰显现程度变化，淡出时停止生成，已有火星继续飞散
             sparkCarry += FireTornadoSparks.SpawnPerFrame * (1 - FireFadeProgress());
             for (; sparkCarry >= 1; sparkCarry--)
                 FireTornadoSparkDust.Emit(Projectile, tornadoScale);
+            int count = FireTornadoButterfly.Emissions(butterflyLayout.Settings, time + FadeTicks, Projectile.timeLeft, FadeTicks, out int first);
+            for (int i = 0; i < count; i++)
+                FireTornadoButterflyDust.Emit(Projectile, tornadoScale, first+i, butterflyLayout);
         }
-        base.AI();
     }
 
     //绘制请求在 DrawBehind 中提交
@@ -179,23 +210,25 @@ public class FireTornado : ElainaBasicProjectile
     {
         Vector2 position = Projectile.Center+offset+new Vector2(0,-slashHeight*150);
         Vector2 scale = new Vector2(1.5f,slashHeight)*tornadoScale;
+        Vector4 rim = new Color(255,50,11,255).ToVector4()*2;
+        Vector4 face = new Color(50,10,0,255).ToVector4();
         if (TornadoLayerRenderer.TargetClampsOutput(Main.graphics.GraphicsDevice))
         {
             //关闭 Bloom 时直接画在 8 位场景上，亮色层叠加后会被截断，合并后无法还原，仍逐层绘制
             EndBeginDraw(1,1,ss:SamplerState.LinearWrap);
-            SphereEffect( worldRotation:new Vector3(0,0.2f,0),new Vector3(-slashRotation,0,0),clipImageY:true,sphereScale:new Vector2(0.4f,0.5f),sphereColor:new Vector4(2),
+            SphereEffect( worldRotation:new Vector3(0,0.2f,0),new Vector3(-slashRotation,0,0),clipImageY:true,sphereScale:new Vector2(0.4f,0.5f),sphereColor:rim,
                 dissolveTex:PerLinNoiseX,dissolveAmount:GetDarkDissolveAmount(slashFadeTime-slashWidth),drawInner:drawInner);
-            DrawInWorld(windSlash,position,color: new Color(255,50,11,255),scale);
+            DrawInWorld(windSlash,position,color: Color.White,scale);
             EndBeginDraw(2,1,ss:SamplerState.LinearWrap);
-            SphereEffect( worldRotation:new Vector3(0,0.2f,0),new Vector3(-slashRotation,0,0),clipImageY:true,sphereScale:new Vector2(0.4f,0.5f),sphereColor:new Vector4(1),
+            SphereEffect( worldRotation:new Vector3(0,0.2f,0),new Vector3(-slashRotation,0,0),clipImageY:true,sphereScale:new Vector2(0.4f,0.5f),sphereColor:face,
                 dissolveTex:PerLinNoiseX,dissolveAmount:GetDarkDissolveAmount(slashFadeTime),drawInner:drawInner);
-            DrawInWorld(windSlash,position,color: new Color(50,10,0,255),scale);
+            DrawInWorld(windSlash,position,color: Color.White,scale);
             return;
         }
 
         EndBeginDraw(0,1,ss:SamplerState.LinearWrap);
-        SphereDualLayerEffect(new Color(255,50,11,255).ToVector4()*2, GetDarkDissolveAmount(slashFadeTime-slashWidth),
-            new Color(50,10,0,255).ToVector4(), GetDarkDissolveAmount(slashFadeTime),
+        SphereDualLayerEffect(rim, GetDarkDissolveAmount(slashFadeTime-slashWidth),
+            face, GetDarkDissolveAmount(slashFadeTime),
             worldRotation:new Vector3(0,0.2f,0), localRotation:new Vector3(-slashRotation,0,0), drawInner:drawInner,
             clipImageY:true, sphereScale:new Vector2(0.4f,0.5f), dissolveTex:PerLinNoiseX);
         DrawInWorld(windSlash,position,color: Color.White,scale);
@@ -209,8 +242,7 @@ public class FireTornado : ElainaBasicProjectile
     //火焰层的消融进度：0 为完全显现，1 为完全消融
     float FireFadeProgress()
     {
-        bool fadingIn = Projectile.timeLeft > fadeNeedTime;
-        return MathHelper.Clamp(totalFadeTime * (fadingIn ? FireFadeInSpeed : FireFadeSpeed), 0, 1);
+        return MathHelper.Clamp(totalFadeTime * FireFadeSpeed, 0, 1);
     }
 
     float GetDarkDissolveAmount(float currentDissolve)
@@ -219,9 +251,61 @@ public class FireTornado : ElainaBasicProjectile
         return MathHelper.Lerp(currentDissolve, 1, progress);
     }
 
-    public override void OnKill(int timeLeft)
+    private void DrawOpening()
     {
-        base.OnKill(timeLeft);
+        var center = Projectile.Center - Main.screenPosition;
+        int side = Projectile.velocity.X < 0 ? -1 : 1;
+        var glow = ModContent.Request<Texture2D>($"伊蕾娜/{FireTornadoOpening.GlowPath}", AssetRequestMode.ImmediateLoad).Value;
+        var dot = ModContent.Request<Texture2D>(ModContent.GetInstance<FireTornadoSparkDust>().Texture, AssetRequestMode.ImmediateLoad).Value;
+        var drawing = ModContent.GetInstance<FireTornadoOpeningSystem>().Drawing;
+        // AirFlow2 alpha 通道全为 255（纯黑背景），NonPremultiplied 会把黑色像素当不透明内容压进场景；
+        // 改用 Additive，黑色像素贡献 0，只有亮色叠加发光。
+        var additive = DrawSystem.GetBlendStateForBloom(BlendState.Additive);
+        var transform = Main.GameViewMatrix.TransformationMatrix * Matrix.CreateOrthographicOffCenter(0, Main.screenWidth, Main.screenHeight, 0, 0, 1);
+        EndBeginDraw();
+        if (time < 0)
+        {
+            openingFlow ??= new FireTornadoAirflow(unchecked(Projectile.identity * 397 ^ Projectile.owner ^ (int)Projectile.Center.X), GatherDuration);
+            drawing.DrawAirflow(transform, center, Age, openingFlow, side, additive);
+        }
+        EndBeginDraw(1, ss: SamplerState.LinearClamp);
+        FireTornadoOpening.DrawFire(Main.spriteBatch, dot, glow, center, Age, GatherDuration, side);
+        EndBeginDraw();
+        if (time < 0)
+        {
+            FireTornadoOpening.DrawWings(ModContent.GetInstance<FireTornadoButterflyDust>().Wings, transform, center, Age, GatherDuration, side);
+            EndBeginDraw();
+        }
+        if (FireTornadoOpening.Exposure(time) > 0)
+        {
+            bodyShape.Time = time / 60f + .5f;
+            bodyShape.NoiseTexture = ModContent.Request<Texture2D>("KL/Effects/Tex/Noise/Eff_Noise_20").Value;
+            bodyShape.DissolveTexture = PerLinNoiseX;
+            bodyShape.DissolveThreshold = 0;
+            var wind = ModContent.Request<Texture2D>("KL/Effects/Tex/Wind/wind1").Value;
+            var white = ModContent.Request<Texture2D>("伊蕾娜/Effects/Tex/Baked/WhitePixel", AssetRequestMode.ImmediateLoad).Value;
+            EndBeginDraw(0, 1, ss: SamplerState.LinearWrap);
+            DrawTornadoLayers(Projectile.Center, bodyShape,
+                [FireTornadoShell.Body(white, new Vector2(wind.Width, wind.Height), time, FireTornadoShell.Ink(time))]);
+            DrawShellRing(false);
+            EndBeginDraw(0, ss: SamplerState.LinearClamp);
+            var atlas = ModContent.Request<Texture2D>($"伊蕾娜/{FireTornadoShell.GlowPath}", AssetRequestMode.ImmediateLoad).Value;
+            FireTornadoShell.DrawGlow(Main.spriteBatch, atlas, center, time);
+        }
+        EndBeginDraw();
+    }
+
+    private void DrawShellRing(bool back)
+    {
+        float height = DrawManager.FrameTime(.8f, 1.8f, 30, time);
+        float size = FireTornadoShell.Size * FireTornadoShell.Rise(time);
+        var mask = ModContent.Request<Texture2D>($"伊蕾娜/{FireTornadoShell.RingPath}", AssetRequestMode.ImmediateLoad).Value;
+        EndBeginDraw(0, 1, ss: SamplerState.LinearWrap);
+        SphereDualLayerEffect(FireTornadoShell.Ink(time), 0, Vector4.Zero, 0,
+            worldRotation: new Vector3(0, .2f, 0), localRotation: new Vector3(-(time / 60f + .5f) * 7, 0, 0),
+            drawInner: back, clipImageY: true, sphereScale: new Vector2(.4f, .5f), dissolveTex: PerLinNoiseX);
+        DrawInWorld(mask, Projectile.Center + new Vector2(0, 400 - height * 150) * size, Color.White, new Vector2(1.5f, height) * size);
+        EndBeginDraw();
     }
 
     public override void DrawBehind(int index, List<int> behindNPCsAndTiles, List<int> behindNPCs, List<int> behindProjectiles, List<int> overPlayers,
@@ -229,10 +313,19 @@ public class FireTornado : ElainaBasicProjectile
     {
         //KL 每帧在 CacheProjDraws 开始时清空请求，随后才绘制 BehindNPCsAndTiles 层；
         //DrawBehind 在这两者之间调用，在这里提交才能让背面气流圈画到图块后面。
-        LayerDrawRequestSystem.RequestBloom("Elaina:FireTornado", LayerDrawRequestSystem.DrawTargetLayer.BehindNPCsAndTiles,
-            LayerDrawRequestSystem.DrawTiming.After, DrawVisual);
-        LayerDrawRequestSystem.RequestBloom("Elaina:FireTornado", LayerDrawRequestSystem.DrawTargetLayer.OverPlayers,
-            LayerDrawRequestSystem.DrawTiming.Before, DrawVisual);
+        if (Age > 0 && time >= 0)
+        {
+            LayerDrawRequestSystem.RequestBloom("Elaina:FireTornado", LayerDrawRequestSystem.DrawTargetLayer.BehindNPCsAndTiles,
+                LayerDrawRequestSystem.DrawTiming.After, DrawVisual);
+            LayerDrawRequestSystem.RequestBloom("Elaina:FireTornado", LayerDrawRequestSystem.DrawTargetLayer.OverPlayers,
+                LayerDrawRequestSystem.DrawTiming.Before, DrawVisual);
+        }
+        if (Age > 0 && time < FireTornadoOpening.FlashTicks)
+            LayerDrawRequestSystem.RequestBloom("Elaina:FireTornado:Opening", LayerDrawRequestSystem.DrawTargetLayer.OverPlayers,
+                LayerDrawRequestSystem.DrawTiming.Before, DrawOpening, order: 1);
+        if (Age > 0 && FireTornadoOpening.Exposure(time) > 0)
+            LayerDrawRequestSystem.RequestBloom("Elaina:FireTornado:ShellBack", LayerDrawRequestSystem.DrawTargetLayer.BehindNPCsAndTiles,
+                LayerDrawRequestSystem.DrawTiming.After, () => DrawShellRing(true), order: 1);
         base.DrawBehind(index, behindNPCsAndTiles, behindNPCs, behindProjectiles, overPlayers, overWiresUI);
     }
 }

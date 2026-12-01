@@ -1,0 +1,248 @@
+using System;
+using System.Collections.Generic;
+using System.IO;
+using System.Diagnostics;
+using Microsoft.Xna.Framework;
+using Microsoft.Xna.Framework.Graphics;
+using 伊蕾娜.ElainaModSkills.Skills.Fire;
+
+sealed partial class LookPreview
+{
+    internal bool ShowButterflies;
+    internal bool CheckDefaults;
+    internal bool BenchmarkButterflies;
+    readonly List<FireTornadoButterfly> butterflies = new();
+    FireButterflyDrawing butterflyDrawing;
+    Vector2 cameraTravel;
+
+    void DrawButterflies(bool front)
+    {
+        if (!ShowButterflies) return;
+        Begin(0);
+        var projection = Matrix.CreateOrthographicOffCenter(0, Width, Height, 0, 0, 1);
+        foreach (var p in butterflies)
+            if ((p.Depth >= 0) == front)
+                butterflyDrawing.Draw(projection, Center + p.Position - cameraTravel, p.Orientation, p.Size, p.Flap, p.Opacity);
+    }
+
+    void ExportButterflies()
+    {
+        if (CheckDefaults) { CheckTuning(); CheckReleaseSpacing(); CheckReleaseSpiral(); }
+        // PortalLine.png stores premultiplied RGBA in the file, just like its packaged texture.
+        using var file = File.OpenRead(Path.Combine(elaina, FireButterflyDrawing.LinePath + ".png"));
+        using var line = Texture2D.FromStream(GraphicsDevice, file);
+        using var drawing = new FireButterflyDrawing(GraphicsDevice, line);
+        butterflyDrawing = drawing;
+        if (BenchmarkButterflies) { MeasureButterflies(); return; }
+        string dir = Path.Combine(output, "finale");
+        Directory.CreateDirectory(dir);
+        var look = new Look("current");
+        int life = FireTornadoTiming.LifetimeTicks, fadeTicks = FireTornadoTiming.FadeTicks;
+        int exported = 0;
+        ResetTimeline(703);
+        bool survived = false;
+        for (int tick = 1; tick <= life + Math.Max(120, (int)(layout.Settings.Lifetime * 1.1f) + 1); tick++)
+        {
+            AssertHidden();
+            StepTimeline(tick, look);
+            if (tick == life + 24) survived = butterflies.Count > 0;
+            if (tick < life - fadeTicks - 30 || (tick - life) % 2 != 0) continue;
+            var pixels = Composite(look, tick, false);
+            SaveSheet($"finale/flight-{exported:000}.png", [pixels]);
+            SaveCrop($"finale/core-{exported:000}.png", pixels, new Rectangle(240, 360, 520, 350));
+            if (tick == life + 16) SaveCrop("finale/detail.png", pixels, new Rectangle(85, 150, 830, 720));
+            exported++;
+        }
+        if (released != layout.Settings.Count || (CheckDefaults && !survived) || butterflies.Count != 0)
+            throw new InvalidOperationException($"Unexpected finale: released={released}, survived={survived}, remaining={butterflies.Count}");
+        File.WriteAllText(Path.Combine(dir,"count.txt"), exported.ToString());
+        Console.WriteLine($"Finale: {released} releases, {exported} frames.");
+    }
+
+    Random sparkRandom, butterflyRandom;
+    FireTornadoButterfly.Layout layout;
+    float carry;
+    int released;
+    void ResetTimeline(int seed, ButterflySettings settings = null)
+    {
+        sparkRandom = new Random(643); butterflyRandom = new Random(seed);
+        layout = new(settings ?? FireButterflyTuning.Capture());
+        sparks.Clear(); butterflies.Clear(); released = 0; carry = 0; fade = 0;
+    }
+
+    void StepTimeline(int tick, Look look)
+    {
+        int life = FireTornadoTiming.LifetimeTicks, fadeTicks = FireTornadoTiming.FadeTicks;
+        var velocity = new Vector2(2, 0);
+        int remaining = life - tick + 1;
+        cameraTravel = velocity * Math.Min(tick - 1, life);
+        if (remaining > 0)
+        {
+            fade = (fadeTicks + 1 - remaining) / (float)fadeTicks;
+            fade = Math.Clamp(fade, 0, 1);
+            carry += FireTornadoSparks.SpawnPerFrame * (1 - Math.Clamp(fade * (remaining > fadeTicks ? 1.2f : look.FireFadeSpeed), 0, 1));
+            for (; carry >= 1; carry--) sparks.Add(FireTornadoSparks.Create(sparkRandom));
+            int count = FireTornadoButterfly.Emissions(layout.Settings, tick - 1 + fadeTicks, remaining, fadeTicks, out int first);
+            for (int i=0; i<count; i++)
+            {
+                butterflies.Add(layout.Create(butterflyRandom, cameraTravel, velocity, 1, first+i, remaining));
+                if (first >= 0) released++;
+            }
+        }
+        for (int j = sparks.Count-1; j >= 0; j--)
+        {
+            var spark = sparks[j];
+            if (FireTornadoSparks.Step(ref spark)) sparks[j] = spark;
+            else sparks.RemoveAt(j);
+        }
+        foreach (var p in butterflies) p.Step();
+        butterflies.RemoveAll(p => !p.Alive);
+    }
+
+    void MeasureButterflies()
+    {
+        var original = FireButterflyTuning.Capture();
+        var look = new Look("current");
+        int frame = FireTornadoTiming.LifetimeTicks + 12;
+        using var scene = new RenderTarget2D(GraphicsDevice, Width, Height, false, SurfaceFormat.Color, DepthFormat.None, 0, RenderTargetUsage.PreserveContents);
+        var readback = new Color[1];
+        foreach (int count in new[] { 0, 16, 64, ButterflySettings.MaxCount })
+        {
+            ResetTimeline(703, original with { Count = count, WidthSpread = 480, HeightSpread = 400, AmbientInterval = 0 });
+            for (int tick=1; tick<=frame; tick++) StepTimeline(tick,look);
+            if (butterflies.Count != count) throw new InvalidOperationException("Incomplete benchmark population");
+            double[] samples = new double[60];
+            for (int i=-15; i<samples.Length; i++)
+            {
+                AssertHidden();
+                long start = Stopwatch.GetTimestamp();
+                DrawScene(scene,look,frame,false);
+                scene.GetData(0,new Rectangle(0,0,1,1),readback,0,1);
+                if (i>=0) samples[i] = Stopwatch.GetElapsedTime(start).TotalMilliseconds;
+            }
+            Array.Sort(samples);
+            Console.WriteLine($"FNA {Width}x{Height}, {count} butterflies: median {samples[30]:F2} ms, p95 {samples[56]:F2} ms.");
+        }
+    }
+
+    static void CheckTuning()
+    {
+        var original = FireButterflyTuning.Capture();
+        foreach (int count in new[] { 0, 1, 3, 16, 47, 48, 128, ButterflySettings.MaxCount })
+        {
+            var settings = original with { Count = count, Interval = 46, SpeedMin = 3, SpeedMax = 3, AmbientInterval = 0 };
+            int emitted = 0, life = FireTornadoTiming.LifetimeTicks, fade = FireTornadoTiming.FadeTicks;
+            for (int age = 1; age <= life; age++)
+            {
+                int n = FireTornadoButterfly.Emissions(settings, age, life-age+1, fade, out int first);
+                if (n == 0) continue;
+                if (first != emitted) throw new InvalidOperationException("Unexpected spawn index");
+                emitted += n;
+                var flight = new FireTornadoButterfly(settings, new Random(first), Vector2.Zero, Vector2.Zero, 1, first, life-age+1);
+                var birth = flight.Position;
+                flight.Step();
+                if (Math.Abs(Vector2.Distance(birth, flight.Position) - 3) > .001f) throw new InvalidOperationException("Launch speed mismatch");
+            }
+            if (emitted != count) throw new InvalidOperationException("Requested release count was truncated");
+        }
+        foreach (Vector2 span in new[] { Vector2.Zero, new Vector2(0,640), new Vector2(720,0), new Vector2(720,640) })
+        {
+            var settings = original with { Count = 128, WidthSpread = span.X, HeightSpread = span.Y };
+            Vector2[] Births(int seed)
+            {
+                var rng = new Random(seed);
+                var layout = new FireTornadoButterfly.Layout(settings);
+                var result = new Vector2[128];
+                for (int i=0; i<result.Length; i++) result[i] = layout.Create(rng, Vector2.Zero, Vector2.Zero, 1, i, 30).Position;
+                return result;
+            }
+            var points = Births(73); var replay = Births(73); var other = Births(74);
+            int ascending = 0, descending = 0, changed = 0;
+            Vector2 lo = points[0], hi = lo;
+            for (int i=0; i<points.Length; i++)
+            {
+                var p = points[i];
+                if (p != replay[i] || Math.Abs(p.X) > span.X/2 || Math.Abs(p.Y) > span.Y/2) throw new InvalidOperationException("Scatter bounds or seed mismatch");
+                if (p != other[i]) changed++;
+                lo = Vector2.Min(lo,p); hi = Vector2.Max(hi,p);
+                if (i == 0) continue;
+                if (p.Y > points[i-1].Y) ascending++;
+                if (p.Y < points[i-1].Y) descending++;
+            }
+            if (hi.X-lo.X < span.X*.8f || hi.Y-lo.Y < span.Y*.8f || (span != Vector2.Zero && changed == 0) || (span.Y>0 && Math.Min(ascending,descending)<25))
+                throw new InvalidOperationException("Scatter did not fill the requested area or remained ordered");
+        }
+    }
+
+    // 为少量蝶保留原有的间距和慢速轨迹回归基线，独立于用户的实机参数。
+    static ButterflySettings SparseFixture => new ButterflySettings(3, 21, 78, 1.2f, 1.8f, 13.2f, 17.4f, .43f, 96, .057f, .26f, 106) { WidthSpread = 144 };
+
+    static void CheckReleaseSpacing()
+    {
+        float minGap = float.MaxValue, minRatio = float.MaxValue;
+        int crowdedFrames = 0;
+        for (int seed = 0; seed < 96; seed++)
+        {
+            var random = new Random(seed);
+            var group = new List<FireTornadoButterfly>();
+            var layout = new FireTornadoButterfly.Layout(SparseFixture);
+            int fade = FireTornadoTiming.FadeTicks;
+            for (int tick = 0; tick < fade || group.Count > 0; tick++)
+            {
+                int remaining = fade - tick;
+                int count = FireTornadoButterfly.Emissions(layout.Settings, FireTornadoTiming.LifetimeTicks - remaining + 1, remaining, fade, out int first);
+                for (int i=0; i<count; i++) group.Add(layout.Create(random, Vector2.Zero, Vector2.Zero, 1, first+i, remaining));
+                foreach (var p in group) p.Step();
+                group.RemoveAll(p => !p.Alive);
+                for (int i = 0; i < group.Count; i++)
+                for (int j = i+1; j < group.Count; j++)
+                {
+                    var a = group[i]; var b = group[j];
+                    if (Math.Min(a.Opacity, b.Opacity) < .25f) continue;
+                    float distance = Vector2.Distance(a.Position, b.Position);
+                    float ratio = distance / (a.Size + b.Size);
+                    minGap = Math.Min(minGap, distance);
+                    minRatio = Math.Min(minRatio, ratio);
+                    if (ratio < 1.1f) crowdedFrames++;
+                }
+            }
+        }
+        Console.WriteLine($"96 release groups: closest centers {minGap:F1}px, minimum wing clearance ratio {minRatio:F2}, crowded pair-frames {crowdedFrames}.");
+        if (minGap == float.MaxValue || crowdedFrames != 0) throw new InvalidOperationException("Crowded release wings.");
+    }
+
+    static void CheckReleaseSpiral()
+    {
+        float widestBirth = 0, maxReach = 0, maxRise = 0, peakSpeed = 0;
+        var settings = SparseFixture;
+        for (int j = 0; j < settings.Count; j++)
+        {
+            int seed = 703 + j;
+            var flight = new FireTornadoButterfly(settings, new Random(seed), Vector2.Zero, Vector2.Zero, 1, j, FireTornadoTiming.FadeTicks);
+            widestBirth = Math.Max(widestBirth, Math.Abs(flight.Position.X));
+            if (Math.Abs(flight.Position.Y) > 55) throw new InvalidOperationException("Release outside the central flames.");
+            bool front = false, back = false;
+            while (flight.Alive)
+            {
+                Vector2 previous = flight.Position;
+                flight.Step();
+                Vector2 current = flight.Position;
+                Vector2 step = current - previous;
+                if (flight.Age >= 40 && MathF.Abs(flight.Depth) > .97f && step.X * flight.Depth <= 0)
+                    throw new InvalidOperationException("Reversed near/far travel.");
+                if (flight.Opacity > .5f)
+                {
+                    maxReach = Math.Max(maxReach, MathF.Abs(current.X));
+                    maxRise = Math.Max(maxRise, -current.Y);
+                    peakSpeed = Math.Max(peakSpeed, step.Length());
+                    front |= flight.Depth > .5f;
+                    back |= flight.Depth < -.5f;
+                }
+            }
+            if (!front || !back) throw new InvalidOperationException("Butterfly never crossed both faces of the column.");
+        }
+        Console.WriteLine($"Release paths: birth <= {widestBirth:F1}px, visible lateral reach <= {maxReach:F0}px, rise <= {maxRise:F0}px, peak speed <= {peakSpeed:F1}px/tick");
+        if (widestBirth > 18 || maxRise > 210 || maxReach > 160 || peakSpeed > 9)
+            throw new InvalidOperationException("Release butterflies leave the column too far or too fast.");
+    }
+}

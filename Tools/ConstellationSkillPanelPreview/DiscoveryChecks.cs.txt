@@ -72,7 +72,7 @@ internal static class DiscoveryChecks
         Check(tracker.Observe([("e", "ready")]).Single().Kind == ConstellationDiscoveryKind.Unsealed, "then unsealing is reported");
         tracker.Observe([("a", "learned"), ("b", "hidden")]);
         Check(!tracker.Fresh.Contains("a") && !tracker.Fresh.Contains("b"), "learned or re-hidden skills leave the fresh set");
-        Check(tracker.Observe([("b", "ready")]).Single().Kind == ConstellationDiscoveryKind.Appeared, "re-hidden skill can appear again");
+        Check(tracker.Observe([("b", "ready")]).Count == 0, "a previously seen skill does not announce discovery twice");
 
         // The panel state shares the tracker's fresh set; selecting clears it.
         var player = Fixtures.Player(typeof(RecallSkill));

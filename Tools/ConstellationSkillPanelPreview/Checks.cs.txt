@@ -88,19 +88,31 @@ internal static class PanelChecks
         Check(state.ForgetRefund(id) == 4 && !state.CanForget(id), "paid refund preview; book required");
         var books = player.Player.inventory[0];
         books.type = SkillForgetting.BookType; books.stack = 2;
+        Check(state.Equip(), "equip the skill before forgetting");
+        owned.Stack = 0;
+        Check(!state.Forget(id, out _) && books.stack == 2 && player.ActiveSkill.Contains(owned), "forgetting respects the equipped skill cooldown");
+        owned.Stack = owned.MaxStack;
         Check(state.Forget(id, out int refund) && refund == 4 && books.stack == 1
-            && state.Level(id) == 1 && player.SkillPoint == 4, "one book returns paid points and preserves learned skill");
+            && state.Level(id) == 0 && !player.ActiveSkill.Contains(owned) && owned.SkillSlot == -1
+            && player.SkillPoint == 4, "one book removes the equipped skill and refunds both upgrades");
         Check(!state.Forget(id, out _) && books.stack == 1, "cannot refund twice");
-        foreach (long adjustment in new long[] { 2, -2 }) {
-            owned.Level = 3;
-            ((ElainaSkill)owned.ModSkill).LegacyUpgradeRefundAdjustment = adjustment;
-            books.type = SkillForgetting.BookType; books.stack = 1;
-            Check(state.ForgetRefund(id) == 4 - adjustment, "old price difference included in refund preview");
-            Check(state.Forget(id, out refund) && refund == 4 - adjustment
-                && ((ElainaSkill)owned.ModSkill).LegacyUpgradeRefundAdjustment == 0, "forgetting clears old price difference");
-            player.SkillPoint = 4;
-            Check(state.Upgrade(id) && state.Upgrade(id) && state.ForgetRefund(id) == 4, "relearning uses new prices only");
-        }
+        Check(state.Unlock() && state.Forget(id, out refund) && refund == 0 && books.IsAir, "free first level can be forgotten");
+        player = Fixtures.Player(typeof(PaidSkill));
+        state = new ConstellationState(player);
+        state.Select(nameof(PaidSkill));
+        player.SkillPoint = 2;
+        player.Player.inventory[1].type = 1; player.Player.inventory[1].stack = 3;
+        Check(state.Unlock(), "purchase first level with points and materials");
+        player.Player.inventory[0].type = SkillForgetting.BookType; player.Player.inventory[0].stack = 1;
+        Check(state.Forget(nameof(PaidSkill), out refund) && refund == 2 && player.SkillPoint == 2
+            && player.Player.inventory[1].IsAir, "forgetting level one returns the first purchase in points only");
+        player = Fixtures.Player();
+        state = new ConstellationState(player);
+        state.Select(nameof(AshenWitchSkill)); state.Unlock();
+        state.Select(nameof(MagicBarrierSkill)); Check(state.Unlock(), "learn a dependent skill");
+        books = player.Player.inventory[0]; books.type = SkillForgetting.BookType; books.stack = 2;
+        Check(!state.Forget(nameof(AshenWitchSkill), out _) && books.stack == 2, "cannot refund a prerequisite while retaining its dependent");
+        Check(state.Forget(nameof(MagicBarrierSkill), out _) && state.Forget(nameof(AshenWitchSkill), out _) && books.IsAir, "forget in dependency order");
         Console.WriteLine("PASS focused forgetting UI checks");
     }
 
@@ -205,14 +217,14 @@ internal static class PanelChecks
         state.ForgetArmed = forgetId;
         Check(state.DetailStamp() != forgetStamp, "arming forget rebuilds the detail");
         Check(state.Forget(forgetId, out int forgetRefund) && forgetRefund == 4 && player.SkillPoint == pointsBeforeForget + 4
-            && state.Level(forgetId) == 1 && state.Status(state.Current) == "learned" && books.stack == 1 && state.ForgetArmed == null,
-            "forget resets to Lv.1, stays learned, refunds points and consumes one book");
+            && state.Level(forgetId) == 0 && state.Status(state.Current) == "ready" && books.stack == 1 && state.ForgetArmed == null,
+            "forget removes the skill, refunds points and consumes one book");
         Check(!state.CanForget(forgetId) && !state.Forget(forgetId, out _) && books.stack == 1 && player.SkillPoint == pointsBeforeForget + 4,
-            "Lv.1 cannot be forgotten and consumes nothing");
+            "a forgotten skill cannot be refunded twice");
         state.ForgetArmed = forgetId; state.Select(nameof(WindBladeSkill));
         Check(state.ForgetArmed == null, "changing selection cancels a pending forget");
         state.Select(forgetId);
-        Check(state.Upgrade(forgetId) && state.Upgrade(forgetId) && state.Level(forgetId) == 3 && player.SkillPoint == pointsBeforeForget, "forgotten skill can be studied again");
+        Check(state.Unlock() && state.Upgrade(forgetId) && state.Upgrade(forgetId) && state.Level(forgetId) == 3 && player.SkillPoint == pointsBeforeForget, "forgotten skill can be studied again");
         books.TurnToAir();
         state.SelectFilter("hidden"); Check(state.EmptyFilter, "empty filter");
         state.Select(nameof(HealSkill));

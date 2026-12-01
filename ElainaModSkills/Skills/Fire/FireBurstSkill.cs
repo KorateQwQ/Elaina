@@ -41,16 +41,11 @@ public class FireBurstSkill : ElainaSkill
         return actions.CurrentActionToken != previousToken;
     }
 
-    private SkillUnlockCondition unlockCondition;
-    public override SkillUnlockCondition UnlockCondition
-    {
-        get => unlockCondition ??= new CompositeSkillUnlockCondition(DefaultUnlockCost,
-            SkillUnlockCondition.ByItems(new SkillUnlockItem(ModContent.ItemType<item.FlameSpellbook>(), 1)),
-            RequireConfiguredCharacterLevelCap(nameof(FireBurstSkill), 50),
-            new StageGateUnlockCondition((_, _) => NPC.downedMechBossAny, (_, _) => NPC.downedMechBossAny,
-                (_, _) => Language.GetTextValue("Conditions.DownedMechBossAny")));
-        set => unlockCondition = value;
-    }
+    public override Type[] PrerequisiteSkills => [typeof(FireLaserSkill)];
+    public override SkillUnlockCondition UnlockCondition { get; set; } = new CompositeSkillUnlockCondition(
+        StudyBook<Spellbooks.FireBookII>(DefaultUnlockCost), RequireStageMastery<FireLaserSkill>(KL.Utils.KLGameStateManager.TheTwins));
+
+    public override string ConstellationRevealHint => SpellbookRevealHint<Spellbooks.FireBookII>();
 
     // 领域内只有一名敌人时，炎爆（含单体加成）的目标 DPS 相对角色基准 DPS 的倍率；领域据此降低落下频率。
     public static double SingleTargetDpsRatio => .3;

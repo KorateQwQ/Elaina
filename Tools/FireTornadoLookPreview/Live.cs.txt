@@ -1,0 +1,141 @@
+using System;
+using System.Collections.Generic;
+using System.IO;
+using System.Linq;
+using System.Net.NetworkInformation;
+using System.Globalization;
+using System.Text.RegularExpressions;
+using Microsoft.AspNetCore.Builder;
+using Microsoft.AspNetCore.Hosting;
+using Microsoft.AspNetCore.Http;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Hosting;
+using Microsoft.Extensions.Logging;
+using Microsoft.Xna.Framework;
+using 伊蕾娜.ElainaModSkills.Skills.Fire;
+
+namespace 伊蕾娜.ElainaModSkills.Skills.Fire
+{
+    internal sealed partial class FireButterflyDrawing
+    {
+        internal static object BrowserShape()
+        {
+            static float[][] PointsOf(Vector2[] path) => path.Select(v => new[] { v.X, v.Y }).ToArray();
+            return new { Paths = new[] { PointsOf(Outline), PointsOf(Division), PointsOf(Antenna), PointsOf(Axis) },
+                Ink = new[] { Ink.X, Ink.Y, Ink.Z }, PenRadius, FoldBias, FoldAmplitude, TipLag, WingTwist, PerspectiveDistance };
+        }
+    }
+}
+
+internal static class ButterflyEditor
+{
+    sealed record Input(ButterflySettings Settings, int Seed);
+    static readonly object simulationLock = new();
+
+    // 网页只替换这 13 个属性的数值字面量，保留注释和其余源码。
+    static ButterflySettings ProjectValues(string path, ButterflySettings replacement = null)
+    {
+        string original = File.ReadAllText(path);
+        string text = original;
+        var values = FireButterflyTuning.Capture();
+        foreach (var property in typeof(ButterflySettings).GetProperties())
+        {
+            bool integral = property.PropertyType == typeof(int);
+            string type = integral ? "int" : "float";
+            var pattern = new Regex(@"(?m)^\s*internal\s+static\s+" + type + @"\s+" + property.Name +
+                @"\s*=>\s*(?<number>(?:\d+(?:\.\d*)?|\.\d+)(?:[Ee][+-]?\d+)?[fF]?)\s*;");
+            var literal = pattern.Matches(text).Single().Groups["number"];
+            if (replacement == null)
+            {
+                property.SetValue(values, Convert.ChangeType(literal.Value.TrimEnd('f','F'), property.PropertyType, CultureInfo.InvariantCulture));
+                continue;
+            }
+            var value = (IFormattable)property.GetValue(replacement);
+            var number = value.ToString(integral ? "D" : "R", CultureInfo.InvariantCulture) + (integral ? "" : "f");
+            text = text.Remove(literal.Index, literal.Length).Insert(literal.Index, number);
+        }
+        if (replacement != null && text != original)
+        {
+            string temp = path + "." + Guid.NewGuid().ToString("N") + ".tmp";
+            try { File.WriteAllText(temp, text); File.Move(temp, path, true); }
+            finally { File.Delete(temp); }
+        }
+        return (replacement ?? values).Validated();
+    }
+
+    // One compact pose stream per edit, in game ticks. Seeking never crosses this boundary.
+    static byte[] Timeline(Input input)
+    {
+        using var stream = new MemoryStream();
+        using var b = new BinaryWriter(stream);
+        lock (simulationLock)
+        {
+            int life = FireTornadoTiming.LifetimeTicks;
+            int ticks = life + (int)Math.Ceiling(input.Settings.Lifetime * 1.1) + 6;
+            b.Write(ticks);
+            var random = new Random(input.Seed);
+            var particles = new List<FireTornadoButterfly>();
+            var layout = new FireTornadoButterfly.Layout(input.Settings);
+            var travel = new Vector2(2, 0);
+            for (int tick = 1; tick <= ticks; tick++)
+            {
+                int remaining = life - tick + 1;
+                Vector2 camera = travel * Math.Min(tick - 1, life);
+                int count = FireTornadoButterfly.Emissions(layout.Settings, tick, remaining, FireTornadoTiming.FadeTicks, out int first);
+                for (int i=0; i<count; i++) particles.Add(layout.Create(random, camera, travel, 1, first+i, remaining));
+                foreach (var p in particles) p.Step();
+                particles.RemoveAll(p => !p.Alive);
+                b.Write(particles.Count);
+                foreach (var p in particles.OrderBy(p => p.Depth))
+                {
+                    Vector2 pos = p.Position - camera;
+                    b.Write(pos.X); b.Write(pos.Y); b.Write(p.Size); b.Write(p.Flap); b.Write(p.Opacity);
+                    var m = p.Orientation;
+                    WriteAxis(m.Right); WriteAxis(m.Up); WriteAxis(m.Backward);
+                }
+            }
+        }
+        void WriteAxis(Vector3 v) { b.Write(v.X); b.Write(v.Y); b.Write(v.Z); }
+        return stream.ToArray();
+    }
+
+    internal static void Run(string output, string root)
+    {
+        Directory.CreateDirectory(output);
+        string settingsFile = Path.Combine(root, "ElainaModSkills/Skills/Fire/FireButterflyTuning.cs");
+        string ui = Path.Combine(root, "Tools/FireTornadoLookPreview");
+        string addressFile = Path.Combine(output, "live-url.txt");
+        int port = 0;
+        if (File.Exists(addressFile) && Uri.TryCreate(File.ReadAllText(addressFile), UriKind.Absolute, out var last)
+            && last.IsLoopback && !IPGlobalProperties.GetIPGlobalProperties().GetActiveTcpListeners().Any(p => p.Port == last.Port)) port = last.Port;
+        var builder = WebApplication.CreateBuilder();
+        builder.Logging.ClearProviders();
+        builder.Logging.AddSimpleConsole().SetMinimumLevel(LogLevel.Error);
+        builder.WebHost.UseUrls($"http://127.0.0.1:{port}");
+        builder.Services.ConfigureHttpJsonOptions(o => o.SerializerOptions.PropertyNamingPolicy = null);
+        var app = builder.Build();
+        app.Use(async (ctx, next) => {
+            if (ctx.Request.Host.Host != "127.0.0.1" || (ctx.Request.Headers.TryGetValue("Origin", out var origin)
+                && origin.ToString() != "http://" + ctx.Request.Host.Value)) { ctx.Response.StatusCode = 403; return; }
+            ctx.Response.Headers.CacheControl = "no-store";
+            await next(ctx);
+        });
+        app.MapGet("/", () => Results.File(Path.Combine(ui, "butterflies.html"), "text/html; charset=utf-8"));
+        foreach (string name in new[] { "editor.js", "wings.js" })
+            app.MapGet("/" + name, () => Results.File(Path.Combine(ui, name), "text/javascript; charset=utf-8"));
+        app.MapGet("/pen.png", () => Results.File(Path.Combine(root, FireButterflyDrawing.LinePath + ".png"), "image/png"));
+        app.MapGet("/shape", () => FireButterflyDrawing.BrowserShape());
+        app.MapGet("/settings", () => Results.Json(ProjectValues(settingsFile)));
+        app.MapGet("/timing", () => new { Life = FireTornadoTiming.LifetimeTicks, Fade = FireTornadoTiming.FadeTicks, Start = ButterflySettings.ReleaseStart, ButterflySettings.MaxCount });
+        app.MapPost("/settings", (ButterflySettings s) => {
+            if (!s.IsValid) return Results.BadRequest();
+            ProjectValues(settingsFile, s);
+            return Results.NoContent();
+        });
+        app.MapPost("/timeline", (Input input) => input.Settings?.IsValid == true
+            ? Results.Bytes(Timeline(input), "application/octet-stream") : Results.BadRequest());
+        app.StartAsync().GetAwaiter().GetResult();
+        File.WriteAllText(addressFile, app.Urls.Single());
+        app.WaitForShutdown();
+    }
+}

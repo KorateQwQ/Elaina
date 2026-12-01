@@ -1,4 +1,5 @@
 using System;
+using System.IO;
 using KL.DamageSystem;
 using KL.Drawing;
 using KL.Drawing.ThreeD;
@@ -25,6 +26,7 @@ public class IceConeProj : ElainaBasicProjectile
     private float BurstSpeedMultiplier => 3f;
 
     private int time;
+    private uint targetSpawnSerial;
     private Vector2 forwardVelocity;
     private TrailManager.TrailHandle managedTrail;
     private (Texture2D Texture, Vector2 Direction, float TimeOffset) lastTrailState;
@@ -70,18 +72,16 @@ public class IceConeProj : ElainaBasicProjectile
         }
 
         if (time < BackwardFlyTime)
+        {
+            Projectile.position += Owner.position - Owner.oldPosition;
             AimAtLockedTarget();
+        }
         UpdateMovement();
 
-        if (time < BackwardFlyTime)
+        if (time == BackwardFlyTime - 1)
         {
-            Vector2 playerMovement = Owner.position - Owner.oldPosition;
-            Projectile.position += playerMovement;
-            if (time == BackwardFlyTime - 1)
-            {
-                Vector2 direction = forwardVelocity.SafeNormalize(Vector2.UnitX);
-                IceConeWindDust.Emit(Projectile.Center - direction * 50f, direction);
-            }
+            Vector2 direction = forwardVelocity.SafeNormalize(Vector2.UnitX);
+            IceConeWindDust.Emit(Projectile.Center - direction * 50f, direction);
         }
 
         Projectile.rotation = Projectile.velocity.ToRotation();
@@ -94,8 +94,25 @@ public class IceConeProj : ElainaBasicProjectile
         base.AI();
     }
 
-    // ai[0] = 锁定目标 whoAmI + 1（由 IceConeSkill 设置）。蓄力期间预判移动目标，冻结或时停时瞄准当前位置。
-    // 冲刺开始后方向固定；目标失效时保持最后的方向。
+    internal void LockOn(NPC target)
+    {
+        Projectile.ai[0] = target.whoAmI + 1;
+        targetSpawnSerial = target.GetGlobalNPC<IceboundNPC>().SpawnSerial;
+    }
+
+    public override void SendExtraAI(BinaryWriter writer)
+    {
+        base.SendExtraAI(writer);
+        writer.Write(targetSpawnSerial);
+    }
+
+    public override void ReceiveExtraAI(BinaryReader reader)
+    {
+        base.ReceiveExtraAI(reader);
+        targetSpawnSerial = reader.ReadUInt32();
+    }
+
+    // 蓄力后撤时从冰锥所在位置对准目标，解冻或失效后沿最后方向射出。
     private void AimAtLockedTarget()
     {
         int targetIndex = (int)Projectile.ai[0] - 1;
@@ -103,13 +120,12 @@ public class IceConeProj : ElainaBasicProjectile
             return;
 
         NPC target = Main.npc[targetIndex];
-        if (!IceConeTargetSystem.IsValidTarget(target))
+        if (!IceConeTargetSystem.IsValidTarget(target) || !ElementalStatusRules.IsFrozen(target)
+            || targetSpawnSerial == 0 || target.GetGlobalNPC<IceboundNPC>().SpawnSerial != targetSpawnSerial)
             return;
 
         float speed = forwardVelocity.Length();
-        // 冲刺初速是 speed * 4 并逐渐衰减，按约 speed * 2 估算飞行时间
-        Vector2 aimPoint = PredictiveAim.GetAimPoint(Projectile.Center, target, speed * 2f);
-        forwardVelocity = (aimPoint - Projectile.Center).SafeNormalize(forwardVelocity / speed) * speed;
+        forwardVelocity = (target.Center - Projectile.Center).SafeNormalize(forwardVelocity / speed) * speed;
     }
 
     private void UpdateMovement()

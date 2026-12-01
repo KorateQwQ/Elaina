@@ -5,8 +5,7 @@ using Terraria.ModLoader;
 namespace 伊蕾娜.Items.消耗品;
 
 /// <summary>
-/// 忘却之书：持有时技能手札的技能详情出现“忘却”操作，消耗一本把已习得技能退回 Lv.1，
-/// 并返还进修花费的研习点。规则见 <see cref="ElainaModSkills.SkillForgetting"/>。暂无获取途径。
+/// 在技能手札消耗一本以忘却技能，返还首次研习与进修投入的研习点。
 /// </summary>
 public class BookOfOblivion : ModItem
 {

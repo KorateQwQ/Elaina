@@ -22,6 +22,9 @@ public partial class HealSkill : ElainaSkill
     public override SkillUnlockCondition UnlockCondition { get; set; } =
         new CompositeSkillUnlockCondition(DefaultUnlockCost, RequireConfiguredCharacterLevelCap(nameof(HealSkill), 25));
 
+    public override string ConstellationRevealHint =>
+        CharacterLevelCapRevealHint(nameof(HealSkill), 25);
+
     /// <summary>
     /// 有队友时只打开选择盘，即使队友全在范围外也需确认自疗，避免误触。
     /// 按住期间没有挥杖与使用音效，松开确认后才由 <see cref="CastAt"/> 出手；无队友时直接自疗。

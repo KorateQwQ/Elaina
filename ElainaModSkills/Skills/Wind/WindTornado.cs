@@ -11,16 +11,25 @@ public class WindTornado : ElainaBasicProjectile
     private WindVortexDrawing renderer;
     private RenderTarget2D scene;
     private float age, rotation, distortion, textureTravel;
+    private static float HitRadius => 144f;
 
     public override void SetDefaults()
     {
         InfusionElement = new(KL.DamageSystem.ElementType.Wind, SkillHitBalance.WindTornadoBuildup);
         Projectile.timeLeft = Lifetime;
+        Projectile.friendly = true;
+        Projectile.tileCollide = false;
+        Projectile.penetrate = -1;
+        Projectile.usesLocalNPCImmunity = true;
         base.SetDefaults();
     }
 
+    public override bool? Colliding(Rectangle projHitbox, Rectangle targetHitbox) =>
+        Vector2.DistanceSquared(Projectile.Center, targetHitbox.ClosestPointInRect(Projectile.Center)) <= HitRadius * HitRadius;
+
     public override void AI()
     {
+        Projectile.localNPCHitCooldown = KL.DamageSystem.ElementalStatusRules.WindPulseTicks;
         if (!Main.dedServ) {
             float next = (Lifetime - Projectile.timeLeft + 1) / 60f;
             float step = CoreTime(next) - CoreTime(age);

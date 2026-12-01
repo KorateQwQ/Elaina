@@ -1,4 +1,5 @@
 using System;
+using System.Linq;
 using KL.SkillSystem;
 using Terraria.ModLoader;
 using 伊蕾娜.Items.消耗品;
@@ -6,8 +7,7 @@ using 伊蕾娜.Items.消耗品;
 namespace 伊蕾娜.ElainaModSkills;
 
 /// <summary>
-/// 忘却之书的结算：消耗一本，把已习得技能退回 Lv.1（仍保持习得），返还 Lv.2 起每次进修的研习点。
-/// 进修消耗的材料不返还；首次研习的花费不返还。
+/// 消耗一本忘却之书，移除技能并返还该次习得以来实际投入的研习点。
 /// </summary>
 internal static class SkillForgetting
 {
@@ -28,13 +28,12 @@ internal static class SkillForgetting
         return (int)Math.Min(int.MaxValue, total);
     }
 
-    /// <summary>新费用计算的总额扣除旧档差价，返还实际投入；首次研习不计入。</summary>
-    internal static int Refund(ElainaSkill skill, int level)
+    internal static int LegacyInvestment(ElainaSkill skill, int level, long adjustment)
     {
-        long total = 0;
+        long total = level > 0 ? Points(skill.UnlockCondition) : 0;
         for (int next = 2; next <= level; next++)
             total += Points(skill.GetConstellationUpgradeCondition(next));
-        return (int)Math.Clamp(total - skill.LegacyUpgradeRefundAdjustment, 0, int.MaxValue);
+        return (int)Math.Clamp(total - adjustment, 0, int.MaxValue);
     }
 
     private static long Points(SkillUnlockCondition condition) => condition switch
@@ -51,18 +50,27 @@ internal static class SkillForgetting
         return total;
     }
 
-    internal static bool CanForget(KLSkillModPlayer player, Skill owned)
-        => owned?.ModSkill is ElainaSkill && owned.Level > 1 && HasBook(player);
+    internal static ModSkill LearnedDependent(KLSkillModPlayer player, Skill owned) => player.UnlockedSkill.Values
+        .Select(s => s.ModSkill).FirstOrDefault(s => s.PrerequisiteSkills?.Contains(owned.ModSkill.GetType()) == true);
+
+    internal static bool CoolingDown(KLSkillModPlayer player, Skill owned) =>
+        player.ActiveSkill.Contains(owned) && ElainaSkillModPlayer.IsUnequipLocked(owned);
+
+    internal static bool CanForget(KLSkillModPlayer player, Skill owned) => owned?.ModSkill is ElainaSkill
+        && player.UnlockedSkill.TryGetValue(owned.ModSkill.GetType().Name, out var current) && current == owned
+        && HasBook(player) && LearnedDependent(player, owned) == null && !CoolingDown(player, owned);
 
     /// <summary>结算成功时返回 true；不满足条件时不扣书、不改等级。</summary>
     internal static bool TryForget(KLSkillModPlayer player, Skill owned, out int refund)
     {
         refund = 0;
         if (!CanForget(player, owned)) return false;
-        refund = Refund((ElainaSkill)owned.ModSkill, owned.Level);
-        if (!Cost.TryUnlock(player, owned.ModSkill)) { refund = 0; return false; }
-        owned.Level = 1;
-        ((ElainaSkill)owned.ModSkill).LegacyUpgradeRefundAdjustment = 0;
+        if (!Cost.TryUnlock(player, owned.ModSkill)) return false;
+        refund = ((ElainaSkill)owned.ModSkill).PaidStudyPoints;
+        for (int i = 0; i < player.ActiveSkill.Count; i++)
+            if (player.ActiveSkill[i] == owned) player.ActiveSkill[i] = null;
+        owned.SkillSlot = -1;
+        player.LockSkill(owned);
         player.SkillPoint = (int)Math.Min(int.MaxValue, (long)player.SkillPoint + refund);
         return true;
     }

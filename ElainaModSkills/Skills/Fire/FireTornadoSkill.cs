@@ -10,9 +10,9 @@ namespace 伊蕾娜.ElainaModSkills.Skills.Fire;
 public class FireTornadoSkill : ElainaSkill
 {
     public override SkillUnlockCondition UnlockCondition { get; set; } =
-        new CompositeSkillUnlockCondition(DefaultUnlockCost,
-            RequireConfiguredCharacterLevelCap(nameof(FireTornadoSkill), 90),
-            RequireConfiguredCharacterLevel(nameof(FireTornadoSkill), 86));
+        StudyBook<Spellbooks.FireBookIII>(DefaultUnlockCost);
+
+    public override string ConstellationRevealHint => SpellbookRevealHint<Spellbooks.FireBookIII>();
 
     public override void Initialize()
     {
@@ -31,10 +31,10 @@ public class FireTornadoSkill : ElainaSkill
             .AddNode(new ShootActionNode(
                 1,
                 ModContent.ProjectileType<FireTornado>(),
-                _ => Main.MouseWorld,
+                player => player.MountedCenter + FireTornadoOpening.CastOffset * new Vector2(CastSide(player), player.gravDir),
                 damage:10,//DpsHelper.GetSkillDamage(GetType().Name,1)
                 2,
-                player => new Vector2(1, 0).RotatedBy((Main.MouseWorld - player.MountedCenter).ToRotation()) * 15f));
+                player => Vector2.UnitX * CastSide(player) * FireTornadoOpening.TravelSpeed));
         
         Player localPlayer = Main.LocalPlayer;
         localPlayer.GetModPlayer<ActionModPlayer>().StartAction(animAction);
@@ -42,4 +42,7 @@ public class FireTornadoSkill : ElainaSkill
         CurrentCD = 1;
         return base.OnCast(source);
     }
+
+    private static int CastSide(Player player) => Main.MouseWorld.X == player.MountedCenter.X
+        ? player.direction : Main.MouseWorld.X > player.MountedCenter.X ? 1 : -1;
 }

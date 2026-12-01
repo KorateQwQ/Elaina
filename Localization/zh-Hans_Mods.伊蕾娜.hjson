@@ -54,6 +54,96 @@ Buffs: {
 }
 
 Items: {
+	GaleTornPage: {
+		DisplayName: 风裂残页 Ⅰ
+		// Tooltip: ""
+	}
+
+	WindBookI: {
+		DisplayName: 风魔法书 Ⅰ
+		Tooltip: 可研习{$Mods.伊蕾娜.SkillInfo.SkillName.WindSlashSkill}
+	}
+
+	GaleTornPage2: {
+		DisplayName: 风裂残页 Ⅱ
+		// Tooltip: ""
+	}
+
+	WindBookII: {
+		DisplayName: 风魔法书 Ⅱ
+		Tooltip: 可研习{$Mods.伊蕾娜.SkillInfo.SkillName.WindSlashSkill}、{$Mods.伊蕾娜.SkillInfo.SkillName.WindTornadoSkill}
+	}
+
+	TidewornPage: {
+		DisplayName: 潮痕残页 Ⅰ
+		// Tooltip: ""
+	}
+
+	WaterBookI: {
+		DisplayName: 水魔法书 Ⅰ
+		Tooltip: 可研习{$Mods.伊蕾娜.SkillInfo.SkillName.WaterLaserSKill}
+	}
+
+	TidewornPage2: {
+		DisplayName: 潮痕残页 Ⅱ
+		// Tooltip: ""
+	}
+
+	WaterBookII: {
+		DisplayName: 水魔法书 Ⅱ
+		Tooltip: 可研习{$Mods.伊蕾娜.SkillInfo.SkillName.WaterLaserSKill}、{$Mods.伊蕾娜.SkillInfo.SkillName.WaterBallSkill}
+	}
+
+	ScorchedPage: {
+		DisplayName: 焦痕残页 Ⅰ
+		// Tooltip: ""
+	}
+
+	FireBookI: {
+		DisplayName: 火魔法书 Ⅰ
+		Tooltip: 可研习{$Mods.伊蕾娜.SkillInfo.SkillName.FireLaserSkill}
+	}
+
+	ScorchedPage2: {
+		DisplayName: 焦痕残页 Ⅱ
+		// Tooltip: ""
+	}
+
+	FireBookII: {
+		DisplayName: 火魔法书 Ⅱ
+		Tooltip: 可研习{$Mods.伊蕾娜.SkillInfo.SkillName.FireLaserSkill}、{$Mods.伊蕾娜.SkillInfo.SkillName.FireBurstSkill}
+	}
+
+	ScorchedPage3: {
+		DisplayName: 焦痕残页 Ⅲ
+		// Tooltip: ""
+	}
+
+	FireBookIII: {
+		DisplayName: 火魔法书 Ⅲ
+		Tooltip: 可研习{$Mods.伊蕾娜.SkillInfo.SkillName.FireLaserSkill}、{$Mods.伊蕾娜.SkillInfo.SkillName.FireBurstSkill}、{$Mods.伊蕾娜.SkillInfo.SkillName.FireTornadoSkill}
+	}
+
+	RimeboundPage: {
+		DisplayName: 霜蚀残页 Ⅰ
+		// Tooltip: ""
+	}
+
+	IceBookI: {
+		DisplayName: 冰魔法书 Ⅰ
+		Tooltip: 可研习{$Mods.伊蕾娜.SkillInfo.SkillName.IceConeSkill}
+	}
+
+	RimeboundPage2: {
+		DisplayName: 霜蚀残页 Ⅱ
+		// Tooltip: ""
+	}
+
+	IceBookII: {
+		DisplayName: 冰魔法书 Ⅱ
+		Tooltip: 可研习{$Mods.伊蕾娜.SkillInfo.SkillName.IceConeSkill}、{$Mods.伊蕾娜.SkillInfo.SkillName.ShardbindSkill}
+	}
+
 	FlameSpellbook: {
 		DisplayName: 火焰魔法书
 		Tooltip: 用于研习火焰射线或炎爆
@@ -65,7 +155,7 @@ Items: {
 			'''
 			记载着如何让魔法从记忆中淡去的书
 			持有时，可在技能手札的技能详情中选择忘却
-			已习得技能退回 1 级，返还进修花费的研习点
+			忘却一个已习得的技能，返还研习和进修花费的全部研习点
 			'''
 	}
 
@@ -417,6 +507,7 @@ Keybinds: {
 }
 
 Conditions: {
+	HoldSpellbook: 持有{0}或同系更高阶魔法书
 	IsElaina: 使用伊蕾娜角色时
 	Flame: 未学习火焰魔法
 	Freeze: 未学习冰霜魔法
@@ -434,7 +525,6 @@ Wand: {
 }
 
 Broom.CantUse: 一把普通的扫帚
-// IsElaina: Mods.伊蕾娜.IsElaina
 DamageClasses.ElainaBasicDamage.DisplayName: "[c/ff16e5:伊蕾娜的基础攻击力] "
 
 ResourceDisplaySets: {
@@ -494,9 +584,5 @@ Terms: {
 			'''
 	}
 
-	WaterSpellbook.Description:
-		'''
-		研习{$Mods.伊蕾娜.SkillInfo.SkillName.WaterLaserSKill}所需的魔法书。
-		持有{$ItemName.WaterBolt}即可徒手制作，不会消耗{$ItemName.WaterBolt}。
-		'''
+	WaterSpellbook.Description: 用{$ItemName.Book}和{$Mods.伊蕾娜.Items.TidewornPage.DisplayName}徒手合成。
 }

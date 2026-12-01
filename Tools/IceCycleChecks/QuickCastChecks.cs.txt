@@ -1,6 +1,7 @@
 using System.Runtime.CompilerServices;
 using KL.ActionsSystem;
 using KL.AttributeSystem;
+using KL.Buffs.ElementalDebuff;
 using KL.SkillSystem;
 using KL.Utils;
 using Microsoft.Xna.Framework;
@@ -39,7 +40,7 @@ static partial class Checks
         ModContent.GetInstance<IceConeProj>().Projectile.type = 1;
         ModContent.GetInstance<ShardbindProj>().Projectile.type = 2;
         AnimActionRegistry.Register(typeof(Action_IceCone));
-        AnimActionRegistry.Register(typeof(Action_SimpleSlash));
+        AnimActionRegistry.Register(typeof(Action_Shardbind));
         int token = 100, shots = 0, casts = 0;
         bool acceptStart = true;
         NPC delivered = null;
@@ -51,14 +52,20 @@ static partial class Checks
         using var start = new Hook(typeof(ActionModPlayer).GetMethod("StartAction")!,
             (ActionModPlayer a, AnimAction next, bool interrupt, float rotation) => acceptStart
                 && (bool)typeof(ActionModPlayer).GetMethod("StartActionLocal", All)!.Invoke(a, [next, interrupt, rotation, ++token])!);
-        using var aim = new Hook(typeof(Action_IceCone).GetMethod("UpdateLocalAim", All)!, (Action_IceCone _) => { });
+        NPC expectedIceTarget = null;
         using var canShoot = new Hook(typeof(CombinedHooks).GetMethod("CanShoot")!, (Player p, Item item) => true);
         using var stats = new Hook(typeof(CombinedHooks).GetMethod("ModifyShootStats")!,
             (ModifyStats)((Player p, Item item, ref Vector2 position, ref Vector2 velocity,
                 ref int type, ref int damage, ref float knockback) => { }));
         using var shoot = new Hook(typeof(CombinedHooks).GetMethod("Shoot")!,
             (Player p, Item item, EntitySource_ItemUse_WithAmmo source, Vector2 position,
-                Vector2 velocity, int type, int damage, float knockback) => { shots++; return false; });
+                Vector2 velocity, int type, int damage, float knockback) => {
+                    shots++;
+                    if (expectedIceTarget != null)
+                        Near(Vector2.Distance(velocity, Vector2.Normalize(expectedIceTarget.Center - position) * 35f),
+                            0, "Ice cone flies toward the frozen enemy from its actual spawn position");
+                    return false;
+                });
         using var cast = new Hook(typeof(ShardbindSkill).GetMethod("ShootShardbind3D")!,
             (Func<ShardbindSkill, Player, NPC, bool> orig, ShardbindSkill s, Player p, NPC n) => {
                 bool result = orig(s, p, n);
@@ -75,7 +82,7 @@ static partial class Checks
         void Step() => typeof(ActionModPlayer).GetMethod("UpdateCurrentAction", All)!.Invoke(actions, null);
         NPC Locked() => (NPC)typeof(Action_IceCone).GetProperty("QuickCastTarget", All)!.GetValue(cone);
         bool Owns() => (bool)typeof(Action_IceCone).GetMethod("OwnsQuickCastInput", All)!.Invoke(null, [player])!;
-        void Prepare(bool simultaneous = false)
+        void Prepare(bool simultaneous = false, bool frozen = false)
         {
             actions.InterruptCurrentAction();
             GameMain.myPlayer = player.whoAmI; GameMain.hasFocus = true;
@@ -99,9 +106,15 @@ static partial class Checks
             ElainaSkillModPlayer.CurrentSkillIndex = 0;
             magic.Attributes.SetBase(ElainaMagicAttributes.MagicPoint, 500);
             magic.Attributes.SetBase(CharacterAttributes.CooldownHaste, 100); magic.Attributes.Commit();
-            shard.Unseal();
             foreach (var npc in GameMain.npc) npc.active = false;
             target = NpcFixture(0); target.Center = GameMain.MouseWorld;
+            if (frozen)
+            {
+                expectedIceTarget = NpcFixture(1);
+                expectedIceTarget.Center = GameMain.MouseWorld + new Vector2(180, -80);
+                expectedIceTarget.AddBuff(ModContent.BuffType<ElementalAffliction_Freeze>(), 60, quiet: true);
+                target.boss = true;
+            }
             new IceConeTargetSystem().OnWorldUnload();
             acceptStart = true; casts = shots = 0; delivered = null;
             cone = new Action_IceCone((IceConeSkill)ice.ModSkill, 10, 0, 1, 0);
@@ -110,6 +123,18 @@ static partial class Checks
             Step(); Step();
             Check(actions.IsActionHolding, "Real ice action reaches automatic hold");
         }
+
+        Prepare(frozen: true);
+        Check(shots > 0 && IceConeTargetSystem.LockedTarget == expectedIceTarget, "First shot and reticle prefer the frozen enemy over an unfrozen boss");
+        int iceShots = shots;
+        Step();
+        GameMain.mouseRight = true; Step();
+        Check(shots == iceShots + 2 && IceConeTargetSystem.LockedTarget == target,
+            "Channel keeps firing at the frozen enemy while right click previews the boss");
+        expectedIceTarget.DelBuff(expectedIceTarget.FindBuffIndex(ModContent.BuffType<ElementalAffliction_Freeze>()));
+        expectedIceTarget = null;
+        GameMain.mouseRight = false; Step();
+        Check(delivered == target, "Shortcut releases against the displayed boss");
 
         foreach (bool simultaneous in new[] { false, true })
         foreach (string release in new[] { "right", "left", "both" })
@@ -127,9 +152,9 @@ static partial class Checks
             GameMain.mouseRight = release == "left";
             GameMain.mouseLeft = release == "right";
             Step();
-            Check(actions.CurrentAnimAction is Action_SimpleSlash && delivered == target && casts == 1,
+            Check(actions.CurrentAnimAction is Action_Shardbind && delivered == target && casts == 1,
                 release + ": release starts real shardbind action against displayed target");
-            Check(shard.Stack == 0 && shard.IsSealed && shard.CurrentCD == 30, "One charge, reseal, haste cooldown");
+            Check(shard.Stack == 0 && shard.CurrentCD == 30, "Quick cast spends one charge and starts haste-adjusted cooldown");
             Near(magic.MagicPoint, 400, "Exactly one shardbind payment");
             Check(ElainaSkillModPlayer.CurrentSkillIndex == 0, "Quick cast preserves selected skill");
             new IceConeTargetSystem().PostUpdateEverything();
@@ -139,7 +164,7 @@ static partial class Checks
         }
 
         foreach (string blocked in new[] { "no-target", "dead-target", "reused-target", "unlearned", "unequipped",
-            "sealed", "cooldown", "mana", "ui", "focus", "dead", "crowd-control", "no-items", "item", "slot", "remote", "start-failed" })
+            "cooldown", "mana", "ui", "focus", "dead", "crowd-control", "no-items", "item", "slot", "remote", "start-failed" })
         {
             Prepare(); GameMain.mouseRight = true;
             if (blocked == "no-target") target.active = false;
@@ -150,7 +175,6 @@ static partial class Checks
                 case "reused-target": target.GetGlobalNPC<IceboundNPC>().SetDefaults(target); break;
                 case "unlearned": skills.UnlockedSkill.Remove(nameof(ShardbindSkill)); break;
                 case "unequipped": skills.ActiveSkill[1] = null; break;
-                case "sealed": shard.Seal(); break;
                 case "cooldown": shard.Stack = 0; shard.CurrentCD = 10; break;
                 case "mana": magic.Attributes.SetBase(ElainaMagicAttributes.MagicPoint, 0); break;
                 case "ui": player.mouseInterface = true; break;
@@ -165,12 +189,10 @@ static partial class Checks
             }
             float mana = magic.MagicPoint, cd = shard.CurrentCD;
             int stack = shard.Stack;
-            bool sealedBefore = shard.IsSealed;
             GameMain.mouseRight = false;
             Step();
             Check(casts == 0 && actions.CurrentAnimAction == cone, blocked + ": no shardbind action");
-            Check(shard.Stack == stack && shard.CurrentCD == cd && shard.IsSealed == sealedBefore,
-                blocked + ": no charge, seal or cooldown change");
+            Check(shard.Stack == stack && shard.CurrentCD == cd, blocked + ": no charge or cooldown change");
             Near(magic.MagicPoint, mana, blocked + ": no mana spent");
         }
 

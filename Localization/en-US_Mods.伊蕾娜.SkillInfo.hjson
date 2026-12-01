@@ -1,9 +1,9 @@
 Snippets: {
+	WindDiffusion: Hitting an enemy affected by [klicon/16,0:KL/Drawing/Snippets/Icons/FireIcon][c/FF8F5A:Burning], [klicon/16,0:KL/Drawing/Snippets/Icons/WaterIcon][c/66C3E8:Wet], or [klicon/16,0:KL/Drawing/Snippets/Icons/IceIcon][c/8FE3FF:Freeze] extends that effect and applies {0:0.##} points of its buildup to nearby enemies.
 	MagicPoint: "[klicon/16,0:伊蕾娜/Snippets/MagicStarIcon][c/4C91FF:Magic Power]"
 	Shield: "[klicon/16,0:伊蕾娜/Snippets/ShieldIcon]"
 	NoLifeConversion: "[c/E28096:Cannot be cast through Ashen Witch's life conversion]"
 	MagicCrystalCost: "[klicon/16,0:伊蕾娜/ElainaAttribute/ResourceBarAssets/Star][c/BBA7EA:{$Mods.伊蕾娜.Terms.MagicCrystal.Name}] ×{0}"
-	HiddenSkill: the ??? skill
 }
 
 Values: {
@@ -37,7 +37,7 @@ SkillName: {
 }
 
 SkillDesc: {
-	WindTornadoSkill: Summons a vortex of wind blades at the tip of your wand.
+	WindTornadoSkill: Summons a vortex at the tip of your wand that repeatedly strikes enemies. {0}
 	FireBurstSkill:
 		'''
 		Unleash a flame domain around yourself for {4:0.##}s. Enemies inside are repeatedly struck by Flame Bursts, which fall faster the more enemies there are.
@@ -86,14 +86,13 @@ SkillDesc: {
 		Summons 15 ice shards that hunt down an enemy near the cursor, each dealing a small area hit, then unleashes a large ice burst for {0} in total.
 		The final burst adds {1:0.###} [klicon/16,0:KL/Drawing/Snippets/Icons/IceIcon][c/8FE3FF:Freeze] buildup.
 		Binds the target in ice for the duration, leaving it unable to act.
-		Deals {2:0.#}% more damage and doubles Freeze buildup against [klicon/16,0:KL/Drawing/Snippets/Icons/WaterIcon][c/66C3E8:Wet] enemies.
-		Starts sealed. Triggering [klicon/16,0:KL/Drawing/Snippets/Icons/IceIcon][c/8FE3FF:Freeze] yourself unlocks one cast.
+		Deals {2:0.#}% more damage and applies {3:0.##}× the usual Freeze buildup against [klicon/16,0:KL/Drawing/Snippets/Icons/WaterIcon][c/66C3E8:Wet] enemies.
 		'''
 	IceConeSkill:
 		'''
 		Continuously fires ice cones, each dealing {0} and adding {1:0.###} [klicon/16,0:KL/Drawing/Snippets/Icons/IceIcon][c/8FE3FF:Freeze] buildup.
-		Deals {3:0.#}% more damage and doubles Freeze buildup against [klicon/16,0:KL/Drawing/Snippets/Icons/WaterIcon][c/66C3E8:Wet] enemies.
-		Triggering [klicon/16,0:KL/Drawing/Snippets/Icons/IceIcon][c/8FE3FF:Freeze] yourself unseals one use of {2}.
+		Ice cones lock onto enemies affected by [klicon/16,0:KL/Drawing/Snippets/Icons/IceIcon][c/8FE3FF:Freeze] near the cursor.
+		Deals {2:0.#}% more damage and applies {3:0.##}× the usual Freeze buildup against [klicon/16,0:KL/Drawing/Snippets/Icons/WaterIcon][c/66C3E8:Wet] enemies.
 		'''
 	WaterBallSkill:
 		'''
@@ -134,7 +133,7 @@ SkillDesc: {
 		'''
 		Unleashes a piercing wind blade that deals {0} to every enemy in its path.
 		Weaker enemies are knocked back along the blade's direction.
-		After touching a [klicon/16,0:KL/Drawing/Snippets/Icons/FireIcon][c/FF8F5A:Burning] enemy, the blade ignites enemies hit afterward.
+		{1}
 		'''
 }
 
@@ -146,6 +145,7 @@ DollStats: {
 }
 
 UnlockConditions: {
+	FindSpellbook: Hold {0}
 	ObtainedReturnPotion: Obtain a {$ItemName.RecallPotion} at least once
 	IceQueen: Defeat the Ice Queen during the Frost Moon
 	ShardbindReveal: Experience a certain winter night event

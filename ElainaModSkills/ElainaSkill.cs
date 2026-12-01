@@ -119,22 +119,23 @@ public abstract partial class ElainaSkill : ModSkill
         base.Initialize();
     }
 
-    // 旧等级按原费用退款；后续新买的等级按新费用退款，不免费补等级，也不吞掉旧投入。
-    internal long LegacyUpgradeRefundAdjustment { get; set; }
-
     public override void SerializeData(TagCompound tag)
     {
         base.SerializeData(tag);
-        tag["legacyUpgradeRefundAdjustment"] = LegacyUpgradeRefundAdjustment;
+        tag["paidStudyPoints"] = PaidStudyPoints;
     }
 
     public override void DeserializeData(TagCompound tag)
     {
         base.DeserializeData(tag);
-        var costs = CombatSkillProgression.UpgradeCosts(GetType().Name);
-        LegacyUpgradeRefundAdjustment = tag.ContainsKey("legacyUpgradeRefundAdjustment")
-            ? tag.GetLong("legacyUpgradeRefundAdjustment")
-            : (long)(costs.Current - costs.Previous) * Math.Max(0, Level - 1);
+        if (tag.TryGet("paidStudyPoints", out int paid)) PaidStudyPoints = paid;
+        else
+        {
+            var costs = CombatSkillProgression.UpgradeCosts(GetType().Name);
+            long adjustment = tag.ContainsKey("legacyUpgradeRefundAdjustment") ? tag.GetLong("legacyUpgradeRefundAdjustment")
+                : (long)(costs.Current - costs.Previous) * Math.Max(0, Level - 1);
+            PaidStudyPoints = SkillForgetting.LegacyInvestment(this, Level, adjustment);
+        }
         // 存档里的 MaxCD / MaxStack 是旧版本数值，以当前配置为准，只保留层数与剩余冷却。
         ApplyBalanceConfiguration();
     }
@@ -172,6 +173,53 @@ public abstract partial class ElainaSkill : ModSkill
 
     /// <summary>首次习得的默认消耗。</summary>
     protected static SkillUnlockCondition DefaultUnlockCost => SkillUnlockCondition.BySkillPoint(20);
+
+    private static bool MeetsStudyBookRequirement<T>(Player player, bool allowPreviouslyHeld) where T : Spellbooks.BoundSpellbook
+    {
+        if (player?.inventory == null || !player.GetModPlayer<ElainaModplayer>().Elaina) return false;
+        var required = ModContent.GetInstance<T>();
+        var reader = player.GetModPlayer<Spellbooks.SpellPageReader>();
+        if (allowPreviouslyHeld && reader.KnowsBook(required.School, required.Tier)) return true;
+        foreach (Item item in player.inventory)
+            if (item != null && !item.IsAir && item.ModItem is Spellbooks.BoundSpellbook book
+                && book.School == required.School && book.Tier >= required.Tier)
+            {
+                reader.DiscoverBook(book.School, book.Tier);
+                return true;
+            }
+        return false;
+    }
+
+    protected static string SpellbookRevealHint<T>() where T : Spellbooks.BoundSpellbook =>
+        Language.GetTextValue("Mods.伊蕾娜.SkillInfo.UnlockConditions.FindSpellbook",
+            Lang.GetItemNameValue(ModContent.ItemType<T>()));
+
+    protected static string CharacterLevelRevealHint(string skillId, int fallbackLevel) =>
+        Language.GetTextValue("Mods.伊蕾娜.SkillInfo.UnlockConditions.CharacterLevel",
+            SkillBalanceSystem.TryGetSkill(skillId, out var entry) ? entry.UnlockLevel : fallbackLevel);
+
+    protected static string CharacterLevelCapRevealHint(string skillId, int fallbackLevelCap) =>
+        Language.GetTextValue("Mods.伊蕾娜.SkillInfo.UnlockConditions.CharacterLevelCap",
+            SkillBalanceSystem.TryGetSkill(skillId, out var entry) ? entry.UnlockStageCap : fallbackLevelCap);
+
+    protected static string SkillLevelRevealHint<TSkill>(int level) where TSkill : ElainaSkill =>
+        Language.GetTextValue("Mods.伊蕾娜.SkillInfo.UnlockConditions.SkillLevel",
+            Language.GetTextValue($"Mods.伊蕾娜.SkillInfo.SkillName.{typeof(TSkill).Name}"), level);
+
+    protected static SkillUnlockCondition StudyBook<T>(SkillUnlockCondition points) where T : Spellbooks.BoundSpellbook =>
+        new CompositeSkillUnlockCondition(points, new StageGateUnlockCondition(
+            (skills, _) => MeetsStudyBookRequirement<T>(skills?.Player, allowPreviouslyHeld: false),
+            (skills, _) => MeetsStudyBookRequirement<T>(skills?.Player, allowPreviouslyHeld: true),
+            (_, _) => Language.GetTextValue("Mods.伊蕾娜.Conditions.HoldSpellbook", Lang.GetItemNameValue(ModContent.ItemType<T>()))));
+
+    // 书决定显现；前置进修只影响学习，在星图中始终能看到尚缺的等级。
+    protected static SkillUnlockCondition RequireStageMastery<TSkill>(float bossStage) where TSkill : ElainaSkill
+    {
+        int RequiredLevel() => Math.Max(1, SkillBalanceSystem.Current.GetSkillLevelCap(
+            SkillBalanceSystem.Current.Skills[typeof(TSkill).Name], KL.Utils.KLGameStateManager.GetLevelCap(bossStage)));
+        return SkillUnlockCondition.Custom((skills, _) => skills.UnlockedSkill.TryGetValue(typeof(TSkill).Name, out var owned)
+            && owned.Level >= RequiredLevel(), description: (_, _) => SkillLevelRevealHint<TSkill>(RequiredLevel()));
+    }
 
     private static int CharacterLevel(KLSkillModPlayer skillPlayer) => skillPlayer?.Player.GetModPlayer<ElainaStatePlayer>().GetLevel() ?? 0;
     private static int CharacterLevelCap(KLSkillModPlayer skillPlayer) => skillPlayer?.Player.GetModPlayer<ElainaStatePlayer>().GetMaxLevel() ?? 0;

@@ -19,6 +19,9 @@ public partial class AlchemySkill : ElainaSkill
             RequireConfiguredCharacterLevelCap(nameof(AlchemySkill), 10),
             RequireConfiguredCharacterLevel(nameof(AlchemySkill), 6));
 
+    public override string ConstellationRevealHint =>
+        CharacterLevelCapRevealHint(nameof(AlchemySkill), 10);
+
     public override SkillUnlockCondition GetConstellationUpgradeCondition(int nextLevel) => SkillUnlockCondition.BySkillPoint(15);
 
     public override int MaxLevel => Player != null && !Main.gameMenu

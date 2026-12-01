@@ -89,7 +89,7 @@ public abstract class ElainaAction :AnimAction
         base.Draw(actionPlayer, ref drawInfo, actionFrame, actionProgress, drawLayerType);
     }
 
-    private void ResetWandTrail()
+    protected void ResetWandTrail()
     {
         if (wandTrailPositions.Length != WandTrailLength)
         {
@@ -112,7 +112,7 @@ public abstract class ElainaAction :AnimAction
             wandTrailPositions[i] = wandTrailPositions[i - 1];
         }
 
-        wandTrailPositions[0] = WandCenter;
+        wandTrailPositions[0] = StarCenter;
         wandTrailPointCount = Math.Min(wandTrailPointCount + 1, wandTrailPositions.Length);
     }
 
@@ -217,10 +217,10 @@ public abstract class ElainaAction :AnimAction
         owner.itemRotation = toward.ToRotation();//武器朝向
     }
  
-    internal void SubmitActionVisuals(ActionModPlayer actionPlayer)
+    internal void SubmitActionVisuals(ActionModPlayer actionPlayer, int? visualFrame = null)
     {
         // CacheProjDraws runs before the projectile Bloom queue is consumed and before player drawing.
-        int actionFrame = actionPlayer.CurrentActionFrame;
+        int actionFrame = visualFrame ?? actionPlayer.CurrentActionFrame;
         float actionProgress = GetProgress(actionFrame);
         lastTrails.Clear();
         RequestAutoWandTrail(actionProgress);

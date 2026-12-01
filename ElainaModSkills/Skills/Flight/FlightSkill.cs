@@ -18,6 +18,9 @@ public class FlightSkill : ElainaSkill
     public override SkillUnlockCondition UnlockCondition { get; set; } =
         new CompositeSkillUnlockCondition(SkillUnlockCondition.BySkillPoint(15), RequireConfiguredCharacterLevelCap(nameof(FlightSkill), 15),
             RequireConfiguredCharacterLevel(nameof(FlightSkill), 11));
+
+    public override string ConstellationRevealHint =>
+        CharacterLevelCapRevealHint(nameof(FlightSkill), 15);
     public override SkillUnlockCondition GetConstellationUpgradeCondition(int nextLevel) => SkillUnlockCondition.BySkillPoint(10);
     public override void Initialize()
     {
