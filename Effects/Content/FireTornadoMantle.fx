@@ -1,4 +1,4 @@
-// Preview only. SpriteBatch supplies the vertex shader and unit-quad UVs.
+// Shared surface: game uses projected strip vertices; the single-ribbon study uses SpriteBatch.
 // Material pass: s0 = KL water (R), s1 = displacement (R), s2 = wind1 (A), s3 = body fire ramp.
 // Return premultiplied surface + unclamped radiance directly to the KL capture target.
 sampler water : register(s0);
@@ -13,19 +13,12 @@ float BodyExcess = .16; // Max extra red on the hottest folds.
 float EdgeContribution = 1.0; // Preview sets to 0 for the body-only HDR capture.
 float DissolveThreshold = .29;
 float IgnitionLead = .105; // Existing starting threshold before ignition
-float4 Material(float2 uv : TEXCOORD0) : COLOR0 {
-    float u = (uv.x - .07) / .86;
-    float ends = smoothstep(0,.13,u) * (1-smoothstep(.85,1,u));
-    // Isolate the surface: one shallow bend, no camera or orbit animation.
-    float axis = .55 - .21*(u-.5) + .091*sin(6.283*u+.4);
-    float v = (axis-uv.y) / .29;
-    float burning = smoothstep(.23*u, .66+.29*u, Ignition);
+float4 FireSurface(float u, float v, float ends, float burning, float swell) {
     float2 flow = float2(u*1.32-Seconds*.21,v*.36);
     float broad = tex2D(displacement,frac(flow)).r;
     float detail = tex2D(water,frac(flow*float2(2.1,1.75)+.17*broad)).r;
     // Transverse-to-longitudinal UVs: wind1's vertical strands shear along the ribbon.
     float fold = tex2D(wind,frac(float2(v*.72 + u*.58 + broad*.38, u*.83-Seconds*.16))).a;
-    float swell = .52+.40*sin(3.14159*saturate(u));
     float top = (.28+.41*broad + .14*detail+.19*fold)*swell;
     float bottom = -(.21+.22*detail+.10*broad)*swell;
     float halfSpan = max(.018, ends*burning);
@@ -57,4 +50,23 @@ float4 Material(float2 uv : TEXCOORD0) : COLOR0 {
     float filament = exp2(-abs(v)*110)*ends*(1-burning);
     return float4(surface*skin + cutLight + filament*float3(1,.66,.21),skin);
 }
+float4 Material(float2 uv : TEXCOORD0) : COLOR0 {
+    float u = (uv.x - .07) / .86;
+    float ends = smoothstep(0,.13,u) * (1-smoothstep(.85,1,u));
+    // Isolate the surface: one shallow bend, no camera or orbit animation.
+    float axis = .55 - .21*(u-.5) + .091*sin(6.283*u+.4);
+    float v = (axis-uv.y) / .29;
+    float burning = smoothstep(.23*u, .66+.29*u, Ignition);
+    return FireSurface(u,v,ends,burning,.52+.40*sin(3.14159*saturate(u)));
+}
+float4x4 Transform; // World-to-clip matrix supplied before each mantle draw.
+float FaceSign = 1; // +1 front, -1 back. Red vertex channel encodes orbital depth.
+struct V {float4 position:POSITION0; float4 color:COLOR0; float2 uv:TEXCOORD0;};
+V Project(V input) { input.position=mul(input.position,Transform); return input; }
+float4 MantlePS(float2 uv:TEXCOORD0,float4 color:COLOR0):COLOR0 {
+    // Partition the same strip without double-blending the side-on seam.
+    if ((color.r >= .5) != (FaceSign > 0)) discard;
+    return FireSurface(uv.x,uv.y,1,1,1)*color.a;
+}
 technique Ribbon {pass P {PixelShader=compile ps_3_0 Material();}}
+technique Mantle {pass P {VertexShader=compile vs_3_0 Project(); PixelShader=compile ps_3_0 MantlePS();}}

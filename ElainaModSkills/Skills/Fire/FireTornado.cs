@@ -268,7 +268,7 @@ public class FireTornado : ElainaBasicProjectile
         var transform = Main.GameViewMatrix.TransformationMatrix * Matrix.CreateOrthographicOffCenter(0, Main.screenWidth, Main.screenHeight, 0, 0, 1);
         EndBeginDraw();
         openingFlow ??= new FireTornadoAirflow(unchecked(Projectile.identity * 397 ^ Projectile.owner ^ (int)Projectile.Center.X), GatherDuration);
-        drawing.DrawAirflow(transform, center, Age, openingFlow, additive, DrawSystem.GetBlendStateForBloom(BlendState.NonPremultiplied));
+        drawing.DrawAirflow(transform, center, Age, openingFlow, additive);
         EndBeginDraw(1, ss: SamplerState.LinearClamp);
         FireTornadoOpening.DrawFire(Main.spriteBatch, dot, glow, center, Age, GatherDuration, openingFlights);
         EndBeginDraw();

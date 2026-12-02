@@ -409,7 +409,7 @@ sealed partial class LookPreview : Game
                 var projection = Matrix.CreateOrthographicOffCenter(0, Width, Height, 0, 0, 1);
                 var additive = (BlendState)forBloom.Invoke(null, [BlendState.Additive]);
                 Begin(0);
-                openingDrawing.DrawAirflow(projection, Center, frame + duration, openingFlow, additive, (BlendState)forBloom.Invoke(null, [BlendState.NonPremultiplied]));
+                openingDrawing.DrawAirflow(projection, Center, frame + duration, openingFlow, additive);
                 Begin(1);
                 FireTornadoOpening.DrawFire(batch, sparkDot, openingGlow, Center, frame + duration, duration, openingFlights);
                 Begin(0);
@@ -492,6 +492,36 @@ sealed partial class LookPreview : Game
     }
     Texture2D openingGlow;
     Effect openingBlur;
+    // Test the samples actually consumed by DrawMantle, without relying on texture highlights.
+    static void CheckPoleMotion(int duration)
+    {
+        static float Angle(FireTornadoAirflow.Sample s) => MathF.CopySign(MathF.Acos(Math.Clamp(2*s.Front-1,-1,1)),s.Point.X);
+        static float Wrap(float a) => MathF.Atan2(MathF.Sin(a),MathF.Cos(a));
+        foreach(int seed in new[]{13,703,1297}) {
+            var pole=new FireTornadoAirflow(seed,duration).Mantle;
+            var samples=new FireTornadoAirflow.Sample[65];
+            var previous=new float[pole.Length,samples.Length];
+            float? speed=null, pitch=null;
+            for(int tick=duration/2;tick<=duration; tick++) {
+                float first=0;
+                for(int lane=0;lane<pole.Length;lane++) {
+                    pole[lane].SampleStrip(samples,tick/(float)duration,0);
+                    if(lane==0) first=Angle(samples[0]);
+                    float gap=Wrap(Angle(samples[0])-first-MathHelper.TwoPi*lane/pole.Length);
+                    if(Math.Abs(gap)>MathHelper.ToRadians(7)) throw new InvalidOperationException("Outer bands lost spacing");
+                    for(int i=0;i<samples.Length;i++) {
+                        float a=Angle(samples[i]);
+                        if(i>0){float dh=Wrap(a-Angle(samples[i-1]));pitch??=dh;
+                            if(dh<=0 || Math.Abs(dh-pitch.Value)>.002f) throw new InvalidOperationException("Outer band pitch drift");}
+                        if(tick>duration/2){float dt=Wrap(a-previous[lane,i]);speed??=dt;
+                            if(dt>=0 || Math.Abs(dt-speed.Value)>.002f) throw new InvalidOperationException("Outer band speed drift");}
+                        previous[lane,i]=a;
+                    }
+                }
+            }
+        }
+        Console.WriteLine("Mantle: upward phase, fixed pitch, angular spacing and speed passed (3 seeds)");
+    }
     FireTornadoOpeningDrawing openingDrawing;
     FireTornadoAirflow openingFlow;
     FireTornadoOpening.Flight[] openingFlights;
@@ -501,8 +531,9 @@ sealed partial class LookPreview : Game
         using var glow = Png(FireTornadoOpening.GlowPath + ".png", elaina);
         openingGlow = glow;
         using var flow = Png(FireTornadoOpeningDrawing.AirflowTexture + ".png");
-        using var fireAtlas = Png(FireTornadoOpeningDrawing.FireAtlasPath + ".png", elaina);
-        using var drawing = new FireTornadoOpeningDrawing(GraphicsDevice, flow, fireAtlas);
+        using var mantleEffects = new ContentManager(Services, elaina);
+        var mantle = mantleEffects.Load<Effect>(FireTornadoOpeningDrawing.MantlePath);
+        using var drawing = new FireTornadoOpeningDrawing(GraphicsDevice, flow, mantle, waterNoi, displaceNoi, wind1, fireRamp);
         openingDrawing = drawing;
         using var effects = new ContentManager(Services, Path.Combine(kl, "Effects/Content"));
         openingBlur = effects.Load<Effect>("RadialBlur");
@@ -513,6 +544,7 @@ sealed partial class LookPreview : Game
         var frames = new List<Color[]>();
         var look = new Look("current");
         int gather = FireTornadoOpening.GatherTicks;
+        CheckPoleMotion(gather);
         openingFlow = new FireTornadoAirflow(703, gather);
         openingFlights = FireTornadoOpening.CreateFlights(new Random(703));
         string directory = Path.Combine(output, ShellBurst ? "shell" : "opening");
@@ -569,7 +601,7 @@ sealed partial class LookPreview : Game
         var layer = Enum.Parse(queue.GetNestedType("DrawTargetLayer"), layerName);
         var timing = Enum.Parse(queue.GetNestedType("DrawTiming"), timingName);
         request.Invoke(null, ["Elaina:FireTornado", layer, timing, callback, 0]);
-        run.Invoke(renderer, [1f, 4, true, layer, timing]);
+        run.Invoke(renderer, [1f, ShowOpening ? 5 : 4, true, layer, timing]);
     }
 
     void DrawSky(bool night)

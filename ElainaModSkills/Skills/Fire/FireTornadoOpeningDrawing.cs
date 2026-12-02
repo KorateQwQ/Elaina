@@ -4,10 +4,10 @@ using Microsoft.Xna.Framework.Graphics;
 
 namespace 伊蕾娜.ElainaModSkills.Skills.Fire;
 
-internal sealed class FireTornadoOpeningDrawing(GraphicsDevice device, Texture2D airflow, Texture2D fireAtlas) : IDisposable
+internal sealed class FireTornadoOpeningDrawing(GraphicsDevice device, Texture2D airflow, Effect mantle, Texture2D water, Texture2D noise, Texture2D wind, Texture2D ramp) : IDisposable
 {
     internal const string AirflowTexture = "Effects/Tex/Trail/AirFlow2";
-    internal const string FireAtlasPath = "ElainaModSkills/Skills/Fire/FireTornadoRibbon";
+    internal const string MantlePath = "Effects/Content/FireTornadoMantle";
     const int Segments = 64;
 
     // 风带：跟随蝶群的宽亮条带，开场的主要线条。
@@ -20,15 +20,9 @@ internal sealed class FireTornadoOpeningDrawing(GraphicsDevice device, Texture2D
     static Vector3 WindDiffuse => new(2.1f, 1.08f, .66f);
     static Vector3 WindFilamentDiffuse => new(2.3f, 1.7f, 1.1f);
 
-    // 火焰外膜：更宽、贴图滚得更慢，提前勾出龙卷本体的体积。
-    static float MantleHalfWidth => 112f;
-    static float MantleTextureSpeed => .010f;
-    static float MantleTextureLength => 320f;
-    static float MantleTaper => .55f;
-    static Color MantleFlame => new(255, 78, 18);
-    static Color MantleFilament => new(255, 152, 56);
-    static Vector3 MantleDiffuse => new(2.3f, 1f, .52f);
-    static Vector3 MantleFilamentDiffuse => new(2.7f, 1.55f, .9f);
+    static float MantleHalfWidth => 57f;
+    static float MantlePeriod => 246f;
+    static float MantleTaper => .30f;
 
     // 火芯：贴轴的细亮丝，转得更快，负责聚拢的张力。
     static float CoreHalfWidth => 17f;
@@ -40,94 +34,95 @@ internal sealed class FireTornadoOpeningDrawing(GraphicsDevice device, Texture2D
     static Vector3 CoreDiffuse => new(2.8f, 2.2f, 1.5f);
     static Vector3 CoreFilamentDiffuse => new(3.6f, 3f, 2.3f);
 
-    // 燃烧前沿从风脚向冠口爬升；时间均以本次聚拢时长为单位。
-    static float MantleIgnition => .20f;
-    static float WindIgnition => .26f;
-    static float CoreIgnition => .39f;
-    static float ClimbDelay => .19f;
-    static float CatchDuration => .33f;
-    static float SkinWidth => 1.20f;
-    static float EdgeRadiance => 1.67f;
     static float GrowthDistance => 70f;
     static float FilamentOffset => .48f;
     static float FilamentWidth => .22f;
     static float TipCoverageGain => 4f;
 
-    readonly record struct RibbonStyle(float HalfWidth, float Taper, float TextureSpeed, float TextureLength, float Ignition,
+    readonly record struct RibbonStyle(float HalfWidth, float Taper, float TextureSpeed, float TextureLength,
         Color Rim, Color Filament, Vector3 RimDiffuse, Vector3 FilamentDiffuse);
 
-    static RibbonStyle WindStyle => new(WindHalfWidth, WindTaper, WindTextureSpeed, WindTextureLength, WindIgnition,
+    static RibbonStyle WindStyle => new(WindHalfWidth, WindTaper, WindTextureSpeed, WindTextureLength,
         Flame, Filament, WindDiffuse, WindFilamentDiffuse);
-    static RibbonStyle MantleStyle => new(MantleHalfWidth, MantleTaper, MantleTextureSpeed, MantleTextureLength, MantleIgnition,
-        MantleFlame, MantleFilament, MantleDiffuse, MantleFilamentDiffuse);
-    static RibbonStyle CoreStyle => new(CoreHalfWidth, CoreTaper, CoreTextureSpeed, CoreTextureLength, CoreIgnition,
+    static RibbonStyle CoreStyle => new(CoreHalfWidth, CoreTaper, CoreTextureSpeed, CoreTextureLength,
         CoreFlame, CoreFilament, CoreDiffuse, CoreFilamentDiffuse);
 
-    readonly BasicEffect effect = new(device) { VertexColorEnabled = true, TextureEnabled = true };
+    readonly BasicEffect effect = new(device) { Texture = airflow, VertexColorEnabled = true, TextureEnabled = true };
     readonly SamplerState sampler = new() { AddressU = TextureAddressMode.Wrap, AddressV = TextureAddressMode.Clamp, Filter = TextureFilter.Linear };
     readonly VertexPositionColorTexture[] strip = new VertexPositionColorTexture[(Segments + 1) * 2];
     readonly FireTornadoAirflow.Sample[] samples = new FireTornadoAirflow.Sample[Segments + 1];
 
-    internal void DrawAirflow(Matrix projection, Vector2 center, int age, FireTornadoAirflow flight, BlendState additive, BlendState straightAlpha)
+    internal void DrawAirflow(Matrix projection, Vector2 center, int age, FireTornadoAirflow flight, BlendState additive)
     {
-        effect.Projection = projection;
         device.DepthStencilState = DepthStencilState.None;
         device.RasterizerState = RasterizerState.CullNone;
-        device.SamplerStates[0] = sampler;
         float t = age / (float)flight.Duration;
         float release = FireTornadoOpening.ReleaseProgress(age - flight.Duration);
-        // 外膜先画，风带压在上面，火芯最后叠亮，视觉上由外向内聚拢。
-        DrawRibbons(center, flight.Mantle, MantleStyle, t, release, age, additive, straightAlpha);
-        DrawRibbons(center, flight.Strands, WindStyle, t, release, age, additive, straightAlpha);
-        DrawRibbons(center, flight.Core, CoreStyle, t, release, age, additive, straightAlpha);
+        DrawMantle(projection, center, flight.Mantle, t, release, age, -1);
+        effect.Projection = projection;
+        device.BlendState = additive;
+        device.SamplerStates[0] = sampler;
+        DrawLight(center, flight.Strands, WindStyle, t, release, age);
+        DrawLight(center, flight.Core, CoreStyle, t, release, age);
+        DrawMantle(projection, center, flight.Mantle, t, release, age, 1);
     }
 
-    enum Layer { Skin, Wind, Filament, Heat }
-
-    void DrawRibbons(Vector2 center, ReadOnlySpan<FireTornadoAirflow.Strand> strands, in RibbonStyle style,
-        float t, float release, int age, BlendState additive, BlendState straightAlpha)
+    void DrawLight(Vector2 center, FireTornadoAirflow.Strand[] strands, RibbonStyle style,float t,float release,int age)
     {
         foreach (var strand in strands)
         {
-            strand.SampleStrip(samples, t, release);
+            strand.SampleStrip(samples,t,release);
             if (samples[Segments].Distance == 0) continue;
-            float growth = Math.Min(1, samples[Segments].Distance / GrowthDistance);
-            for (var layer = Layer.Skin; layer <= Layer.Heat; layer++)
+            for (int pass=0;pass<2;pass++)
             {
-                bool fire = layer is Layer.Skin or Layer.Heat;
-                if (fire ? t <= style.Ignition : t >= style.Ignition + ClimbDelay + CatchDuration) continue;
-                bool filament = layer == Layer.Filament;
-                float v0 = layer == Layer.Heat ? .5f : 0f;
-                float v1 = layer == Layer.Skin ? .5f : 1f;
-                var tint = fire ? Vector3.One : (filament ? style.Filament : style.Rim).ToVector3();
-                for (int i = 0; i <= Segments; i++)
-                {
-                    var sample = samples[i];
-                    float u = i / (float)Segments;
-                    float burn = MathHelper.SmoothStep(0, 1, Math.Clamp((t - style.Ignition - ClimbDelay * u) / CatchDuration, 0, 1));
-                    Vector2 p = center + sample.Point;
-                    Vector2 tangent = samples[Math.Min(Segments, i + 1)].Point - samples[Math.Max(0, i - 1)].Point;
-                    Vector2 normal = new Vector2(-tangent.Y, tangent.X) / Math.Max(.001f, tangent.Length());
-                    float taper = MathF.Pow(Math.Max(0, MathF.Sin(MathHelper.Pi * u)), style.Taper);
-                    float width = style.HalfWidth * taper * sample.Width * growth;
-                    if (filament) { p += normal * (width * FilamentOffset); width *= FilamentWidth; }
-                    if (fire) width *= MathHelper.Lerp(1, SkinWidth, burn);
-                    Vector2 edge = normal * width;
-                    float coverage = sample.Coverage * growth * Math.Min(1, taper * TipCoverageGain) * (fire ? burn : 1 - burn);
-                    var color = new Color(tint.X, tint.Y, tint.Z, coverage);
-                    float texU = sample.Distance / style.TextureLength - age * style.TextureSpeed;
-                    strip[2*i] = new(new Vector3(p - edge, 0), color, new(texU, v0));
-                    strip[2*i + 1] = new(new Vector3(p + edge, 0), color, new(texU, v1));
-                }
-                device.BlendState = layer == Layer.Skin ? straightAlpha : additive;
-                effect.Texture = fire ? fireAtlas : airflow;
-                effect.DiffuseColor = layer switch {
-                    Layer.Skin => Vector3.One, Layer.Heat => new Vector3(EdgeRadiance),
-                    Layer.Wind => style.RimDiffuse, _ => style.FilamentDiffuse
-                };
+                bool filament=pass==1;
+                BuildStrip(center,style.HalfWidth,style.Taper,style.TextureLength,-age*style.TextureSpeed,
+                    filament?style.Filament:style.Rim,filament,false);
+                effect.DiffuseColor=filament?style.FilamentDiffuse:style.RimDiffuse;
                 effect.CurrentTechnique.Passes[0].Apply();
-                device.DrawUserPrimitives(PrimitiveType.TriangleStrip, strip, 0, strip.Length - 2);
+                device.DrawUserPrimitives(PrimitiveType.TriangleStrip,strip,0,strip.Length-2);
             }
+        }
+    }
+
+    void DrawMantle(Matrix projection,Vector2 center,FireTornadoAirflow.MantleBand[] strands,float t,float release,int age,int face)
+    {
+        mantle.CurrentTechnique=mantle.Techniques["Mantle"];
+        mantle.Parameters["Transform"].SetValue(projection);
+        mantle.Parameters["Seconds"].SetValue(age/60f);
+        mantle.Parameters["FaceSign"].SetValue((float)face);
+        mantle.Parameters["EdgeContribution"].SetValue(1f);
+        device.BlendState=BlendState.AlphaBlend; // Shader outputs premultiplied coverage + unclamped HDR.
+        device.Textures[0]=water;device.Textures[1]=noise;device.Textures[2]=wind;device.Textures[3]=ramp;
+        device.SamplerStates[0]=device.SamplerStates[1]=device.SamplerStates[2]=SamplerState.LinearWrap;
+        device.SamplerStates[3]=SamplerState.LinearClamp;
+        foreach(var strand in strands)
+        {
+            strand.SampleStrip(samples,t,release);
+            if(samples[0].Coverage<=0) continue;
+            BuildStrip(center,MantleHalfWidth,MantleTaper,MantlePeriod,0,Color.White,false,true);
+            mantle.CurrentTechnique.Passes[0].Apply();
+            device.DrawUserPrimitives(PrimitiveType.TriangleStrip,strip,0,strip.Length-2);
+        }
+    }
+
+    void BuildStrip(Vector2 center,float halfWidth,float taperPower,float period,float offset,Color tint,bool filament,bool outer)
+    {
+        float growth=Math.Min(1,samples[Segments].Distance/GrowthDistance);
+        for(int i=0;i<=Segments;i++)
+        {
+            var sample=samples[i];
+            Vector2 tangent=samples[Math.Min(Segments,i+1)].Point-samples[Math.Max(0,i-1)].Point;
+            Vector2 normal=new Vector2(-tangent.Y,tangent.X)/Math.Max(.001f,tangent.Length());
+            float taper=MathF.Pow(Math.Max(0,MathF.Sin(MathHelper.Pi*i/Segments)),taperPower);
+            // 圆柱表面的条纹按轴向厚度投影，侧面不随二维切线翻转。
+            Vector2 p=center+sample.Point, edge=(outer ? -Vector2.UnitY : normal)*(halfWidth*taper*sample.Width*growth);
+            if(filament){p+=edge*FilamentOffset;edge*=FilamentWidth;}
+            float coverage=sample.Coverage*growth*Math.Min(1,taper*TipCoverageGain);
+            var color=new Color(new Vector4(outer?new Vector3(sample.Front,0,0):tint.ToVector3(),coverage));
+            float u=sample.Distance/period+offset;
+            strip[2*i]=new(new Vector3(p-edge,0),color,new(u,outer?-1:0));
+            strip[2*i+1]=new(new Vector3(p+edge,0),color,new(u,1));
         }
     }
 
