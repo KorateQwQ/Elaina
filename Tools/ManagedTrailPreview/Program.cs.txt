@@ -60,6 +60,7 @@ sealed partial class Probe : Game
         var render = Read(Path.Combine(kl, "Drawing/RenderHelper.cs"));
         var effects = Read(Path.Combine(kl, "Drawing/DrawHelper.Effects.cs"));
         string source = File.ReadAllText(Path.Combine(root, "Tools/ManagedTrailPreview/Scene.cs.txt"));
+        source += "namespace Preview {" + Read(Path.Combine(root, "ElainaModSkills/Skills/SkillProjectileBloom.cs")).DescendantNodes().OfType<ClassDeclarationSyntax>().Single().ToFullString() + "}";
         string[] fields = ["OldCenter", "oldCenterTrailPositions", "oldCenterTrailPointCount", "distanceLimitedTrailPositions",
             "TrailLength", "TrailSampleCount", "TrailMaxLength"];
         source += "namespace KL.Projectiles { public partial class KLProjectile {";

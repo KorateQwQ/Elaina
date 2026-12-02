@@ -409,12 +409,12 @@ sealed partial class LookPreview : Game
                 var projection = Matrix.CreateOrthographicOffCenter(0, Width, Height, 0, 0, 1);
                 var additive = (BlendState)forBloom.Invoke(null, [BlendState.Additive]);
                 Begin(0);
-                if (frame < 0) openingDrawing.DrawAirflow(projection, Center, frame + duration, openingFlow, 1, additive);
+                openingDrawing.DrawAirflow(projection, Center, frame + duration, openingFlow, additive, (BlendState)forBloom.Invoke(null, [BlendState.NonPremultiplied]));
                 Begin(1);
-                FireTornadoOpening.DrawFire(batch, sparkDot, openingGlow, Center, frame + duration, duration, 1);
+                FireTornadoOpening.DrawFire(batch, sparkDot, openingGlow, Center, frame + duration, duration, openingFlights);
                 Begin(0);
                 if (frame < 0) FireTornadoOpening.DrawWings(butterflyDrawing,
-                    projection, Center, frame + duration, duration, 1);
+                    projection, Center, frame + duration, duration, openingFlights);
                 if (FireTornadoOpening.Exposure(frame) > 0) DrawFront(look, frame, burstOnly: true);
                 if (ShellVisible(frame)) DrawSlash(look, frame, false, shell: true);
                 Begin(0);
@@ -494,13 +494,15 @@ sealed partial class LookPreview : Game
     Effect openingBlur;
     FireTornadoOpeningDrawing openingDrawing;
     FireTornadoAirflow openingFlow;
+    FireTornadoOpening.Flight[] openingFlights;
 
     void ExportOpening()
     {
         using var glow = Png(FireTornadoOpening.GlowPath + ".png", elaina);
         openingGlow = glow;
         using var flow = Png(FireTornadoOpeningDrawing.AirflowTexture + ".png");
-        using var drawing = new FireTornadoOpeningDrawing(GraphicsDevice, flow);
+        using var fireAtlas = Png(FireTornadoOpeningDrawing.FireAtlasPath + ".png", elaina);
+        using var drawing = new FireTornadoOpeningDrawing(GraphicsDevice, flow, fireAtlas);
         openingDrawing = drawing;
         using var effects = new ContentManager(Services, Path.Combine(kl, "Effects/Content"));
         openingBlur = effects.Load<Effect>("RadialBlur");
@@ -512,6 +514,7 @@ sealed partial class LookPreview : Game
         var look = new Look("current");
         int gather = FireTornadoOpening.GatherTicks;
         openingFlow = new FireTornadoAirflow(703, gather);
+        openingFlights = FireTornadoOpening.CreateFlights(new Random(703));
         string directory = Path.Combine(output, ShellBurst ? "shell" : "opening");
         Directory.CreateDirectory(directory);
         if (ShellBurst)
@@ -651,9 +654,8 @@ sealed partial class LookPreview : Game
             {
                 shape.DissolveThreshold = 0;
                 shape.DissolveEdgeWidth = 0;
-                float rise = ShellRise(frame);
                 TornadoLayerRenderer.Draw(batch, tornadoLayered, Center, shape,
-                    [FireTornadoShell.Body(pixel, new Vector2(wind1.Width, wind1.Height), frame, ShellInk(frame))]);
+                    [FireTornadoShell.Body(wind1, frame, ShellInk(frame))]);
                 return;
             }
             TornadoLayerRenderer.Draw(batch, tornadoLayered, Center, shape,

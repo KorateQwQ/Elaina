@@ -36,4 +36,10 @@ powershell.exe -NoProfile -ExecutionPolicy Bypass -File Tools/FireTornadoLookPre
 
 同目录的 `spiral-release.gif` 以 30 帧/秒播放轴心局部。轨迹检查测量出生偏距、清晰可见阶段的最大上升、横向扩散和单帧位移，并检查绕行经过前后两面时的横移方向。
 
-`./Tools/FireTornadoLookPreview/run.ps1 -Opening` 后台导出 `out/opening/fire-tornado-opening.gif` 和 `out/opening-sheet.png`。聚集阶段直接调用正式的蝶翼、尾迹、余烬与辉光绘制，爆发时叠加 KL 的 `RadialBlur.xnb`。镜头固定在施法中心，游戏内震屏由 Terraria 相机执行。
+`./Tools/FireTornadoLookPreview/run.ps1 -Opening` 后台导出 `.vissandbox/fire-tornado-look/out/shell/shell-burst.gif`（左昼右夜）和原尺寸逐帧 PNG。预览与游戏共用风壁、蝶翼、尾迹及点火材质。检查风脚先起、冠口逐渐拉宽，爆发前一帧不收向中心；点火后火纹应透过高光可辨，外圈风带应随爆发淡出。预览固定镜头，包含径向模糊，不模拟游戏内震屏。
+
+开场条带分三层：火焰外膜（宽、贴图慢，提前勾出本体体积）、风带（跟随蝶群）和火芯（贴轴细亮丝，绕得更快）。三层的旋向必须与本体贴图一致——正面向右移动、从左下往右上抬升；`FireTornadoAirflow` 的角度约定与 `FireTornadoSparks` 相同（x = sin(angle)），改任一处都要同时验证开场条带与常态火星是否仍同向。开场蝶翼直接读取 `FireButterflyTuning` 的 `SizeMin/SizeMax` 与 `FireTornadoButterfly.ReleaseSize`，应与散场蝶大小一致。
+
+若修改点火壳的轮廓、材质或展开曲线，先运行同脚本的 `-BakeShell` 更新正式柔光图集，再用 `-Opening` 检查合成效果。只调开场风带或火蝶不需要重烘。
+
+开场燃烧过渡使用 `FireTornadoRibbon.png`（512×256，U 循环）：上半是直通 alpha 的火面，下半是与同一轮廓配准的加色热边与外晕。`python Tools/FireTornadoLookPreview/bake-ribbon.py` 从主体使用的 KL 水波、风纹、位移噪声和正式火焰色带重建图集；只改时序、宽度或亮度不用重烘。调参入口在 `FireTornadoOpeningDrawing`：`MantleIgnition`、`WindIgnition`、`CoreIgnition` 控制分层起燃，`ClimbDelay` 控制火头从脚到冠的延迟，`CatchDuration` 控制局部光条转成火面的时长。用 `-Opening` 对照昼夜第 18、38、52、68、72、88 帧，分别检查起手、沿程点燃、爆发衔接及稳定主体。

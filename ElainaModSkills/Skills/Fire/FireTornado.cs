@@ -15,6 +15,7 @@ public class FireTornado : ElainaBasicProjectile
     int time => Age - GatherDuration;
     bool burstPlayed;
     FireTornadoAirflow openingFlow;
+    FireTornadoOpening.Flight[] openingFlights;
     // 龙卷主体中形状相同的四层共用，合并为一次绘制
     private readonly TornadoLayerShape bodyShape = new()
     {
@@ -78,7 +79,11 @@ public class FireTornado : ElainaBasicProjectile
     {
         Projectile.ai[0]++;
         base.AI();
-        if (time < 0) return;
+        if (time < 0)
+        {
+            if (!Main.dedServ) openingFlights ??= FireTornadoOpening.CreateFlights(global::System.Random.Shared);
+            return;
+        }
         totalFadeTime = MathHelper.Clamp((FadeTicks + 1f - Projectile.timeLeft) / FadeTicks, 0, 1);
         if (!Main.dedServ)
         {
@@ -254,7 +259,6 @@ public class FireTornado : ElainaBasicProjectile
     private void DrawOpening()
     {
         var center = Projectile.Center - Main.screenPosition;
-        int side = Projectile.velocity.X < 0 ? -1 : 1;
         var glow = ModContent.Request<Texture2D>($"伊蕾娜/{FireTornadoOpening.GlowPath}", AssetRequestMode.ImmediateLoad).Value;
         var dot = ModContent.Request<Texture2D>(ModContent.GetInstance<FireTornadoSparkDust>().Texture, AssetRequestMode.ImmediateLoad).Value;
         var drawing = ModContent.GetInstance<FireTornadoOpeningSystem>().Drawing;
@@ -263,17 +267,14 @@ public class FireTornado : ElainaBasicProjectile
         var additive = DrawSystem.GetBlendStateForBloom(BlendState.Additive);
         var transform = Main.GameViewMatrix.TransformationMatrix * Matrix.CreateOrthographicOffCenter(0, Main.screenWidth, Main.screenHeight, 0, 0, 1);
         EndBeginDraw();
-        if (time < 0)
-        {
-            openingFlow ??= new FireTornadoAirflow(unchecked(Projectile.identity * 397 ^ Projectile.owner ^ (int)Projectile.Center.X), GatherDuration);
-            drawing.DrawAirflow(transform, center, Age, openingFlow, side, additive);
-        }
+        openingFlow ??= new FireTornadoAirflow(unchecked(Projectile.identity * 397 ^ Projectile.owner ^ (int)Projectile.Center.X), GatherDuration);
+        drawing.DrawAirflow(transform, center, Age, openingFlow, additive, DrawSystem.GetBlendStateForBloom(BlendState.NonPremultiplied));
         EndBeginDraw(1, ss: SamplerState.LinearClamp);
-        FireTornadoOpening.DrawFire(Main.spriteBatch, dot, glow, center, Age, GatherDuration, side);
+        FireTornadoOpening.DrawFire(Main.spriteBatch, dot, glow, center, Age, GatherDuration, openingFlights);
         EndBeginDraw();
         if (time < 0)
         {
-            FireTornadoOpening.DrawWings(ModContent.GetInstance<FireTornadoButterflyDust>().Wings, transform, center, Age, GatherDuration, side);
+            FireTornadoOpening.DrawWings(ModContent.GetInstance<FireTornadoButterflyDust>().Wings, transform, center, Age, GatherDuration, openingFlights);
             EndBeginDraw();
         }
         if (FireTornadoOpening.Exposure(time) > 0)
@@ -283,10 +284,9 @@ public class FireTornado : ElainaBasicProjectile
             bodyShape.DissolveTexture = PerLinNoiseX;
             bodyShape.DissolveThreshold = 0;
             var wind = ModContent.Request<Texture2D>("KL/Effects/Tex/Wind/wind1").Value;
-            var white = ModContent.Request<Texture2D>("伊蕾娜/Effects/Tex/Baked/WhitePixel", AssetRequestMode.ImmediateLoad).Value;
             EndBeginDraw(0, 1, ss: SamplerState.LinearWrap);
             DrawTornadoLayers(Projectile.Center, bodyShape,
-                [FireTornadoShell.Body(white, new Vector2(wind.Width, wind.Height), time, FireTornadoShell.Ink(time))]);
+                [FireTornadoShell.Body(wind, time, FireTornadoShell.Ink(time))]);
             DrawShellRing(false);
             EndBeginDraw(0, ss: SamplerState.LinearClamp);
             var atlas = ModContent.Request<Texture2D>($"伊蕾娜/{FireTornadoShell.GlowPath}", AssetRequestMode.ImmediateLoad).Value;

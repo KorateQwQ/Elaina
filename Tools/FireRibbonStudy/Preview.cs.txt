@@ -1,0 +1,108 @@
+using Microsoft.Xna.Framework;
+using Microsoft.Xna.Framework.Graphics;
+using SDL2;
+using Microsoft.Xna.Framework.Content;
+using System.Reflection;
+static class RibbonEntry {
+    public static void Main(string[] args) { using var preview = new Study(args[0],args[1],args[2]); preview.RunOneFrame(); }
+}
+
+sealed class Study : Game {
+    readonly string root, kl, work;
+    const int W=720,H=280;
+    static int Frames => 84;
+    static float Fps => 30;
+    // KL.Configs.BloomConfig.OnChanged defaults.
+    static float BloomStrength => 1f;
+    static int BloomIterations => 5;
+    static Color Background => new(17,19,28);
+
+    SpriteBatch batch; Effect fx; Texture2D water, noise, wind, ramp;
+    RenderTarget2D scene;
+    ContentManager klContent;
+    Action<Action,float,int,bool> render;
+    Type targets;
+    public Study(string root,string kl,string work) {
+        (this.root,this.kl,this.work)=(root,kl,work);
+        _=new GraphicsDeviceManager(this){PreferredBackBufferWidth=W,PreferredBackBufferHeight=H,GraphicsProfile=GraphicsProfile.HiDef};
+        SDL.SDL_HideWindow(Window.Handle); Hidden();
+    }
+    void Hidden(){var flags=(SDL.SDL_WindowFlags)SDL.SDL_GetWindowFlags(Window.Handle); if(!flags.HasFlag(SDL.SDL_WindowFlags.SDL_WINDOW_HIDDEN)||flags.HasFlag(SDL.SDL_WindowFlags.SDL_WINDOW_SHOWN)) throw new InvalidOperationException("Preview unexpectedly visible");}
+    Texture2D Read(string path){using var s=File.OpenRead(path);return Texture2D.FromStream(GraphicsDevice,s);}
+    protected override void LoadContent(){Hidden(); Content.RootDirectory=Path.Combine(work,"compiler/Content");fx=Content.Load<Effect>("FireRibbon"); batch=new(GraphicsDevice);
+        water=Read(Path.Combine(kl,"Effects/Tex/水波.png"));noise=Read(Path.Combine(kl,"Effects/Tex/Noise/Eff_Noise_20.png"));wind=Read(Path.Combine(kl,"Effects/Tex/Wind/wind1.png"));ramp=Read(Path.Combine(root,"ElainaModSkills/Skills/Fire/FireTornadoFireRamp.png"));
+        scene=new(GraphicsDevice,W,H,false,SurfaceFormat.Color,DepthFormat.None,0,RenderTargetUsage.PreserveContents);
+        // Reuse the shared compiler which extracts KL's actual queue, render targets and postprocess methods.
+        var pipeline=Program.CompilePipeline(kl,"""
+            using System;
+            using Microsoft.Xna.Framework.Graphics;
+            namespace KL.Drawing {
+                public static class RibbonHost {
+                    static readonly DrawSystem renderer = new();
+                    public static void Init(GraphicsDevice gd, SpriteBatch batch, Effect bloom, Effect recolor, int width, int height) {
+                        Main.instance=Main.graphics=new DeviceContext { GraphicsDevice=gd }; Main.spriteBatch=batch;
+                        Main.screenWidth=width; Main.screenHeight=height; DrawSystem.CanUseRender=true;
+                        DrawHelper.bloom=bloom; DrawHelper.reColor=recolor;
+                    }
+                    public static void Render(Action draw,float strength,int iterations,bool enabled) {
+                        LayerDrawRequestSystem.RequestBloom("FireRibbonStudy",LayerDrawRequestSystem.DrawTargetLayer.Projectiles,
+                            LayerDrawRequestSystem.DrawTiming.After,draw);
+                        renderer.Run(strength,iterations,enabled);
+                    }
+                }
+            }
+            """);
+        var host=pipeline.GetType("KL.Drawing.RibbonHost",true);
+        targets=pipeline.GetType("KL.Drawing.RenderHelper",true);
+        klContent=new(Services,Path.Combine(kl,"Effects/Content"));
+        host.GetMethod("Init").Invoke(null,[GraphicsDevice,batch,klContent.Load<Effect>("Bloom"),klContent.Load<Effect>("ReColor"),W,H]);
+        render=host.GetMethod("Render").CreateDelegate<Action<Action,float,int,bool>>();
+    }
+    void DrawMaterial(){
+        batch.End(); // KL invokes requests with an active batch.
+        batch.Begin(SpriteSortMode.Immediate,BlendState.AlphaBlend,SamplerState.LinearWrap,DepthStencilState.None,RasterizerState.CullNone,fx);
+        var dev=GraphicsDevice;dev.Textures[1]=noise;dev.Textures[2]=wind;dev.Textures[3]=ramp;
+        dev.SamplerStates[1]=dev.SamplerStates[2]=SamplerState.LinearWrap;dev.SamplerStates[3]=SamplerState.LinearClamp;
+        batch.Draw(water,new Rectangle(0,0,W,H),Color.White);batch.End();
+    }
+    void Export(string file,bool enabled){
+        GraphicsDevice.SetRenderTarget(scene);GraphicsDevice.Clear(Background);
+        render(DrawMaterial,BloomStrength,BloomIterations,enabled);
+        GraphicsDevice.SetRenderTarget(null);using var s=File.Create(Path.Combine(work,file+".png"));scene.SaveAsPng(s,W,H);
+    }
+    Vector4[] ReadCapture(){
+        var capture=(RenderTarget2D)targets.GetField("BloomRender",BindingFlags.NonPublic|BindingFlags.Static).GetValue(null);
+        var pixels=new Vector4[W*H];capture.GetData(pixels);return pixels;
+    }
+    void InspectSources(Vector4[] full, Vector4[] body){
+        // Same per-channel white reference as KL.DrawOverflowColor, before downsampling or display clipping.
+        static Vector3 Overflow(Vector4 c)=>Vector3.Max(Vector3.Zero,new Vector3(c.X,c.Y,c.Z)-new Vector3(c.W>0?c.W:1));
+        var colors=new Color[W*H]; double[] energy=new double[2];
+        for(int layer=0;layer<2;layer++){
+            for(int j=0;j<colors.Length;j++){
+                var baseLight=Overflow(body[j]);
+                var source=layer==0?baseLight:Vector3.Max(Vector3.Zero,Overflow(full[j])-baseLight);
+                energy[layer]+=source.X+source.Y+source.Z;
+                colors[j]=new Color(source/(Vector3.One+source)); // Same exposure for both maps.
+            }
+            using var tex=new Texture2D(GraphicsDevice,W,H);tex.SetData(colors);
+            using var stream=File.Create(Path.Combine(work,layer==0?"source-body.png":"source-edge.png"));tex.SaveAsPng(stream,W,H);
+        }
+        if(!(energy[0]>0 && energy[1]>energy[0]))throw new InvalidOperationException("Expected faint body overflow and edge-dominated emission");
+        Console.WriteLine($"Final-frame summed RGB overflow: body {energy[0]:F1}, incremental edge {energy[1]:F1}; edge share {energy[1]/(energy[0]+energy[1]):P1}");
+    }
+    protected override void Draw(GameTime t){Hidden();for(int i=0;i<Frames;i++){
+        Hidden();float sec=i/Fps;fx.Parameters["Seconds"].SetValue(sec);fx.Parameters["Ignition"].SetValue(MathHelper.SmoothStep(0,1,Math.Clamp((sec-.23f)/1.5f,0,1)));
+        Export($"kl-{i:D3}",true);
+        if(i==Frames-1){
+            var full=ReadCapture();Export("kl-off",false);
+            fx.Parameters["EdgeContribution"].SetValue(0f);Export("body-only",true);
+            InspectSources(full,ReadCapture());fx.Parameters["EdgeContribution"].SetValue(1f);
+        }
+    }}
+    protected override void UnloadContent(){
+        const BindingFlags flags=BindingFlags.Static|BindingFlags.NonPublic;
+        targets.GetMethod("DisposeTargets",flags).Invoke(null,[targets.GetMethod("DetachRenderTargets",flags).Invoke(null,null)]);
+        foreach(var r in new IDisposable[]{scene,ramp,wind,noise,water,batch,klContent})r.Dispose();base.UnloadContent();
+    }
+}

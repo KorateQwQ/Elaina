@@ -23,7 +23,7 @@ internal sealed class FireTornadoButterfly
     static float AmbientTurnPerTick => .028f;
     static float GlideVariation => .24f;
     static float LiftOnWingbeat => .42f;
-    static float ReleaseSize => 1.27f;
+    internal static float ReleaseSize => 1.27f;
     static float FadeInTicks => 9f;
     static float FadeOutTicks => 30f;
     static float MaxLean => .90f;

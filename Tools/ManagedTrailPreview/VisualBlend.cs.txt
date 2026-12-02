@@ -29,8 +29,11 @@ sealed partial class Probe
         }
         var drawWind = wind.DescendantNodes().OfType<MethodDeclarationSyntax>().Single(m => m.Identifier.Text == "DrawWind");
         drawWind = drawWind.WithBody(drawWind.Body.WithStatements(drawWind.Body.Statements.Insert(0,
-            SyntaxFactory.ParseStatement("BlendChecks.WindCalls++;"))));
-        source += Methods(wind, "DrawBehind", "PreDraw", "OnSpawn_AllClient", "UpdateWindPoints", "FillWindPoints", "BladeStreakOpacity") + drawWind.ToFullString();
+            SyntaxFactory.ParseStatement("BlendChecks.Note(this, false);"))));
+        var tail = wind.DescendantNodes().OfType<MethodDeclarationSyntax>().Single(m => m.Identifier.Text == "DrawTail");
+        source += tail.WithBody(tail.Body.WithStatements(tail.Body.Statements.Insert(0,
+            SyntaxFactory.ParseStatement("BlendChecks.Note(this, true);")))).ToFullString();
+        source += Methods(wind, "DrawBehind", "PreDraw", "OnSpawn_AllClient", "WindPose", "UpdateWindPoints", "FillWindPoints", "BladeStreakOpacity") + drawWind.ToFullString();
         string[] layerMethods = ["DrawCrescentFan", "DrawFringe", "DrawWindTrails"];
         for (int i = 0; i < layerMethods.Length; i++) {
             var method = wind.DescendantNodes().OfType<MethodDeclarationSyntax>().Single(m => m.Identifier.Text == layerMethods[i]);
@@ -68,7 +71,7 @@ sealed partial class Probe
         int failures = 0;
         foreach (bool backbuffer in new[] { false, true })
         foreach (bool daylight in new[] { true, false })
-        foreach (string effect in new[] { "trail", "overlap", "wind", "wind-predraw", "mixed", "opaque" }) {
+        foreach (string effect in new[] { "trail", "overlap", "wind", "wind-predraw", "wind-pair", "mixed", "opaque" }) {
             Color bg = daylight ? new Color(79, 160, 161) : new Color(10, 16, 25);
             string key = $"{effect}-{(daylight ? "day" : "night")}-{(backbuffer ? "backbuffer" : "target")}";
             Color[] Render(bool enabled, float strength, string suffix) {

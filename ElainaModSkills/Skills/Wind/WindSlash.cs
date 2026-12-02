@@ -177,19 +177,33 @@ public class WindSlash : ElainaBasicProjectile
     public override void DrawBehind(int index, List<int> behindNPCsAndTiles, List<int> behindNPCs, List<int> behindProjectiles, List<int> overPlayers,
         List<int> overWiresUI)
     {
-        LayerDrawRequestSystem.RequestBloom(GetType().FullName, LayerDrawRequestSystem.DrawTargetLayer.OverPlayers,
-            LayerDrawRequestSystem.DrawTiming.Before, DrawWind);
+        LayerDrawRequestSystem.RequestBloom(GetType().FullName, SkillProjectileBloom.Layer,
+            SkillProjectileBloom.Timing, DrawTail, order: SkillProjectileBloom.Tail);
+        LayerDrawRequestSystem.RequestBloom(GetType().FullName, SkillProjectileBloom.Layer,
+            SkillProjectileBloom.Timing, DrawWind, order: SkillProjectileBloom.Body);
         
         base.DrawBehind(index, behindNPCsAndTiles, behindNPCs, behindProjectiles, overPlayers, overWiresUI);
     }
 
-    private void DrawWind()
+    private (float Alpha, float Scale, Vector2 Center) WindPose()
     {
         Vector2 move = new Vector2(1, 0).RotatedBy(Projectile.velocity.ToRotation())*1f;
         float additiveProgress = MathHelper.Clamp(Projectile.localAI[0] / 10f, 0f, 1f);
         float additiveAlpha = additiveProgress * additiveProgress * (3f - 2f * additiveProgress);
         float appearScale = MathHelper.Lerp(0.78f, 1f, additiveAlpha);
         Vector2 bladeCenter = Projectile.Center + move * (BladeCenterOffset * appearScale);
+        return (additiveAlpha, appearScale, bladeCenter);
+    }
+
+    private void DrawTail()
+    {
+        var (alpha, scale, center) = WindPose();
+        DrawWindTrails(alpha, 1.6f * alpha, center, scale);
+    }
+
+    private void DrawWind()
+    {
+        var (additiveAlpha, appearScale, bladeCenter) = WindPose();
         Vector2 bladeRadii = new Vector2(BladeRadiusX, BladeRadiusY) * appearScale;
         Vector2 drawScale = new(0.9f * appearScale,0.8f * appearScale);
         Vector2 topScale = new(0.8f * appearScale, 0.8f * appearScale);
@@ -199,8 +213,7 @@ public class WindSlash : ElainaBasicProjectile
         DrawCrescentFan(new Vector4(new Color(255, 170, 239).ToVector3() * 1.1f, additiveAlpha), bladeCenter, bladeRadii, topScale);
 
         DrawFringe(new Vector4(new Color(255, 170, 239).ToVector3() * 2.1f, FringeOpacity * additiveAlpha), bladeCenter, bladeRadii, drawScale, VisualTime);
-        
-        DrawWindTrails(additiveAlpha, 1.6f * additiveAlpha, bladeCenter, appearScale);
+
     }
 
     private void DrawCrescentFan(Vector4 effectColor, Vector2 bladeCenter, Vector2 bladeRadii, Vector2 scale)

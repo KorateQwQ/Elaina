@@ -149,8 +149,8 @@ public class MagicMissleSpawner : KLProjectile
     public override bool PreDraw(ref Color lightColor)
     {
         base.PreDraw(ref lightColor);
-        LayerDrawRequestSystem.RequestBloom("Elaina:MagicMissileSpawner", LayerDrawRequestSystem.DrawTargetLayer.OverPlayers,
-            LayerDrawRequestSystem.DrawTiming.Before, DrawVisual);
+        LayerDrawRequestSystem.RequestBloom("Elaina:MagicMissileSpawner", SkillProjectileBloom.Layer,
+            SkillProjectileBloom.Timing, DrawVisual, order: SkillProjectileBloom.Body);
         return false;
     }
 
@@ -207,8 +207,8 @@ public class MagicMissleSpawner : KLProjectile
                 lifetime: 10,
                 trailState,
                 DrawManagedTrail,
-                layer: LayerDrawRequestSystem.DrawTargetLayer.OverPlayers, timing: LayerDrawRequestSystem.DrawTiming.Before,
-                bloom: true);
+                layer: SkillProjectileBloom.Layer, timing: SkillProjectileBloom.Timing,
+                bloom: true, order: SkillProjectileBloom.Tail);
         }
     }
     void DrawStartStar(int start)

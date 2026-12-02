@@ -9,13 +9,15 @@ internal static class FireTornadoShell
     internal const string GlowPath = "ElainaModSkills/Skills/Fire/FireTornadoShellGlow";
     internal const string RingPath = "ElainaModSkills/Skills/Fire/FireTornadoShellRing";
     internal static float Size => 1.10f;
-    static Vector3 Radiance => new(27f, 7.5f, 2.8f);
+    static Vector3 Radiance => new(7.8f, 3.2f, 1.12f);
     static float Coverage => .86f;
     internal static Color GlowTint => new(255, 58, 13, 0);
+    static float IgnitionScale => .88f;
+    static Vector2 MantleScale => new(2.6f, 4.6f);
     static float Expansion => .28f;
     internal static float Rise(int frame)
     {
-        if (frame < 0) return FireTornadoOpening.Exposure(frame);
+        if (frame < 0) return MathHelper.Lerp(IgnitionScale, 1, FireTornadoOpening.Exposure(frame));
         float remaining = 1 - FireTornadoOpening.ReleaseProgress(frame);
         return 1 + Expansion * (1 - remaining * remaining);
     }
@@ -25,8 +27,8 @@ internal static class FireTornadoShell
         return new(Radiance, Coverage * pulse * pulse * pulse);
     }
 
-    internal static TornadoLayer Body(Texture2D white, Vector2 materialSize, int frame, Vector4 ink) =>
-        new(white, Color.White, materialSize / new Vector2(white.Width, white.Height) * new Vector2(2.6f, 4.6f) * (Size * Rise(frame)))
+    internal static TornadoLayer Body(Texture2D wind, int frame, Vector4 ink) =>
+        new(wind, Color.White, MantleScale * (Size * Rise(frame)))
         { Tilt = 1, Additive = true, EffectColor = ink };
 
     // 烘焙时 1000×1400 世界像素缩至 83×116，四边各留 32 个低分辨率像素给柔光。

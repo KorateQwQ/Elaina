@@ -208,7 +208,7 @@ public class IceConeProj : ElainaBasicProjectile
         float distance = delta.Length();
         TrailManager.CreateOrUpdateTrail(ref managedTrail, OldCenter, TrailLifetime,
             lastTrailState, DrawReleasedTrail,
-            layer: LayerDrawRequestSystem.DrawTargetLayer.OverPlayers, timing: LayerDrawRequestSystem.DrawTiming.Before, bloom: true);
+            layer: SkillProjectileBloom.Layer, timing: SkillProjectileBloom.Timing, bloom: true, order: SkillProjectileBloom.Tail);
 
         if (distance < 0.5f)
             return;
@@ -226,8 +226,8 @@ public class IceConeProj : ElainaBasicProjectile
         var connectionState = (lastTrailState.Texture, Vector2.Zero, lastTrailState.TimeOffset);
         TrailManager.CreateOrUpdateTrail(ref connectionHandle, connection, BreakFadeTime,
             connectionState, DrawBreakConnection,
-            layer: LayerDrawRequestSystem.DrawTargetLayer.OverPlayers, timing: LayerDrawRequestSystem.DrawTiming.Before,
-            bloom: true, shrinkPathOnExpire: false);
+            layer: SkillProjectileBloom.Layer, timing: SkillProjectileBloom.Timing,
+            bloom: true, shrinkPathOnExpire: false, order: SkillProjectileBloom.Tail);
     }
 
     private void DrawVisual()
@@ -331,13 +331,13 @@ public class IceConeProj : ElainaBasicProjectile
                 lifetime: TrailLifetime,
                 trailState,
                 DrawManagedTrail,
-                layer: LayerDrawRequestSystem.DrawTargetLayer.OverPlayers, timing: LayerDrawRequestSystem.DrawTiming.Before,
-                bloom: true);
+                layer: SkillProjectileBloom.Layer, timing: SkillProjectileBloom.Timing,
+                bloom: true, order: SkillProjectileBloom.Tail);
             lastTrailState = trailState;
         }
 
-        LayerDrawRequestSystem.RequestBloom("Elaina:IceCone", LayerDrawRequestSystem.DrawTargetLayer.OverPlayers,
-            LayerDrawRequestSystem.DrawTiming.Before, DrawVisual);
+        LayerDrawRequestSystem.RequestBloom("Elaina:IceCone", SkillProjectileBloom.Layer,
+            SkillProjectileBloom.Timing, DrawVisual, order: SkillProjectileBloom.Body);
     }
 
     public override void ModifyHitNPC(NPC target, ref NPC.HitModifiers modifiers)

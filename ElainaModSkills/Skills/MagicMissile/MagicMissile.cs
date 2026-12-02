@@ -195,12 +195,11 @@ public class MagicMissile : KLProjectile
                 lifetime: MagicMissileTrailVisuals.FadeTicks,
                 trailVisuals,
                 DrawManagedTrail,
-                layer: LayerDrawRequestSystem.DrawTargetLayer.OverPlayers,
-                LayerDrawRequestSystem.DrawTiming.Before,
-                bloom: true, shrinkPathOnExpire: false);
+                layer: SkillProjectileBloom.Layer, timing: SkillProjectileBloom.Timing,
+                bloom: true, shrinkPathOnExpire: false, order: SkillProjectileBloom.Tail);
         }
-        LayerDrawRequestSystem.RequestBloom("Elaina:MagicMissile", LayerDrawRequestSystem.DrawTargetLayer.OverPlayers,
-            LayerDrawRequestSystem.DrawTiming.Before, DrawVisual);
+        LayerDrawRequestSystem.RequestBloom("Elaina:MagicMissile", SkillProjectileBloom.Layer,
+            SkillProjectileBloom.Timing, DrawVisual, order: SkillProjectileBloom.Body);
     }
 
     private void DrawVisual()
@@ -338,8 +337,7 @@ public class MagicMissile : KLProjectile
             trailVisuals.HeadRotation = angle;
             trailVisuals.TextureOffset = 1f - (Main.GameUpdateCount % 120) / 30f;
             TrailManager.CreateOrUpdateTrail(ref managedTrail, finalPath, trailVisuals.ReleaseTicks,
-                trailVisuals, DrawManagedTrail, layer: LayerDrawRequestSystem.DrawTargetLayer.OverPlayers,
-                timing: LayerDrawRequestSystem.DrawTiming.Before, bloom: true, shrinkPathOnExpire: false);
+                trailVisuals, DrawManagedTrail, layer: SkillProjectileBloom.Layer, timing: SkillProjectileBloom.Timing, bloom: true, shrinkPathOnExpire: false, order: SkillProjectileBloom.Tail);
         }
         if (burstCenter is Vector2 center)
         {

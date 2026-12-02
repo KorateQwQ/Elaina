@@ -10,8 +10,8 @@ internal sealed class ShardbindTrail
     TrailManager.TrailHandle managedTrail;
     (Texture2D Texture, float TimeOffset, float WidthScale) lastTrailState;
     bool foreground;
-    LayerDrawRequestSystem.DrawTargetLayer Layer => foreground ? LayerDrawRequestSystem.DrawTargetLayer.OverPlayers : LayerDrawRequestSystem.DrawTargetLayer.BehindNPCsAndTiles;
-    LayerDrawRequestSystem.DrawTiming Timing => foreground ? LayerDrawRequestSystem.DrawTiming.Before : LayerDrawRequestSystem.DrawTiming.After;
+    LayerDrawRequestSystem.DrawTargetLayer Layer => foreground ? SkillProjectileBloom.Layer : LayerDrawRequestSystem.DrawTargetLayer.BehindNPCsAndTiles;
+    LayerDrawRequestSystem.DrawTiming Timing => foreground ? SkillProjectileBloom.Timing : LayerDrawRequestSystem.DrawTiming.After;
     bool released;
 
     public void Advance(Vector2 tail, bool inForeground, float perspective, int time, bool arrived, bool sampleOnly)
@@ -38,7 +38,7 @@ internal sealed class ShardbindTrail
             -(float)time % 1200 / 40, perspective);
         if (sampleOnly) return;
         TrailManager.CreateOrUpdateTrail(ref managedTrail, OldCenter, TrailLifetime, lastTrailState,
-            DrawManagedTrail, layer: Layer, timing: Timing, bloom: foreground);
+            DrawManagedTrail, layer: Layer, timing: Timing, bloom: foreground, order: SkillProjectileBloom.Tail);
     }
 
     Vector2[] OldCenter;
@@ -128,7 +128,7 @@ internal sealed class ShardbindTrail
         float distance = delta.Length();
         TrailManager.CreateOrUpdateTrail(ref managedTrail, OldCenter, TrailLifetime,
             lastTrailState, DrawReleasedTrail,
-            layer: Layer, timing: Timing, bloom: foreground);
+            layer: Layer, timing: Timing, bloom: foreground, order: SkillProjectileBloom.Tail);
 
         if (distance < 0.5f)
             return;
@@ -145,6 +145,6 @@ internal sealed class ShardbindTrail
         TrailManager.TrailHandle connectionHandle = null;
         TrailManager.CreateOrUpdateTrail(ref connectionHandle, connection, BreakFadeTime,
             lastTrailState, DrawBreakConnection, layer: Layer, timing: Timing,
-            bloom: foreground, shrinkPathOnExpire: false);
+            bloom: foreground, shrinkPathOnExpire: false, order: SkillProjectileBloom.Tail);
     }
 }

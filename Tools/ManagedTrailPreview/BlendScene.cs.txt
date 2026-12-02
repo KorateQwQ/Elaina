@@ -29,15 +29,21 @@ namespace Preview {
             Projectile.Center = new Vector2(560, 320); Projectile.localAI[0] = 30;
             OnSpawn_AllClient();
         }
-        public void DrawOnly() => DrawWind();
+        public void DrawOnly() { DrawTail(); DrawWind(); }
         public void ValidateContour() => WindContourChecks.Validate(TrailHalfWidth, TrailLengthBehindCenter);
     }
     public static class BlendChecks {
         public static int WindCalls;
-        static WindSlash wind;
+        static WindSlash wind, other;
+        static readonly List<(WindSlash instance, bool tail)> sequence = new();
+        public static void Note(WindSlash instance, bool tail) {
+            sequence.Add((instance, tail));
+            if (!tail) WindCalls++;
+        }
         static Texture2D patch;
         static readonly DrawSystem renderer = new();
         public static void DrawWindLayer(int layer, int age, float rotation, bool bloom) {
+            sequence.Clear();
             WindContourChecks.Reset(layer == 0);
             WindSlash.PreviewLayer = layer;
             wind.Projectile.localAI[0] = age;
@@ -56,6 +62,9 @@ namespace Preview {
         }
         public static void Setup(Effect crescent, Effect arc, Texture2D[] textures) {
             wind = new WindSlash(crescent, arc, textures);
+            other = new WindSlash(crescent, arc, textures);
+            other.Projectile.Center += new Vector2(-90, 8);
+            other.Projectile.velocity = -Vector2.UnitX;
             patch = new Texture2D(Main.instance.GraphicsDevice, 1, 1, false, SurfaceFormat.Vector4);
         }
         static void Trail(int count) {
@@ -74,15 +83,19 @@ namespace Preview {
             Main.GameUpdateCount = 35; Main.timeForVisualEffects = 35;
             // The independent HDR reference uses the HDR materials and skips postprocessing.
             LayerDrawRequestSystem.ClearFrame(); DrawSystem.SetBloomInfo(strength, 5, shouldBloom: true);
-            WindCalls = 0;
-            if (kind == "wind-predraw") {
+            WindCalls = 0; sequence.Clear();
+            if (kind is "wind-predraw" or "wind-pair") {
                 wind.DrawBehind(0, [], [], [], [], []);
+                if (kind == "wind-pair") other.DrawBehind(1, [], [], [], [], []);
                 Main.spriteBatch.Begin();
                 Color color = Color.White; wind.PreDraw(ref color);
                 Main.spriteBatch.End();
                 if (enabled) renderer.RunForeground();
                 else renderer.RunHdrReference(LayerDrawRequestSystem.DrawTargetLayer.OverPlayers, LayerDrawRequestSystem.DrawTiming.Before);
-                if (WindCalls != 1) throw new Exception("Wind PreDraw rendered the complete visual more than once");
+                if (kind == "wind-pair") {
+                    if (!sequence.SequenceEqual(new[] { (wind,true), (other,true), (wind,false), (other,false) }))
+                        throw new Exception("Wind pair must draw both tails before either body in one foreground flush");
+                } else if (WindCalls != 1) throw new Exception("Wind PreDraw rendered the complete visual more than once");
                 return;
             }
             Action visual = () => {
