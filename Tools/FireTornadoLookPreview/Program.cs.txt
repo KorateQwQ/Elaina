@@ -410,6 +410,8 @@ sealed partial class LookPreview : Game
                 int duration = FireTornadoOpening.GatherTicks;
                 var projection = Matrix.CreateOrthographicOffCenter(0, Width, Height, 0, 0, 1);
                 var additive = (BlendState)forBloom.Invoke(null, [BlendState.Additive]);
+                Begin(1);
+                FireTornadoOpening.DrawGatherHalo(batch, openingGlow, Center, frame + duration, duration);
                 Begin(0);
                 openingDrawing.DrawAirflow(projection, Center, frame + duration, openingFlow, additive);
                 openingDrawing.DrawTails(projection, Center, frame + duration, duration, openingFlights, openingGlow);
@@ -499,6 +501,18 @@ sealed partial class LookPreview : Game
     {
         foreach (int seed in new[] { 13, 703, 1297 })
         {
+            foreach (var butterfly in FireTornadoOpening.CreateFlights(new Random(seed)))
+            {
+                float t = butterfly.Delay + butterfly.Approach;
+                const float dt = .0005f;
+                Vector2 At(float progress) => FireTornadoOpening.Path(butterfly, progress);
+                if (Math.Abs(At(butterfly.Delay).X) < 445 || butterfly.Approach <= 0 || t >= 1)
+                    throw new InvalidOperationException($"Butterfly did not approach from outside: {seed}, {butterfly}");
+                Vector2 before = (At(t) - At(t - dt)) / (dt * duration);
+                Vector2 after = (At(t + dt) - At(t)) / (dt * duration);
+                if (Vector2.Distance(before, after) > .7f)
+                    throw new InvalidOperationException($"Butterfly capture velocity jumped: {seed}, {before} to {after}");
+            }
             var flow = new FireTornadoAirflow(seed, duration);
             var samples = new FireTornadoAirflow.Sample[65];
             var starts = new List<Vector2>();

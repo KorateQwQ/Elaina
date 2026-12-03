@@ -266,6 +266,8 @@ public class FireTornado : ElainaBasicProjectile
         // 改用 Additive，黑色像素贡献 0，只有亮色叠加发光。
         var additive = DrawSystem.GetBlendStateForBloom(BlendState.Additive);
         var transform = Main.GameViewMatrix.TransformationMatrix * Matrix.CreateOrthographicOffCenter(0, Main.screenWidth, Main.screenHeight, 0, 0, 1);
+        EndBeginDraw(1, ss: SamplerState.LinearClamp);
+        FireTornadoOpening.DrawGatherHalo(Main.spriteBatch, glow, center, Age, GatherDuration);
         EndBeginDraw();
         openingFlow ??= new FireTornadoAirflow(unchecked(Projectile.identity * 397 ^ Projectile.owner ^ (int)Projectile.Center.X), GatherDuration);
         drawing.DrawAirflow(transform, center, Age, openingFlow, additive);

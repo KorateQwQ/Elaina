@@ -71,7 +71,8 @@ float4 MantlePS(float2 uv:TEXCOORD0,float4 color:COLOR0):COLOR0 {
 technique Ribbon {pass P {PixelShader=compile ps_3_0 Material();}}
 technique Mantle {pass P {VertexShader=compile vs_3_0 Project(); PixelShader=compile ps_3_0 MantlePS();}}
 // Tail pass: s0 is the packed SoftGlow PNG, not water. Its alpha is the transverse pen profile.
+float3 TailEmissionGain = float3(1,1,1); // Set per tail pass: HDR gather gain; alpha remains stroke coverage.
 float4 TailPS(float2 uv:TEXCOORD0,float4 color:COLOR0):COLOR0 {
-    return color * tex2D(water,uv).a;
+    return float4(color.rgb * TailEmissionGain, color.a) * tex2D(water,uv).a;
 }
 technique Tail {pass P {VertexShader=compile vs_3_0 Project(); PixelShader=compile ps_3_0 TailPS();}}

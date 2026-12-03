@@ -57,8 +57,9 @@ internal sealed class FireTornadoOpeningDrawing(GraphicsDevice device, Texture2D
         effect.Projection = projection;
         device.BlendState = additive;
         device.SamplerStates[0] = sampler;
-        DrawLight(center, flight.Strands, WindStyle, t, release, age);
-        DrawLight(center, flight.Core, CoreStyle, t, release, age);
+        Vector3 gain = FireTornadoOpening.GatherGain(t);
+        DrawLight(center, flight.Strands, WindStyle, t, release, age, gain);
+        DrawLight(center, flight.Core, CoreStyle, t, release, age, gain);
     }
 
     internal void DrawTails(Matrix projection, Vector2 center, int age, int duration,
@@ -67,6 +68,7 @@ internal sealed class FireTornadoOpeningDrawing(GraphicsDevice device, Texture2D
         if (age >= duration) return;
         tailEffect.CurrentTechnique = tailEffect.Techniques["Tail"];
         tailEffect.Parameters["Transform"].SetValue(projection);
+        tailEffect.Parameters["TailEmissionGain"].SetValue(FireTornadoOpening.GatherGain(age / (float)duration));
         device.Textures[0] = glow;
         device.BlendState = BlendState.AlphaBlend;
         device.SamplerStates[0] = SamplerState.LinearClamp;
@@ -77,7 +79,7 @@ internal sealed class FireTornadoOpeningDrawing(GraphicsDevice device, Texture2D
                 device.DrawUserPrimitives(PrimitiveType.TriangleStrip, strip, 0, strip.Length - 2);
     }
 
-    void DrawLight(Vector2 center, FireTornadoAirflow.Strand[] strands, RibbonStyle style,float t,float release,int age)
+    void DrawLight(Vector2 center, FireTornadoAirflow.Strand[] strands, RibbonStyle style,float t,float release,int age,Vector3 gain)
     {
         foreach (var strand in strands)
         {
@@ -88,7 +90,7 @@ internal sealed class FireTornadoOpeningDrawing(GraphicsDevice device, Texture2D
                 bool filament=pass==1;
                 BuildStrip(center,style.HalfWidth,style.Taper,style.TextureLength,-age*style.TextureSpeed,
                     filament?style.Filament:style.Rim,filament);
-                effect.DiffuseColor=filament?style.FilamentDiffuse:style.RimDiffuse;
+                effect.DiffuseColor=(filament?style.FilamentDiffuse:style.RimDiffuse) * gain;
                 effect.CurrentTechnique.Passes[0].Apply();
                 device.DrawUserPrimitives(PrimitiveType.TriangleStrip,strip,0,strip.Length-2);
             }

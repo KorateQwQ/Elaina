@@ -11,6 +11,11 @@ internal static class FireTornadoOpening
     internal const string GlowPath = "ElainaModSkills/Skills/MagicMissile/SoftGlow";
     internal static int GatherTicks => 72;
     internal static int FlashTicks => 10;
+    // 只提高开场发光材质的 RGB，覆盖率、常态蝶以及 KL 全屏 Bloom 均不变。
+    static Vector3 GatherPeakGain => new(9f, 6.4f, 3.2f);
+    static float GatherLightPower => 2.05f;
+    internal static Vector3 GatherGain(float progress) => Vector3.Lerp(Vector3.One, GatherPeakGain,
+        MathF.Pow(MathHelper.Clamp(progress, 0, 1), GatherLightPower));
     internal static int FlashLead => 3;
     internal static float ReleaseProgress(int frame) => MathHelper.Clamp(frame / (float)FlashTicks, 0, 1);
     internal static float Exposure(int frame) => frame < 0
@@ -25,7 +30,7 @@ internal static class FireTornadoOpening
     internal static float BlurStrength => .009f;
     internal static int BlurTicks => 9;
     internal static int BlurSamples => 12;
-    static int ButterflyCount => 7;
+    static int ButterflyCount => 12;
     // 蝶翼与结尾放出的蝶同一尺寸区间，直接读那两个调参值，热重载后下一次施法生效。
     static Vector2 WingSizeRange => new Vector2(FireButterflyTuning.SizeMin, FireButterflyTuning.SizeMax) *
         FireTornadoButterfly.ReleaseSize;
@@ -44,6 +49,25 @@ internal static class FireTornadoOpening
     static Vector3 PeakHaloRadiance => new(96f, 3.2f, .85f);
     static Vector3 EmberHaloRadiance => new(5f, 2.1f, .48f);
     static float HaloRecoveryTicks => 7f;
+    static Vector2 GatherVeilStart => new(690f, 510f);
+    static Vector2 GatherVeilEnd => new(430f, 610f);
+    static Vector2 GatherCoreRatio => new(.46f, .55f);
+    static Vector2 GatherCenterY => new(145f, -12f);
+    static Color GatherVeilTint => new(232, 68, 22, 149);
+    static Color GatherCoreTint => new(255, 176, 77, 174);
+
+    internal static void DrawGatherHalo(SpriteBatch batch, Texture2D glow, Vector2 center, int age, int duration)
+    {
+        float t = MathHelper.SmoothStep(0, 1, MathHelper.Clamp(age / (float)duration, 0, 1));
+        float energy = t * (1 - MathHelper.SmoothStep(0, 1, ReleaseProgress(age - duration)));
+        if (energy <= 0) return;
+        Vector2 axis = center + Vector2.UnitY * MathHelper.Lerp(GatherCenterY.X, GatherCenterY.Y, t);
+        Vector2 size = Vector2.Lerp(GatherVeilStart, GatherVeilEnd, t);
+        // Additive uses source alpha; fade alpha alone to preserve the soft profile.
+        static Color Fade(Color tint, float opacity) => new(tint.R, tint.G, tint.B, (byte)(tint.A * opacity));
+        Stamp(batch, glow, axis, size, Fade(GatherVeilTint, energy));
+        Stamp(batch, glow, axis, size * GatherCoreRatio, Fade(GatherCoreTint, energy * t * t));
+    }
     static Vector3 HaloRadiance(int frame) => Vector3.SmoothStep(PeakHaloRadiance, EmberHaloRadiance,
         MathHelper.Clamp(frame / HaloRecoveryTicks, 0, 1));
     static Vector3 CoreRadiance => new(16f, 6f, 5f);
@@ -73,56 +97,49 @@ internal static class FireTornadoOpening
     static Color Core => new(255, 246, 201);
 
     // 火蝶沿着不同高度的风壁上升；保留头部切线给翼朝向和尾迹采样。
-    internal readonly record struct Flight(float Delay, float Height, float Phase, Vector2 Start, Vector2 Drift, float Approach, float Size);
-    static int IncomingCount => 5;
-    static float ArrivalWindow => .48f;
-    static Vector2 ApproachRange => new(.30f, .42f);
-    static Vector2 StartDistance => new(305, 443);
-    static Vector2 StartY => new(-158, 262);
-    static Vector2 InwardDrift => new(50, 88);
-    static float VerticalDrift => 64f;
+    internal readonly record struct Flight(float Delay, float Height, float Phase, Vector2 Start, Vector2 Launch,
+        float Approach, Vector2 Join, Vector2 JoinTangent, float Size);
+    static float ArrivalWindow => .38f;
+    static Vector2 ApproachRange => new(.32f, .47f);
+    static Vector2 StartDistance => new(490, 775);
+    static Vector2 StartY => new(-410, 365);
+    static Vector2 LaunchReach => new(.56f, .94f);
+    static float Crosswind => .50f;
     static float IncomingTailScale => .70f;
+    static Vector2 ButterflyAltitude => new(.18f, .98f);
 
-    // 仅施法起手取样；绘制头部、历史尾迹和翼朝向时不再取随机数。
+    // 同一根轨道既用于并入切线，也用于并入后的蝶翼、火迹和余烬。
+    static Vector2 Orbit(float height, float phase, float t) => FireTornadoAirflow.Orbit(
+        height * MathHelper.SmoothStep(0, 1, t), phase + FireTornadoAirflow.Spin(t), t, 0);
+
     internal static Flight[] CreateFlights(Random random)
     {
         float Pick(Vector2 range) => MathHelper.Lerp(range.X, range.Y, random.NextSingle());
-        int inner = ButterflyCount, outer = IncomingCount;
-        var flights = new Flight[inner + outer];
-        for (int i = 0; i < inner; i++) flights[i] = Route(i, Pick(WingSizeRange));
-        int side = random.Next(2) == 0 ? -1 : 1;
-        for (int j = 0; j < outer; j++, side = -side)
+        var flights = new Flight[ButterflyCount];
+        int side = 1;
+        for (int i = 0; i < flights.Length; i++)
         {
-            float delay = ArrivalWindow * (j + random.NextSingle()) / outer;
-            float approach = Pick(ApproachRange);
-            // 并入点取该侧的水平最大半径处；旋向与本体一致，靠自身的随机选择决定从哪边飞入。
-            float phase = (side < 0 ? -MathHelper.PiOver2 : MathHelper.PiOver2) - FireTornadoAirflow.Spin(delay + approach);
-            flights[inner + j] = new(delay, Pick(ButterflyAltitude), phase,
-                new(side * Pick(StartDistance), Pick(StartY)),
-                new(-side * Pick(InwardDrift), VerticalDrift * (2 * random.NextSingle() - 1)), approach, Pick(WingSizeRange));
+            // 每对分居两侧，但先到的一侧、出发高度和入轨相位互不绑定。
+            if ((i & 1) == 0) side = random.Next(2) == 0 ? -1 : 1;
+            else side = -side;
+            float delay = ArrivalWindow * (i + random.NextSingle()) / flights.Length;
+            float approach = Pick(ApproachRange), t = delay + approach;
+            float phase = random.NextSingle() * MathHelper.TwoPi, height = Pick(ButterflyAltitude);
+            Vector2 join = Orbit(height, phase, t), start = new(side * Pick(StartDistance), Pick(StartY));
+            Vector2 delta = join - start;
+            Vector2 launch = delta * Pick(LaunchReach) + new Vector2(-delta.Y, delta.X) * ((2 * random.NextSingle() - 1) * Crosswind);
+            const float epsilon = .0005f; // 中心差分，仅用于求导，不是动作时长。
+            Vector2 tangent = (Orbit(height, phase, t + epsilon) - Orbit(height, phase, t - epsilon)) * (approach / (2 * epsilon));
+            flights[i] = new(delay, height, phase, start, launch, approach, join, tangent, Pick(WingSizeRange));
         }
         return flights;
     }
-    static float ButterflyStagger => .035f;
-    static Vector2 ButterflyAltitude => new(.18f, .98f);
-    static float PhaseSpacing => 2.4f;
-    static Flight Route(int i, float size) => new((i * 3 % ButterflyCount) * ButterflyStagger,
-        MathHelper.Lerp(ButterflyAltitude.X, ButterflyAltitude.Y, i / (float)Math.Max(1, ButterflyCount - 1)), i * PhaseSpacing,
-        Vector2.Zero, Vector2.Zero, 0, size);
-    static Vector2 Path(Flight route, float progress)
+
+    internal static Vector2 Path(Flight route, float progress)
     {
-        float t = Math.Clamp((progress - route.Delay) / (1 - route.Delay), 0, 1);
-        float growth = route.Approach > 0 ? progress : t;
-        float h = route.Height * MathHelper.SmoothStep(0, 1, growth);
-        float angle = route.Phase + FireTornadoAirflow.Spin(progress);
-        Vector2 orbit = FireTornadoAirflow.Orbit(h, angle, growth, 0);
-        if (route.Approach > 0 && progress < route.Delay + route.Approach)
-        {
-            float u = Math.Clamp((progress - route.Delay) / route.Approach, 0, 1);
-            // 末端混合权重的一阶导为零，并入时速度和朝向都延续风壁切线。
-            orbit = Vector2.Lerp(route.Start + u * route.Drift, orbit, MathHelper.SmoothStep(0, 1, u));
-        }
-        return orbit;
+        if (progress >= route.Delay + route.Approach) return Orbit(route.Height, route.Phase, progress);
+        float u = Math.Clamp((progress - route.Delay) / route.Approach, 0, 1);
+        return Vector2.Hermite(route.Start, route.Launch, route.Join, route.JoinTangent, u);
     }
 
     static void Stamp(SpriteBatch batch, Texture2D texture, Vector2 center, Vector2 size, Color color, float rotation = 0)
@@ -140,7 +157,7 @@ internal static class FireTornadoOpening
         Vector2 At(float tick) => center + Path(route, tick / duration);
         float speed = Vector2.Distance(At(age), At(age - 1));
         float width = Math.Max(route.Size * TailWidthRatio, speed * FastTrailWidthRatio) * TailHalfWidthScale
-            * (route.Approach > 0 ? IncomingTailScale : 1);
+            * IncomingTailScale;
         int last = vertices.Length / 2 - 1;
         float step = history / last;
         Vector2 p = At(age), previous = p;
@@ -191,6 +208,7 @@ internal static class FireTornadoOpening
     internal static void DrawWings(FireButterflyDrawing wings, Matrix transform, Vector2 center, int age, int duration, Flight[] flights)
     {
         float t = age / (float)duration;
+        Vector3 gain = GatherGain(t);
         for (int i = 0; i < flights.Length; i++)
         {
             var route = flights[i];
@@ -201,7 +219,7 @@ internal static class FireTornadoOpening
             float heading = MathF.Atan2(tangent.X, -tangent.Y);
             var orientation = Matrix.CreateRotationY(.55f * MathF.Sin(i + t * MathHelper.TwoPi)) * Matrix.CreateRotationZ(-heading);
             wings.Draw(transform, center + point, orientation, route.Size * (1 + .10f * MathF.Sin(i)),
-                flightAge * FlapRate + i, Math.Clamp(flightAge * .25f, 0, 1));
+                flightAge * FlapRate + i, Math.Clamp(flightAge * .25f, 0, 1), gain);
         }
     }
 }
