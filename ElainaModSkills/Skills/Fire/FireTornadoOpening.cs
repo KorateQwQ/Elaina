@@ -33,8 +33,9 @@ internal static class FireTornadoOpening
     static float TailWidthRatio => .28f;
     static float FastTrailWidthRatio => .34f;
     static float FlapRate => .38f;
-    static int TrailSamples => 12;
     static float TrailTicks => 10f;
+    static float TailHalfWidthScale => .60f;
+    static float TailFilterRadius => 1.35f;
     static float SparkCycle => 17f;
     static int SparksPerButterfly => 4;
     static Vector2 SparkSize => new(2.5f, 4.4f);
@@ -130,7 +131,36 @@ internal static class FireTornadoOpening
         batch.Draw(texture, center, null, color, rotation, dimensions * .5f, size / dimensions, SpriteEffects.None, 0);
     }
 
-    // 在一个 Deferred 批次中绘制所有条带和火花，再统一提交蝶翼几何。
+    // 连续采样同一条飞行曲线。每一节共享一对边缘顶点；纵向不重复采样笔触两端。
+    internal static bool BuildTail(Span<VertexPositionColorTexture> vertices, Flight route, Vector2 center,
+        int age, int duration, float pixelsPerUnit)
+    {
+        float history = Math.Min(TrailTicks, age - route.Delay * duration);
+        if (history <= 0 || age >= duration) return false;
+        Vector2 At(float tick) => center + Path(route, tick / duration);
+        float speed = Vector2.Distance(At(age), At(age - 1));
+        float width = Math.Max(route.Size * TailWidthRatio, speed * FastTrailWidthRatio) * TailHalfWidthScale
+            * (route.Approach > 0 ? IncomingTailScale : 1);
+        int last = vertices.Length / 2 - 1;
+        float step = history / last;
+        Vector2 p = At(age), previous = p;
+        for (int i = 0; i <= last; i++)
+        {
+            float u = i / (float)last;
+            Vector2 next = At(age - Math.Min(i + 1, last) * step);
+            Vector2 tangent = next - previous;
+            float ideal = width * (1 - u);
+            float footprint = Math.Max(ideal, TailFilterRadius / pixelsPerUnit);
+            Vector2 edge = new Vector2(-tangent.Y, tangent.X) * (footprint / Math.Max(.0001f, tangent.Length()));
+            var tint = Color.Lerp(Gold, Cinder, u) * ((1 - u * u) * ideal / footprint);
+            vertices[2*i] = new(new Vector3(p - edge, 0), tint, new(.5f, 0));
+            vertices[2*i+1] = new(new Vector3(p + edge, 0), tint, new(.5f, 1));
+            previous = p;
+            p = next;
+        }
+        return true;
+    }
+
     internal static void DrawFire(SpriteBatch batch, Texture2D dot, Texture2D glow, Vector2 center, int age, int duration, Flight[] flights)
     {
         if (age >= duration) return;
@@ -141,24 +171,8 @@ internal static class FireTornadoOpening
             var route = flights[i];
             float flightAge = age - route.Delay * duration;
             if (flightAge <= 0) continue;
-            float history = Math.Min(TrailTicks, flightAge);
             Vector2 head = Path(route, t);
-            // 快速飞入时速度远高于绕行，按单帧位移补足笔触宽度，尾迹才不像一道道细划痕。
-            float motion = Vector2.Distance(Path(route, (age - 1) / (float)duration), head);
-            float tailWidth = MathF.Max(route.Size * TailWidthRatio, motion * FastTrailWidthRatio);
             Stamp(batch, glow, center + head, new Vector2(route.Size * WingGlowRatio), Gold * t);
-            for (int j = 1; j <= TrailSamples; j++)
-            {
-                float u = j / (float)TrailSamples;
-                Vector2 tail = Path(route, (age - u * history) / duration);
-                Vector2 delta = head - tail;
-                float width = tailWidth * (1.06f - u) * (route.Approach > 0 ? IncomingTailScale : 1);
-                Color ink = Color.Lerp(Gold, Cinder, u) * (1 - .74f * u);
-                Vector2 midpoint = center + (head + tail) * .5f;
-                float rotation = MathF.Atan2(delta.Y, delta.X);
-                Stamp(batch, dot, midpoint, new(delta.Length() + width, width), ink, rotation);
-                head = tail;
-            }
 
             for (int j = 0; j < SparksPerButterfly; j++)
             {

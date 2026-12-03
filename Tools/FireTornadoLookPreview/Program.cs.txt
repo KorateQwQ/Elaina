@@ -22,7 +22,7 @@ internal static class Program
     static void Main(string[] args)
     {
         if (args.Contains("--live")) { ButterflyEditor.Run(args[1], args[2]); return; }
-        using var game = new LookPreview(args[0], args[1], args[2]);
+        using var game = new LookPreview(args[0], args[1], args[2], args.Contains("--opening"));
         game.ShowButterflies = args.Contains("--butterflies");
         game.BakeShell = args.Contains("--bake-shell");
         game.ShellBurst = game.BakeShell || args.Contains("--shell-burst") || args.Contains("--opening");
@@ -160,8 +160,9 @@ sealed record Look(string Name)
 
 sealed partial class LookPreview : Game
 {
-    const int Width = 1000, Height = 1400;
-    static readonly Vector2 Center = new(500, 640);
+    readonly int Width;
+    const int Height = 1400;
+    Vector2 Center => new(Width * .5f, 640);
 
     [DllImport("kernel32.dll")]
     static extern bool TerminateProcess(IntPtr process, uint exitCode);
@@ -190,8 +191,9 @@ sealed partial class LookPreview : Game
         return MathHelper.Lerp(thick, 1, (fade - look.DarkDelay) / (1 - look.DarkDelay));
     }
 
-    public LookPreview(string kl, string output, string elaina)
+    public LookPreview(string kl, string output, string elaina, bool wideOpening = false)
     {
+        Width = wideOpening ? 1760 : 1000;
         this.kl = kl;
         this.output = output;
         this.elaina = elaina;
@@ -410,6 +412,7 @@ sealed partial class LookPreview : Game
                 var additive = (BlendState)forBloom.Invoke(null, [BlendState.Additive]);
                 Begin(0);
                 openingDrawing.DrawAirflow(projection, Center, frame + duration, openingFlow, additive);
+                openingDrawing.DrawTails(projection, Center, frame + duration, duration, openingFlights, openingGlow);
                 Begin(1);
                 FireTornadoOpening.DrawFire(batch, sparkDot, openingGlow, Center, frame + duration, duration, openingFlights);
                 Begin(0);
@@ -492,35 +495,53 @@ sealed partial class LookPreview : Game
     }
     Texture2D openingGlow;
     Effect openingBlur;
-    // Test the samples actually consumed by DrawMantle, without relying on texture highlights.
-    static void CheckPoleMotion(int duration)
+    static void CheckGatherMotion(int duration)
     {
-        static float Angle(FireTornadoAirflow.Sample s) => MathF.CopySign(MathF.Acos(Math.Clamp(2*s.Front-1,-1,1)),s.Point.X);
-        static float Wrap(float a) => MathF.Atan2(MathF.Sin(a),MathF.Cos(a));
-        foreach(int seed in new[]{13,703,1297}) {
-            var pole=new FireTornadoAirflow(seed,duration).Mantle;
-            var samples=new FireTornadoAirflow.Sample[65];
-            var previous=new float[pole.Length,samples.Length];
-            float? speed=null, pitch=null;
-            for(int tick=duration/2;tick<=duration; tick++) {
-                float first=0;
-                for(int lane=0;lane<pole.Length;lane++) {
-                    pole[lane].SampleStrip(samples,tick/(float)duration,0);
-                    if(lane==0) first=Angle(samples[0]);
-                    float gap=Wrap(Angle(samples[0])-first-MathHelper.TwoPi*lane/pole.Length);
-                    if(Math.Abs(gap)>MathHelper.ToRadians(7)) throw new InvalidOperationException("Outer bands lost spacing");
-                    for(int i=0;i<samples.Length;i++) {
-                        float a=Angle(samples[i]);
-                        if(i>0){float dh=Wrap(a-Angle(samples[i-1]));pitch??=dh;
-                            if(dh<=0 || Math.Abs(dh-pitch.Value)>.002f) throw new InvalidOperationException("Outer band pitch drift");}
-                        if(tick>duration/2){float dt=Wrap(a-previous[lane,i]);speed??=dt;
-                            if(dt>=0 || Math.Abs(dt-speed.Value)>.002f) throw new InvalidOperationException("Outer band speed drift");}
-                        previous[lane,i]=a;
+        foreach (int seed in new[] { 13, 703, 1297 })
+        {
+            var flow = new FireTornadoAirflow(seed, duration);
+            var samples = new FireTornadoAirflow.Sample[65];
+            var starts = new List<Vector2>();
+            foreach (var strand in flow.Strands.Concat(flow.Core))
+            {
+                Vector2? start = null;
+                float bestLead = 0;
+                var heads = new Vector2[duration + 1];
+                int face = 0, crossings = 0;
+                for (int tick = 0; tick <= duration; tick++)
+                {
+                    strand.SampleStrip(samples, tick / (float)duration, 0);
+                    heads[tick] = samples[^1].Point;
+                    if (tick > duration / 2)
+                    {
+                        // Compare geometry, not UV scroll. A rigidly translating arc loses its previous head.
+                        var previous = heads[tick - 8];
+                        float closest = float.PositiveInfinity;
+                        for (int i = 1; i < samples.Length; i++)
+                        {
+                            var a = samples[i - 1].Point;
+                            var edge = samples[i].Point - a;
+                            float f = Math.Clamp(Vector2.Dot(previous - a, edge) / Math.Max(.00001f, edge.LengthSquared()), 0, 1);
+                            closest = Math.Min(closest, Vector2.Distance(previous, a + edge * f));
+                        }
+                        if (closest > 1.5f) throw new InvalidOperationException($"Wake missed earlier head by {closest} pixels");
+                        int next = samples[^1].Front > .8f ? 1 : samples[^1].Front < .2f ? -1 : 0;
+                        if (next != 0 && next != face) { if (face != 0) crossings++; face = next; }
                     }
+                    if (samples[32].Coverage < .10f) continue;
+                    start ??= samples[32].Point;
+                    bestLead = Math.Max(bestLead, Math.Abs(samples[8].Point.X) - Math.Abs(samples[^9].Point.X));
                 }
+                if (crossings < 2 || start is not Vector2 p || Math.Abs(p.X) < 445 || bestLead < 180 ||
+                    Math.Abs(p.X) - Math.Abs(samples[32].Point.X) < 330)
+                    throw new InvalidOperationException($"Intake seed {seed}: start {start}, finalX {samples[32].Point.X}, lead {bestLead}, crossings {crossings}");
+                starts.Add(p);
             }
+            if (starts.Min(p => p.X) >= 0 || starts.Max(p => p.X) <= 0 ||
+                starts.Max(p => p.Y) - starts.Min(p => p.Y) < 260)
+                throw new InvalidOperationException("Opening light must enter from both sides and multiple heights.");
         }
-        Console.WriteLine("Mantle: upward phase, fixed pitch, angular spacing and speed passed (3 seeds)");
+        Console.WriteLine("Light intake: projected wake history, front/back crossings and lateral convergence passed (3 seeds).");
     }
     FireTornadoOpeningDrawing openingDrawing;
     FireTornadoAirflow openingFlow;
@@ -533,7 +554,7 @@ sealed partial class LookPreview : Game
         using var flow = Png(FireTornadoOpeningDrawing.AirflowTexture + ".png");
         using var mantleEffects = new ContentManager(Services, elaina);
         var mantle = mantleEffects.Load<Effect>(FireTornadoOpeningDrawing.MantlePath);
-        using var drawing = new FireTornadoOpeningDrawing(GraphicsDevice, flow, mantle, waterNoi, displaceNoi, wind1, fireRamp);
+        using var drawing = new FireTornadoOpeningDrawing(GraphicsDevice, flow, mantle);
         openingDrawing = drawing;
         using var effects = new ContentManager(Services, Path.Combine(kl, "Effects/Content"));
         openingBlur = effects.Load<Effect>("RadialBlur");
@@ -544,7 +565,7 @@ sealed partial class LookPreview : Game
         var frames = new List<Color[]>();
         var look = new Look("current");
         int gather = FireTornadoOpening.GatherTicks;
-        CheckPoleMotion(gather);
+        CheckGatherMotion(gather);
         openingFlow = new FireTornadoAirflow(703, gather);
         openingFlights = FireTornadoOpening.CreateFlights(new Random(703));
         string directory = Path.Combine(output, ShellBurst ? "shell" : "opening");
@@ -581,7 +602,7 @@ sealed partial class LookPreview : Game
                 var image = Composite(look, frame, night);
                 string name = night ? "night" : "day";
                 SaveCrop($"shell/{name}-{age:000}.png", image, new Rectangle(0, 50, Width, 1200));
-                if (frame == 0) SaveCrop($"shell/{name}-detail.png", image, new Rectangle(560, 265, 235, 205), 2);
+                if (frame == 0) SaveCrop($"shell/{name}-detail.png", image, new Rectangle((int)Center.X + 60, 265, 235, 205), 2);
             }
             return;
         }

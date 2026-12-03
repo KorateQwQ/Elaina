@@ -18,17 +18,23 @@ internal sealed class FireTornadoAirflow
     static float ReleaseSpread => .24f;
     static float InitialTurns => .72f;
     static float SpeedGain => 1.24f;
-    static float Winding => 1.18f;
-    static float PhaseJitter => .28f;
-    static float LastEntry => .15f;
-    static float ShortestReach => .68f;
-    static float PitchJitter => .12f;
-    static float BackWidth => .48f;
-    static float StartWidth => .55f;
-    static float GustAngle => .19f;
-    static float GustWaves => 2.3f;
-    static float BackCoverage => .34f;
-    static float StartCoverage => .42f;
+    static float BackWidth => .55f;
+    static float BackCoverage => .45f;
+    static float WindRadius => 70f;
+    static float CoreRadius => 40f;
+    static Vector2 SourceDistance => new(625f, 790f);
+    static float SourceHeightJitter => .075f;
+    static float EntryStagger => .052f;
+    static float EntryTurns => .55f;
+    static float SpinGain => 1.36f;
+    static float CoreSpinBoost => .28f;
+    static float WakeDuration => .45f;
+    static float Updraft => .36f;
+    static float IntakeDepth => .38f;
+    static float EddyHeight => .065f;
+    static float LightUpTime => .10f;
+    static float CapturedWidth => .67f;
+    static float EntryBrightness => .68f;
 
     internal static Vector2 Orbit(float h, float angle, float growth, float release, float radiusScale = 1)
     {
@@ -41,104 +47,67 @@ internal sealed class FireTornadoAirflow
     internal static float Spin(float t) => MathHelper.TwoPi * (InitialTurns * t + SpeedGain * t * t);
     internal readonly record struct Sample(Vector2 Point, float Width, float Coverage, float Distance, float Front);
 
-    // 一组条带的形状：Start 越大出现越晚，Radius 小于 1 更靠轴心，Spin 放大绕行角速度。
-    internal readonly record struct StrandProfile(float Start, float Reach, float Pitch, float Radius, float Spin,
-        float Width, float Coverage);
+    static float Ease(float value) => MathHelper.SmoothStep(0, 1, Math.Clamp(value, 0, 1));
 
-    // 直接按当前帧求螺旋，跳帧、重复绘制和首次在爆发帧可见的结果相同。
-    internal sealed class Strand(Random random, int lane, int count, StrandProfile profile)
+    // 每条风丝从一个侧向来流点进入。u=1 是先被吸入的前端；u=0 是滞留在外侧的尾端。
+    internal sealed class Strand(Random random, int order, float sourceHeight, float landingHeight, int side, float radius)
     {
-        readonly float phase = MathHelper.TwoPi * (lane + random.NextSingle() * PhaseJitter) / count;
-        readonly float delay = profile.Start + (1 - profile.Start) * LastEntry * lane / Math.Max(1, count - 1);
-        readonly float reach = MathHelper.Lerp(1, ShortestReach, lane / (float)Math.Max(1, count - 1)) * profile.Reach;
-        readonly float pitch = profile.Pitch * (1 + PitchJitter * (2 * random.NextSingle() - 1));
-        readonly float radius = profile.Radius;
-        readonly float spin = profile.Spin;
-        readonly float width = profile.Width;
-        readonly float coverage = profile.Coverage;
+        readonly float entry = order * EntryStagger;
+        readonly float inletRadius = MathHelper.Lerp(SourceDistance.X, SourceDistance.Y, random.NextSingle());
+        readonly float inletHeight = sourceHeight + SourceHeightJitter * (random.NextSingle() - .5f);
+        readonly float eddy = random.NextSingle() * MathHelper.TwoPi;
+        readonly float phase = side * MathHelper.PiOver2 + (random.NextSingle() - .5f) * MathHelper.PiOver4;
+
+        // p 是同一股风离开入口后的飞行时间。这里没有条带坐标，也不混合两条预设曲线。
+        Vector2 Trace(float p, out float front, out float capture)
+        {
+            // 等比收径：任一圈的半径都比前一圈小，不随高度或摆动重新张开。
+            capture = Math.Min(p, 1);
+            float r = inletRadius * MathF.Pow(radius / inletRadius, capture);
+            float turns = EntryTurns * p + (SpinGain + CoreSpinBoost * (1 - radius / WindRadius)) * p * p;
+            float angle = phase + MathHelper.TwoPi * turns;
+            float height = MathHelper.Lerp(inletHeight, landingHeight, capture) + Updraft * p * p
+                + EddyHeight * capture * MathF.Sin(angle + eddy);
+            float z = MathF.Cos(angle);
+            front = .5f + .5f * z;
+            return new(r * MathF.Sin(angle), FootY - ColumnHeight * height + IntakeDepth * r * z);
+        }
 
         internal void SampleStrip(Span<Sample> samples, float t, float release)
         {
-            float growth = Math.Clamp((t - delay) / (1 - delay), 0, 1);
-            float height = reach * MathHelper.SmoothStep(0, 1, growth);
-            float turn = phase + Spin(t) * spin;
-            float power = MathHelper.Lerp(StartCoverage, 1, growth) * coverage * (1 - release);
+            float age = Math.Max(0, (t - entry) / (1 - entry));
+            float history = Math.Min(age, WakeDuration);
+            float light = Ease(age / LightUpTime) * (1 - release);
             float distance = 0;
             for (int i = 0; i < samples.Length; i++)
             {
                 float u = i / (float)(samples.Length - 1);
-                float h = height * u;
-                // 螺旋向上时角度同向增大，条带从左下往右上抬升，与本体纹理同斜。
-                float angle = turn + MathHelper.TwoPi * pitch * h + GustAngle * MathF.Sin(GustWaves * MathHelper.TwoPi * h + turn);
-                Vector2 point = Orbit(h, angle, growth, release, radius);
+                Vector2 point = Trace(age - history * (1 - u), out float front, out float capture);
                 if (i > 0) distance += Vector2.Distance(point, samples[i - 1].Point);
-                float front = .5f + .5f * MathF.Cos(angle);
-                samples[i] = new(point, MathHelper.Lerp(BackWidth, 1, front) * MathHelper.Lerp(StartWidth, 1, growth) * width,
-                    power * MathHelper.Lerp(BackCoverage, 1, front), distance, front);
+                samples[i] = new(point, MathHelper.Lerp(1, CapturedWidth, capture) * MathHelper.Lerp(BackWidth, 1, front),
+                    light * u * MathHelper.Lerp(EntryBrightness, 1, capture) * MathHelper.Lerp(BackCoverage, 1, front), distance, front);
             }
         }
     }
 
-    // 风带：跟随蝶群上升的宽亮条带。
-    internal readonly Strand[] Strands = new Strand[StrandCount];
-    // 火焰外膜：更宽更慢，提前勾出龙卷本体的体积，让点火后的 shader 像是从这层火里长出来。
-    internal readonly MantleBand[] Mantle = new MantleBand[MantleCount];
-    // 火芯：贴着轴心的细亮丝，绕得更快，提供聚拢的张力。
-    internal readonly Strand[] Core = new Strand[CoreCount];
+    // (来流高度，收束高度)：包含高处下掠、中部横卷、低处上挑，而非沿高度依次生成。
+    static Vector2 LowWind => new(.24f, .07f);
+    static Vector2 HighWind => new(.92f, .47f);
+    static Vector2 MidWind => new(.45f, .35f);
+    static Vector2 HighCore => new(.69f, .26f);
+    static Vector2 LowCore => new(.32f, .46f);
+    internal readonly Strand[] Strands;
+    internal readonly Strand[] Core;
     internal readonly int Duration;
-
-    static int StrandCount => 3;
-    static int MantleCount => 2;
-    static int CoreCount => 2;
-
-    static StrandProfile WindProfile => new(0f, 1f, Winding, 1f, 1f, 1f, 1f);
-    // 外带是同一根转筒上的等距斜纹，不使用内圈的阵风、摆轴或独立生长轨道。
-    static float MantleStart => .26f;
-    static float MantleFullHeight => .75f;
-    static float RevealFeather => .14f;
-    static float MantleTurns => 1.40f;
-    static float MantleRotation => 1.03f; // 整个聚拢阶段的转数，保持恒定角速度。
-    static float MantleJitter => MathHelper.ToRadians(3f);
-    static float MantleFootRadius => 158f;
-    static float MantleCrownRadius => 236f;
-    static float MantleDepth => .10f;
-    static float MantleRearCoverage => .16f;
-    static float PullStart => .70f;
-    static float PulledRadiusRatio => .75f;
-
-    internal sealed class MantleBand(Random random, int lane, int count)
-    {
-        // 两次随机采样只决定固定相位；不扰动斜率、转速或同一次施法中内圈的随机序列。
-        readonly float phase = MathHelper.TwoPi * lane / count + MantleJitter * (random.NextSingle() - random.NextSingle());
-
-        internal void SampleStrip(Span<Sample> samples, float t, float release)
-        {
-            float rise = MathHelper.SmoothStep(0,1,Math.Clamp((t-MantleStart)/(MantleFullHeight-MantleStart),0,1));
-            float pull = MathHelper.SmoothStep(0,1,Math.Clamp((t-PullStart)/(1-PullStart),0,1));
-            float radiusScale = MathHelper.Lerp(1,PulledRadiusRatio,pull);
-            for (int i=0;i<samples.Length;i++)
-            {
-                float h=i/(float)(samples.Length-1);
-                // 固定观察方向上 h 随时间增大：正面斜纹保持左低右高，呈向上输送的转灯观感。
-                float angle=phase+MathHelper.TwoPi*(MantleTurns*h-MantleRotation*t);
-                float radius=MathHelper.Lerp(MantleFootRadius,MantleCrownRadius,h)*radiusScale;
-                float z=MathF.Cos(angle), front=.5f+.5f*z;
-                var point=new Vector2(radius*MathF.Sin(angle),FootY-ColumnHeight*h+radius*MantleDepth*z);
-                float shown=MathHelper.SmoothStep(0,1,Math.Clamp((rise*(1+RevealFeather)-h)/RevealFeather,0,1));
-                float coverage=shown*(1-release)*MathHelper.Lerp(MantleRearCoverage,1,front*front);
-                // 稳定的轴向材质坐标；不能用屏幕投影弧长，否则转到侧面纹理会来回滑。
-                samples[i]=new(point,1,coverage,ColumnHeight*h,front);
-            }
-        }
-    }
-    static StrandProfile CoreProfile => new(.16f, .92f, Winding * 1.08f, .36f, 1.12f, 1f, .95f);
 
     internal FireTornadoAirflow(int seed, int duration)
     {
         Duration = duration;
         var random = new Random(seed);
-        for (int i = 0; i < Strands.Length; i++) Strands[i] = new Strand(random, i, Strands.Length, WindProfile);
-        for (int i = 0; i < Mantle.Length; i++) Mantle[i] = new MantleBand(random, i, Mantle.Length);
-        for (int i = 0; i < Core.Length; i++) Core[i] = new Strand(random, i, Core.Length, CoreProfile);
+        int side = random.Next(2) == 0 ? -1 : 1;
+        Strand Route(int order, Vector2 heights, int direction, float radius) =>
+            new(random, order, heights.X, heights.Y, side * direction, radius);
+        Strands = [Route(0, LowWind, 1, WindRadius), Route(1, HighWind, -1, WindRadius), Route(3, MidWind, -1, WindRadius)];
+        Core = [Route(2, HighCore, 1, CoreRadius), Route(4, LowCore, 1, CoreRadius)];
     }
 }

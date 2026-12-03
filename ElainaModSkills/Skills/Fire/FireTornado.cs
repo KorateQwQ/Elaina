@@ -269,6 +269,7 @@ public class FireTornado : ElainaBasicProjectile
         EndBeginDraw();
         openingFlow ??= new FireTornadoAirflow(unchecked(Projectile.identity * 397 ^ Projectile.owner ^ (int)Projectile.Center.X), GatherDuration);
         drawing.DrawAirflow(transform, center, Age, openingFlow, additive);
+        drawing.DrawTails(transform, center, Age, GatherDuration, openingFlights, glow);
         EndBeginDraw(1, ss: SamplerState.LinearClamp);
         FireTornadoOpening.DrawFire(Main.spriteBatch, dot, glow, center, Age, GatherDuration, openingFlights);
         EndBeginDraw();

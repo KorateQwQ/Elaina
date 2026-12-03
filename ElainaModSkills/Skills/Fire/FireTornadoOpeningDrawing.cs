@@ -4,14 +4,14 @@ using Microsoft.Xna.Framework.Graphics;
 
 namespace 伊蕾娜.ElainaModSkills.Skills.Fire;
 
-internal sealed class FireTornadoOpeningDrawing(GraphicsDevice device, Texture2D airflow, Effect mantle, Texture2D water, Texture2D noise, Texture2D wind, Texture2D ramp) : IDisposable
+internal sealed class FireTornadoOpeningDrawing(GraphicsDevice device, Texture2D airflow, Effect tailEffect) : IDisposable
 {
     internal const string AirflowTexture = "Effects/Tex/Trail/AirFlow2";
     internal const string MantlePath = "Effects/Content/FireTornadoMantle";
     const int Segments = 64;
 
     // 风带：跟随蝶群的宽亮条带，开场的主要线条。
-    static float WindHalfWidth => 65f;
+    static float WindHalfWidth => 23f;
     static float WindTextureSpeed => .021f;
     static float WindTextureLength => 238f;
     static float WindTaper => 1f;
@@ -20,12 +20,8 @@ internal sealed class FireTornadoOpeningDrawing(GraphicsDevice device, Texture2D
     static Vector3 WindDiffuse => new(2.1f, 1.08f, .66f);
     static Vector3 WindFilamentDiffuse => new(2.3f, 1.7f, 1.1f);
 
-    static float MantleHalfWidth => 57f;
-    static float MantlePeriod => 246f;
-    static float MantleTaper => .30f;
-
     // 火芯：贴轴的细亮丝，转得更快，负责聚拢的张力。
-    static float CoreHalfWidth => 17f;
+    static float CoreHalfWidth => 10f;
     static float CoreTextureSpeed => .034f;
     static float CoreTextureLength => 160f;
     static float CoreTaper => 1.1f;
@@ -58,13 +54,27 @@ internal sealed class FireTornadoOpeningDrawing(GraphicsDevice device, Texture2D
         device.RasterizerState = RasterizerState.CullNone;
         float t = age / (float)flight.Duration;
         float release = FireTornadoOpening.ReleaseProgress(age - flight.Duration);
-        DrawMantle(projection, center, flight.Mantle, t, release, age, -1);
         effect.Projection = projection;
         device.BlendState = additive;
         device.SamplerStates[0] = sampler;
         DrawLight(center, flight.Strands, WindStyle, t, release, age);
         DrawLight(center, flight.Core, CoreStyle, t, release, age);
-        DrawMantle(projection, center, flight.Mantle, t, release, age, 1);
+    }
+
+    internal void DrawTails(Matrix projection, Vector2 center, int age, int duration,
+        FireTornadoOpening.Flight[] flights, Texture2D glow)
+    {
+        if (age >= duration) return;
+        tailEffect.CurrentTechnique = tailEffect.Techniques["Tail"];
+        tailEffect.Parameters["Transform"].SetValue(projection);
+        device.Textures[0] = glow;
+        device.BlendState = BlendState.AlphaBlend;
+        device.SamplerStates[0] = SamplerState.LinearClamp;
+        tailEffect.CurrentTechnique.Passes[0].Apply();
+        float pixelsPerUnit = Math.Abs(projection.M11) * device.Viewport.Width * .5f;
+        foreach (var route in flights)
+            if (FireTornadoOpening.BuildTail(strip, route, center, age, duration, pixelsPerUnit))
+                device.DrawUserPrimitives(PrimitiveType.TriangleStrip, strip, 0, strip.Length - 2);
     }
 
     void DrawLight(Vector2 center, FireTornadoAirflow.Strand[] strands, RibbonStyle style,float t,float release,int age)
@@ -77,7 +87,7 @@ internal sealed class FireTornadoOpeningDrawing(GraphicsDevice device, Texture2D
             {
                 bool filament=pass==1;
                 BuildStrip(center,style.HalfWidth,style.Taper,style.TextureLength,-age*style.TextureSpeed,
-                    filament?style.Filament:style.Rim,filament,false);
+                    filament?style.Filament:style.Rim,filament);
                 effect.DiffuseColor=filament?style.FilamentDiffuse:style.RimDiffuse;
                 effect.CurrentTechnique.Passes[0].Apply();
                 device.DrawUserPrimitives(PrimitiveType.TriangleStrip,strip,0,strip.Length-2);
@@ -85,46 +95,34 @@ internal sealed class FireTornadoOpeningDrawing(GraphicsDevice device, Texture2D
         }
     }
 
-    void DrawMantle(Matrix projection,Vector2 center,FireTornadoAirflow.MantleBand[] strands,float t,float release,int age,int face)
-    {
-        mantle.CurrentTechnique=mantle.Techniques["Mantle"];
-        mantle.Parameters["Transform"].SetValue(projection);
-        mantle.Parameters["Seconds"].SetValue(age/60f);
-        mantle.Parameters["FaceSign"].SetValue((float)face);
-        mantle.Parameters["EdgeContribution"].SetValue(1f);
-        device.BlendState=BlendState.AlphaBlend; // Shader outputs premultiplied coverage + unclamped HDR.
-        device.Textures[0]=water;device.Textures[1]=noise;device.Textures[2]=wind;device.Textures[3]=ramp;
-        device.SamplerStates[0]=device.SamplerStates[1]=device.SamplerStates[2]=SamplerState.LinearWrap;
-        device.SamplerStates[3]=SamplerState.LinearClamp;
-        foreach(var strand in strands)
-        {
-            strand.SampleStrip(samples,t,release);
-            if(samples[0].Coverage<=0) continue;
-            BuildStrip(center,MantleHalfWidth,MantleTaper,MantlePeriod,0,Color.White,false,true);
-            mantle.CurrentTechnique.Passes[0].Apply();
-            device.DrawUserPrimitives(PrimitiveType.TriangleStrip,strip,0,strip.Length-2);
-        }
-    }
-
-    void BuildStrip(Vector2 center,float halfWidth,float taperPower,float period,float offset,Color tint,bool filament,bool outer)
+    void BuildStrip(Vector2 center,float halfWidth,float taperPower,float period,float offset,Color tint,bool filament)
     {
         float growth=Math.Min(1,samples[Segments].Distance/GrowthDistance);
+        float minRadius = LightFilterRadius / (Math.Abs(effect.Projection.M11) * device.Viewport.Width * .5f);
         for(int i=0;i<=Segments;i++)
         {
             var sample=samples[i];
             Vector2 tangent=samples[Math.Min(Segments,i+1)].Point-samples[Math.Max(0,i-1)].Point;
             Vector2 normal=new Vector2(-tangent.Y,tangent.X)/Math.Max(.001f,tangent.Length());
             float taper=MathF.Pow(Math.Max(0,MathF.Sin(MathHelper.Pi*i/Segments)),taperPower);
-            // 圆柱表面的条纹按轴向厚度投影，侧面不随二维切线翻转。
-            Vector2 p=center+sample.Point, edge=(outer ? -Vector2.UnitY : normal)*(halfWidth*taper*sample.Width*growth);
+            Vector2 p=center+sample.Point, edge=normal*(halfWidth*taper*sample.Width*growth);
             if(filament){p+=edge*FilamentOffset;edge*=FilamentWidth;}
             float coverage=sample.Coverage*growth*Math.Min(1,taper*TipCoverageGain);
-            var color=new Color(new Vector4(outer?new Vector3(sample.Front,0,0):tint.ToVector3(),coverage));
+            // AirFlow2 的亮线只占横截面的一小部分。尾尖保留采样宽度，以覆盖率而非几何宽度收至零。
+            float radius = edge.Length();
+            if (radius < minRadius)
+            {
+                edge = normal * minRadius;
+                coverage *= radius / minRadius;
+            }
+            var color=new Color(new Vector4(tint.ToVector3(),coverage));
             float u=sample.Distance/period+offset;
-            strip[2*i]=new(new Vector3(p-edge,0),color,new(u,outer?-1:0));
+            strip[2*i]=new(new Vector3(p-edge,0),color,new(u,0));
             strip[2*i+1]=new(new Vector3(p+edge,0),color,new(u,1));
         }
     }
+
+    static float LightFilterRadius => 5f;
 
     public void Dispose() { effect.Dispose(); sampler.Dispose(); }
 }

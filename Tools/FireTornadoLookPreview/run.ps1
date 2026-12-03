@@ -8,6 +8,7 @@ New-Item -ItemType Directory -Path $work -Force | Out-Null
 Copy-Item -LiteralPath (Join-Path $PSScriptRoot 'Preview.csproj.txt') -Destination (Join-Path $work 'Preview.csproj')
 Copy-Item -LiteralPath (Join-Path $PSScriptRoot 'Program.cs.txt') -Destination (Join-Path $work 'Program.cs')
 $options = @()
+$out = Join-Path $work 'out'
 if ($BakeShell) { $options += '--bake-shell' }
 if ($ShellBurst) { $options += '--shell-burst' }
 if ($Opening) { $options += '--opening' }
@@ -15,14 +16,14 @@ if ($Butterflies -or $BenchmarkButterflies) { $options += '--butterflies' }
 if ($BenchmarkButterflies) { $options += '--benchmark-butterflies' }
 if ($Live) { $options += '--live' }
 if ($CheckDefaults) { $options += '--check-defaults' }
-dotnet run --project (Join-Path $work 'Preview.csproj') "-p:TmlPath=$TmlPath" "-p:KLPath=$kl" "-p:ElainaPath=$root" -- $kl (Join-Path $work 'out') $root @options
+dotnet run --project (Join-Path $work 'Preview.csproj') "-p:TmlPath=$TmlPath" "-p:KLPath=$kl" "-p:ElainaPath=$root" -- $kl $out $root @options
 if ($LASTEXITCODE -ne 0) { throw "Preview failed: $LASTEXITCODE" }
 if ($BakeShell) {
     python "$PSScriptRoot/bake-shell.py" "$work/out/shell" $root $kl
     if ($LASTEXITCODE -ne 0) { throw 'Shell baking failed' }
 }
 if ($ShellBurst -or $Opening) {
-    python "$PSScriptRoot/shell-burst.py" "$work/out/shell"
+    python "$PSScriptRoot/shell-burst.py" "$out/shell"
     if ($LASTEXITCODE -ne 0) { throw 'Shell animation export failed' }
 }
 if ($Butterflies -and !$Live -and !$BenchmarkButterflies) {
