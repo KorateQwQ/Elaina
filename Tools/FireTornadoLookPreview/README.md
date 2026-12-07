@@ -36,8 +36,8 @@ powershell.exe -NoProfile -ExecutionPolicy Bypass -File Tools/FireTornadoLookPre
 
 同目录的 `spiral-release.gif` 以 30 帧/秒播放轴心局部。轨迹检查测量出生偏距、清晰可见阶段的最大上升、横向扩散和单帧位移，并检查绕行经过前后两面时的横移方向。
 
-`./Tools/FireTornadoLookPreview/run.ps1 -Opening` 后台导出 `.vissandbox/fire-tornado-look/out/shell/shell-burst.gif`（左昼右夜）和原尺寸逐帧 PNG。开场不再绘制外圈火环。宽风丝与细火芯都从两侧不同高度显现，前端先随风卷入、尾部稍后跟进；检查第 18、36、54、68 帧的横向收束和点火前的余势。预览使用正式光带、火蝶、尾迹与爆发代码，包含径向模糊，不模拟震屏。
+`./Tools/FireTornadoLookPreview/run.ps1 -Opening` 后台导出 `.vissandbox/fire-tornado-look/out/shell/shell-burst.gif`（左昼右夜）和原尺寸逐帧 PNG。底部环带从稀疏火纹逐渐连成旋转的亮弧，沿用爆发环带的前后分层。宽风丝与细火芯都从两侧不同高度显现，前端先随风卷入、尾部稍后跟进；检查第 18、36、54、68 帧的横向收束和点火前的余势。预览使用正式光带、火蝶、尾迹与爆发代码，包含径向模糊，不模拟震屏。
 
-`SourceDistance` 控制来流离轴距离，风丝半径从该起点等比收至 `WindRadius` 或 `CoreRadius`；`EntryTurns` 和 `SpinGain` 控制起转和加速，`WakeDuration` 控制保留多长的飞行历史。开场用宽幅镜头保留两侧远端。导出用三个种子检查两侧入场、前后面交替，并测量八帧前的风头距当前带身折线的距离；只检查头尾间距不能排除整条光带平移。第 68 帧昼景可检查蝶尾连续性；蝶尾继续使用正式 XNB 的 Tail pass，外圈火面不参与绘制。
+`SourceDistance` 控制来流离轴距离，风丝半径从该起点等比收至 `WindRadius` 或 `CoreRadius`；`EntryTurns` 和 `SpinGain` 控制起转和加速，`WakeDuration` 控制保留多长的飞行历史。开场用宽幅镜头保留两侧远端。导出用三个种子检查两侧入场、前后面交替，并测量八帧前的风头距当前带身折线的距离；只检查头尾间距不能排除整条光带平移。第 68 帧昼景可检查蝶尾连续性；蝶尾继续使用正式 XNB 的 Tail pass，底部环带的消融、颜色和缩放与游戏共用。
 
 改点火壳的轮廓、材质或展开曲线时，先用 `-BakeShell` 更新柔光图集，再用 `-Opening` 验证。只改来流或火蝶不需要重烘。

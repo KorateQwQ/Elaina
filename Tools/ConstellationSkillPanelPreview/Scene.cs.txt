@@ -15,7 +15,7 @@ internal sealed class PanelScene
     private static readonly Rectangle Sky = new(26, 150, 727, 558);
     // Offline frames advance the sky 7.3s: stars mid-breath, a meteor may be crossing.
     internal static float SkySeconds = 7.3f;
-    private const int SlotLeft = 99, SlotTop = 741, SlotSize = 42, SlotStride = 48;
+    private const int SlotLeft = 99, SlotTop = 741, SlotSize = ConstellationEquipPicker.SlotSize, SlotStride = ConstellationEquipPicker.SlotStride;
     private static readonly string[] SlotKeys = ConstellationState.SlotLabels;
     private float _zoom = .84f, _flash;
     private float _clock => SkySeconds;
@@ -51,8 +51,7 @@ internal sealed class PanelScene
             var player = 伊蕾娜.ElainaModSkills.ElainaSkillModPlayer.SkillModPlayer;
             player.SkillPoint = 100;
             player.Player.inventory[0].type = 9; player.Player.inventory[0].stack = mode == "missing" ? 0 : 10;
-            _state.TargetSlot = 3;
-            if (mode is "equipped" or "maxed-equipped") _state.Equip();
+            if (mode is "equipped" or "maxed-equipped") _state.Equip(3);
             if (mode is "maxed" or "maxed-equipped")
                 while (_state.Upgrade(_state.Selected)) { }
         }
@@ -106,10 +105,18 @@ internal sealed class PanelScene
         if (scenario is "active" or "equipped" or "maxed" or "cooldown-shake")
         {
             _state.Select(nameof(MagicMissileSkill));
-            if (scenario is "equipped" or "cooldown-shake") { _state.TargetSlot = 7; _state.Equip(); }
+            if (scenario is "equipped" or "cooldown-shake") _state.Equip(7);
             // Freeze the denial at its first peak so the slot and loadout button show their offset.
             if (scenario == "cooldown-shake") { _deny.Start(7); _deny.Advance(.035f); }
             if (scenario == "maxed") for (int i = 0; i < 10; i++) _state.Current.ModSkill.TryLevelUp();
+        }
+        if (scenario == "equip-picker")
+        {
+            _state.Select(nameof(MagicMissileSkill));
+            if (!_state.Equip(3)) throw new InvalidOperationException("Expected an occupied fourth slot.");
+            _state.Select(nameof(WindBladeSkill));
+            if (!_state.Learned.Contains(_state.Selected)) _state.Unlock();
+            if (!_state.CanEquip) throw new InvalidOperationException("Expected an equip action.");
         }
         if (scenario == "missing") _state.Select(nameof(WaterLaserSKill));
         if (scenario is "witch-relations" or "barrier-prerequisites")
@@ -118,7 +125,12 @@ internal sealed class PanelScene
             if (!_state.Unlock()) throw new InvalidOperationException("Expected the shield to be learnable.");
             if (scenario == "witch-relations") _state.Select(nameof(AshenWitchSkill));
         }
-        if (scenario.StartsWith("fire-"))
+        if (scenario == "fire-tornado")
+        {
+            _state = new(Fixtures.Player(typeof(FireTornadoSkill)));
+            _state.Select(nameof(FireTornadoSkill));
+        }
+        else if (scenario.StartsWith("fire-"))
         {
             _state.Select(scenario.StartsWith("fire-beam") ? nameof(FireLaserSkill)
                 : scenario.StartsWith("fire-burst") ? nameof(FireBurstSkill) : nameof(WindBladeSkill));
@@ -186,6 +198,7 @@ internal sealed class PanelScene
         if (scenario.StartsWith("terms-"))
         {
             var type = scenario == "terms-freeze" ? typeof(IceConeSkill)
+                : scenario == "terms-diffusion" ? typeof(WindBladeSkill)
                 : scenario == "terms-wet" ? typeof(WaterBallSkill)
                 : scenario == "terms-burning" ? typeof(FireBurstSkill)
                 : scenario == "terms-cauldron" ? typeof(伊蕾娜.ElainaModSkills.Skills.Alchemy.AlchemySkill) : typeof(AshenWitchSkill);
@@ -329,7 +342,7 @@ internal sealed class PanelScene
         (ConstellationDetailAction Action, float Top)? term = null;
         foreach (var row in detail.Rows)
         {
-            string wantedTerm = scenario == "terms-wet" ? "WaterIcon" : scenario == "terms-burning" ? "FireIcon" : null;
+            string wantedTerm = scenario == "terms-wet" ? "WaterIcon" : scenario == "terms-burning" ? "FireIcon" : scenario == "terms-diffusion" ? "WindIcon" : null;
             var action = scenario.StartsWith("terms-") && term == null
                 ? row.Actions.FirstOrDefault(a => a.Kind == "term" && (wantedTerm == null || a.Id.EndsWith(wantedTerm))) : null;
             if (action != null) term = (action, y);
@@ -341,6 +354,11 @@ internal sealed class PanelScene
         if (scenario.StartsWith("terms-") && term == null) throw new Exception($"{scenario}: no registered term in the description.");
         batch.Begin(SpriteSortMode.Deferred, BlendState.AlphaBlend, SamplerState.LinearClamp, DepthStencilState.None, RasterizerState.CullNone);
         detail.DrawScrollHints(_draw, offset, 0);
+        if (scenario == "equip-picker")
+        {
+            var center = ConstellationEquipPicker.SlotArea(3, ConstellationEquipPicker.Bounds(_state.SlotCount)).Center;
+            DrawEquipPicker(new(center.X, center.Y));
+        }
         if (scenario == "node-labels-hover")
         {
             if (string.IsNullOrEmpty(_tooltip)) throw new Exception("Hidden node labels must still request their hover tooltip.");

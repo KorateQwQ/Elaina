@@ -8,9 +8,6 @@ public sealed class FireTornadoButterflyDust : KLBasicDust
 {
     public override string Texture => $"{Mod.Name}/{FireButterflyDrawing.LinePath}";
     static readonly Random VisualRandom = new();
-    FireButterflyDrawing drawing;
-    internal FireButterflyDrawing Wings => drawing ??= new FireButterflyDrawing(Main.instance.GraphicsDevice,
-        ModContent.Request<Texture2D>(Texture, AssetRequestMode.ImmediateLoad).Value);
 
     sealed class State(FireTornadoButterfly flight) : DustInfo(flight.Life, Vector2.One)
     {
@@ -63,18 +60,12 @@ public sealed class FireTornadoButterflyDust : KLBasicDust
                 var transform = Main.GameViewMatrix.TransformationMatrix *
                     Matrix.CreateOrthographicOffCenter(0, Main.screenWidth, Main.screenHeight, 0, 0, 1);
                 var flight = state.Flight;
-                Wings.Draw(transform, dust.position - Main.screenPosition, flight.Orientation, flight.Size, flight.Flap, flight.Opacity);
+                ModContent.GetInstance<FireTornadoOpeningSystem>().Wings.Draw(transform, dust.position - Main.screenPosition,
+                    flight.Orientation, flight.Size, flight.Flap, flight.Opacity);
             }
             if (context.IsLast) EndBeginDraw();
         };
         LayerDrawRequestSystem.RequestBloom("Elaina:FireTornado:Butterflies", LayerDrawRequestSystem.DrawTargetLayer.OverPlayers,
             LayerDrawRequestSystem.DrawTiming.Before, state.Draw, order: state.Flight.Depth < 0 ? -90 : LayerDrawRequestSystem.DustOrder + 1);
-    }
-
-    public override void Unload()
-    {
-        if (drawing is { } created) Main.QueueMainThreadAction(created.Dispose);
-        drawing = null;
-        base.Unload();
     }
 }

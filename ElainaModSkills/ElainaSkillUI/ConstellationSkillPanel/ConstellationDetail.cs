@@ -429,9 +429,8 @@ internal sealed class ConstellationDetail
         }
         if (node.Active)
         {
-            string key = ConstellationState.SlotLabels[Math.Clamp(state.TargetSlot, 0, ConstellationState.SlotLabels.Length - 1)];
-            if (state.CanUnequip) pills.Add(new("unequip", LocalizeUI("Unequip"), key, false, false, true, null));
-            else if (state.CanEquip) pills.Add(new("equip", LocalizeUI("Equip"), key, false, true, true, null));
+            if (state.CanUnequip) pills.Add(new("unequip", LocalizeUI("Unequip"), ConstellationState.SlotLabels[state.EquippedSlot], false, false, true, null));
+            else if (state.CanEquip) pills.Add(new("equip", LocalizeUI("Equip"), null, false, true, true, null));
             else pills.Add(new("equip", LocalizeUI("CannotEquip"), null, false, true, false, null));
         }
         return [.. pills];

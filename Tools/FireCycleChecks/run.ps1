@@ -1,4 +1,4 @@
-param([string]$Tml = 'D:/Steam/steamapps/common/tModLoader', [switch]$RayOnly)
+param([string]$Tml = 'D:/Steam/steamapps/common/tModLoader', [switch]$RayOnly, [switch]$TornadoOnly)
 $ErrorActionPreference = 'Stop'
 $repo = (Resolve-Path -LiteralPath (Join-Path $PSScriptRoot '../..')).Path
 $modName = Split-Path $repo -Leaf
@@ -25,7 +25,7 @@ $check = Add-CheckItem 'Compile' "$PSScriptRoot/Checks.cs.txt"
 $check.SetAttribute('Link', 'Checks.cs')
 $projectPath = Join-Path $output 'Checks.csproj'
 $project.Save($projectPath)
-$mode = if ($RayOnly) { '--rays' } else { '--all' }
+$mode = if ($RayOnly) { '--rays' } elseif ($TornadoOnly) { '--tornado' } else { '--all' }
 dotnet run --project $projectPath --configuration Release --verbosity quiet -- $repo $mode *> "$output/checks.log"
 if ($LASTEXITCODE -ne 0) { Get-Content "$output/checks.log" -Tail 20; throw 'Fire cycle checks failed.' }
 Get-Content "$output/checks.log" -Tail 1

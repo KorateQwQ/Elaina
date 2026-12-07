@@ -3,6 +3,9 @@ using KL.Buffs.ElementalDebuff;
 using KL.DamageSystem;
 using KL.Extensions;
 using KL.Utils;
+using 伊蕾娜.ElainaAttribute;
+using 伊蕾娜.ElainaModSkills;
+using 伊蕾娜.ElainaModSkills.Skills.AshenWitch;
 using Terraria;
 using Terraria.ID;
 using Terraria.ModLoader;
@@ -13,12 +16,87 @@ using GameMain = Terraria.Main;
 
 static partial class Checks
 {
+    static void CheckStoryProgress(Player player)
+    {
+        GameMain.netMode = NetmodeID.SinglePlayer;
+        var skills = player.GetModPlayer<ElainaSkillModPlayer>();
+        skills.UnlockedSkill[nameof(AshenWitchSkill)] = Owned(new AshenWitchSkill());
+        skills.UnlockedSkill[nameof(NextPageSkill)] = Owned(new NextPageSkill());
+        var resources = player.GetModPlayer<ChargePointPlayer>();
+        resources.Initialize();
+        var magic = player.GetModPlayer<ElainaAttributeModPlayer>();
+        player.statManaMax2 = 200;
+        magic.Initialize();
+        float baseRate = magic.GetMagicPointRecovery();
+        var story = new NextPageSystem();
+        story.Load();
+        var root = NpcFixture(101);
+        var part = NpcFixture(102, 101);
+        void Wet(NPC target, int ticks = 180, int owner = 0) =>
+            WaterExposureNPC.ApplyHit(FireBurnNPC.CaptureHit(target)!.Value, owner, ticks);
+        void Ignite(NPC target) =>
+            FireBurnNPC.ApplyBeamHit(FireBurnNPC.CaptureHit(target)!.Value, 0, 180, 1, 1);
+        int water = ModContent.BuffType<WaterJourney>(), page = ModContent.BuffType<NextPage>();
+        Wet(part, 90);
+        Check(resources.Points.Current == 0, "Partial buildup gives no crystal");
+        Wet(root, 90);
+        Check(resources.Points.Current == 1 && player.HasBuff(water), "Wet across body parts grants one crystal and one Journey");
+        player.buffTime[player.FindBuffIndex(water)] = 13;
+        Wet(root);
+        Check(resources.Points.Current == 1, "Renewing Wet gives no crystal");
+        Wet(NpcFixture(103));
+        Check(resources.Points.Current == 2 && player.buffTime[player.FindBuffIndex(water)] == 13,
+            "Fresh Wet on another enemy restores a crystal without renewing the Journey");
+        Wet(NpcFixture(104), owner: 1);
+        Check(resources.Points.Current == 2, "Another caster cannot write in this player's story");
+        Ignite(NpcFixture(105));
+        var ice = NpcFixture(106);
+        ice.GetGlobalNPC<ElementalGlobalNPC>().OnHitByElement(ElementType.Ice, ice, new NPC.HitInfo { Damage = 1 }, 0, 100);
+        Check(resources.Points.Current == 4 && player.HasBuff(page) && !player.HasBuff(water)
+            && !player.HasBuff<FireJourney>() && !player.HasBuff<IceJourney>(), "Third element spends all Journeys once");
+        Near(magic.MagicPoint, 100, "Completion restores half of 200 maximum magic");
+        Near(magic.GetMagicPointRecovery() - baseRate, 4, "Next Page adds 2% of maximum magic per second");
+        var domain = Attach(new FireBurstDomain());
+        domain.SetDefaults();
+        typeof(FireBurstDomain).GetField("PlayImpact", All)!.SetValue(domain, false);
+        player.Center = new Microsoft.Xna.Framework.Vector2(300, 400);
+        domain.AI();
+        Check(domain.Projectile.Center == player.Center && domain.Contains(player.Center), "Domain moves its damage search with the player");
+        var strike = Attach(new FireBurstProj());
+        using var lighting = new MonoMod.RuntimeDetour.Hook(typeof(Lighting).GetMethod(nameof(Lighting.AddLight),
+            [typeof(Microsoft.Xna.Framework.Vector2), typeof(Microsoft.Xna.Framework.Vector3)])!,
+            (Action<Microsoft.Xna.Framework.Vector2, Microsoft.Xna.Framework.Vector3>)((_, _) => { }));
+        typeof(FireBurstProj).GetMethod("BindTarget", All)!.Invoke(strike, [ice]);
+        ice.Center = player.Center;
+        strike.AI();
+        Check(strike.Projectile.Center == ice.Bottom, "Strike follows its marked enemy");
+        var lastPosition = strike.Projectile.Center;
+        NpcFixture(106).Center = player.Center * 2;
+        strike.AI();
+        Check(strike.Projectile.Center == lastPosition, "Strike ignores a replacement in the same NPC slot");
+        player.buffTime[player.FindBuffIndex(page)] = 9;
+        Ignite(root); Ignite(root);
+        Check(player.buffTime[player.FindBuffIndex(page)] == 1800 && resources.Points.Current == 5
+            && !player.HasBuff<FireJourney>(), "Replacement refreshes the page and grants only the application crystal");
+        Near(magic.MagicPoint, 100, "Refreshing does not pay the completion reward again");
+        player.ClearBuff(page);
+        Wet(NpcFixture(107));
+        Check(player.HasBuff(water) && resources.Points.Current == 6, "Recording resumes after the page expires");
+        story.Unload();
+    }
+
     static void CheckWindDiffusion()
     {
         var tornado = Attach(new 伊蕾娜.ElainaModSkills.Skills.Wind.WindTornado());
         var wind = tornado.Projectile;
         typeof(Projectile).GetField("_globals",All)!.SetValue(wind,new GlobalProjectile[] {wind.GetGlobalProjectile<ElementalGlobalProjectile>(),new KL.Utils.TimeStopManager.TimeStopGlobalProjectile()});
         tornado.SetDefaults(); tornado.AI();
+        var slash = Attach(new 伊蕾娜.ElainaModSkills.Skills.Wind.WindSlash());
+        slash.SetDefaults();
+        var windClass = ModContent.GetInstance<KL.DamageSystem.ElementalDamageClass.WindDamage>();
+        Check(wind.DamageType == windClass && slash.Projectile.DamageType == windClass, "both wind spells deal Wind damage");
+        var infusion = wind.GetGlobalProjectile<ElementalGlobalProjectile>().InfusionElement;
+        Check(infusion == new ElementInfusion(ElementType.Wind, 6) && slash.InfusionElement == infusion, "both spells supply six points of Diffusion");
         Check(wind.friendly && wind.penetrate == -1 && wind.usesLocalNPCImmunity && wind.localNPCHitCooldown == 10,
             "the cast tornado can repeatedly hit enemies");
         Check(tornado.Colliding(wind.Hitbox,wind.Hitbox) == true && tornado.Colliding(wind.Hitbox,new Microsoft.Xna.Framework.Rectangle(1000,1000,16,16)) == false,
@@ -33,7 +111,7 @@ static partial class Checks
         int fire = ModContent.BuffType<ElementalAffliction_Fire>(), wet = ModContent.BuffType<ElementalAffliction_Wet>();
         int ice = ModContent.BuffType<ElementalAffliction_Freeze>();
         float Progress(NPC npc, ElementType element) => npc.GetGlobalNPC<ElementalGlobalNPC>().GetCurrentAccumulation(element) ?? 0;
-        void Blow(NPC npc, int damage = 1) => Hit(npc, ElementType.Wind, damage, projectile: wind);
+        void Blow(NPC npc, int damage = 1) => Hit(npc, infusion, damage, projectile: wind);
         var source = At(90, 0); var body = At(91, 0, 90); var neighbor = At(92, 120); var distant = At(93, 250);
         var damp = At(94, -100); damp.AddBuff(wet, 100);
         var bystander = At(95, 64); bystander.friendly = true;
@@ -45,8 +123,9 @@ static partial class Checks
         Near(source.buffTime[source.FindBuffIndex(fire)], 2, "zero damage cannot renew the source");
         Blow(body, 5000); Blow(source); Blow(neighbor); Blow(secondSource);
         Check(FireBurnNPC.IsBurning(neighbor), "wind completes existing buildup on a nearby enemy");
-        Near(source.buffTime[source.FindBuffIndex(fire)], FireBurnNPC.DurationTicks, "wind renews source across segments");
-        Near(Progress(damp,ElementType.Fire),3.6,"shared target receives one 6-point diffusion at replacement strength");
+        Near(source.buffTime[source.FindBuffIndex(fire)], 2, "burning source keeps its remaining time");
+        Near(Progress(source,ElementType.Fire),6,"segmented source receives its own buildup once");
+        Near(Progress(damp,ElementType.Fire),6,"overlapping spreads apply exact points even to a Wet target");
         Near(Progress(distant,ElementType.Fire),0,"newly ignited receiver cannot relay in the same pulse");
         Near(Progress(onlyNearSecond,ElementType.Fire),6,"a second independently burning direct target spreads into its own area");
         Near(Progress(bystander,ElementType.Fire),0,"friendly NPCs do not receive wind buildup");
@@ -56,18 +135,20 @@ static partial class Checks
         source = At(90, 2000); neighbor = At(92, 2120); var frozen = At(96, 2050);
         source.AddBuff(wet, 2); frozen.AddBuff(ice, 60);
         Clock(30100); Blow(source);
-        Near(source.buffTime[source.FindBuffIndex(wet)],1800,"wind renews Wet");
+        Near(source.buffTime[source.FindBuffIndex(wet)],2,"wet source keeps its remaining time");
+        Near(WaterProgress(source),6,"wet source receives its own buildup");
         Near(WaterProgress(neighbor),6,"airborne water applies fixed points without wind damage compensation");
         Near(WaterProgress(frozen),0,"water diffusion cannot wet a frozen enemy");
 
         source = At(90, 4000); neighbor = At(92, 4070); neighbor.AddBuff(wet, 30);
         var fractured = At(97, 4030); FreezeCD(fractured,120);
         source.AddBuff(ice, 20);
-        for (int i = 0; i < 14; i++) {
+        for (int i = 0; i < 17; i++) {
             Clock((uint)(30200 + i*10)); Blow(source);
-            if (i == 0) Near(Progress(neighbor,ElementType.Ice),12,"diffused ice receives Wet catalysis once");
+            if (i == 0) Near(Progress(neighbor,ElementType.Ice),6,"diffused ice equals the Diffusion value on a Wet neighbor");
         }
-        Near(source.buffTime[source.FindBuffIndex(ice)],80,"wind adds at most one second in a single freeze episode");
+        Near(source.buffTime[source.FindBuffIndex(ice)],20,"reaching the buildup cap does not extend Freeze");
+        Near(Progress(source,ElementType.Ice),100,"frozen source accumulates to capacity");
         Check(ElementalStatusRules.IsFrozen(neighbor),"successive wind pulses can freeze neighbors");
         Near(Progress(fractured,ElementType.Ice),0,"Frost Fracture blocks diffused ice");
     }
@@ -239,7 +320,9 @@ static partial class Checks
         infusion.InfusionElement = default;
         for (int i = 0; i < GameMain.projectile.Length; i++) GameMain.projectile[i] ??= new Projectile();
         var fireBeam = Attach(new FireLaser()); var fireBurst = Attach(new FireBurstProj());
-        foreach (var pair in new[] { (Spell: (ModProjectile)fireBeam, Multiplier: 1.1), (Spell: (ModProjectile)fireBurst, Multiplier: 1.5) }) {
+        foreach (var pair in new[] {
+            (Spell: (ModProjectile)fireBeam, Multiplier: SkillHitBalance.FireLaserFrostDamageMultiplier),
+            (Spell: (ModProjectile)fireBurst, Multiplier: SkillHitBalance.FireBurstFrostDamageMultiplier) }) {
             foreach (var target in new[] { icy, thaw, dry, damp, frozen }) {
                 actual.InfusionElement = ElementType.Fire;
                 mods = Modifiers();
@@ -256,7 +339,7 @@ static partial class Checks
         var stream = Attach(new WaterLaser());
         typeof(WaterLaser).GetField("primaryTarget",All)!.SetValue(stream,burning.whoAmI);
         mods = Modifiers(); stream.ModifyHitNPC(burning,ref mods);
-        Near(mods.SourceDamage.ApplyTo(100),150,"actual water stream receives its burning bonus");
+        Near(mods.SourceDamage.ApplyTo(100),100 * 伊蕾娜.ElainaModSkills.SkillHitBalance.WaterStreamBurningDamageMultiplier,"actual water stream receives its configured burning bonus");
 
         int ignitions = 0;
         FireBurnSystem.Ignited += (_,_) => ignitions++;
@@ -415,7 +498,7 @@ static partial class Checks
         var windSource = NpcFixture(181); var recipient = NpcFixture(182);
         windSource.Center = recipient.Center = new Microsoft.Xna.Framework.Vector2(31000, 31000);
         windSource.AddBuff(ModContent.BuffType<ElementalAffliction_Wet>(),180);
-        var windPayload = StrikeSystem.GetMethod("Create",All)!.Invoke(null,[windSource,new ElementInfusion(ElementType.Wind),0]);
+        var windPayload = StrikeSystem.GetMethod("Create",All)!.Invoke(null,[windSource,new ElementInfusion(ElementType.Wind, 9),0]);
         windPayload.GetType().GetProperty("WindPulse")!.SetValue(windPayload,123456ul);
         void WriteWind() {
             bytes.SetLength(0);
@@ -425,10 +508,10 @@ static partial class Checks
         Near(WaterProgress(recipient),0,"wind packet relay cannot diffuse on a client");
         Receive(NetmodeID.Server); Receive(NetmodeID.Server);
         WriteWind(); Receive(NetmodeID.Server);
-        Near(WaterProgress(recipient),6,"replayed and distinct strikes sharing a wire pulse diffuse only once");
+        Near(WaterProgress(recipient),9,"wire pulse uses transmitted points once");
         windPayload.GetType().GetProperty("WindPulse")!.SetValue(windPayload,123457ul);
         WriteWind(); Receive(NetmodeID.Server);
-        Near(WaterProgress(recipient),12,"independent wire pulse diffuses again");
+        Near(WaterProgress(recipient),18,"independent wire pulse diffuses again");
         GameMain.netMode=NetmodeID.SinglePlayer;
     }
 
@@ -450,7 +533,7 @@ static partial class Checks
         var recipient = NpcFixture(185);
         root.Center = body.Center = recipient.Center = new Microsoft.Xna.Framework.Vector2(34000,34000);
         root.AddBuff(ModContent.BuffType<ElementalAffliction_Wet>(),60);
-        enchant.InfusionElement = ElementType.Wind;
+        enchant.InfusionElement = new(ElementType.Wind, 6);
         state.UseAnimation(item,player); SwingHit(body); SwingHit(root);
         Near(WaterProgress(recipient),6,"inherited melee wind shares one pulse across body hits");
         state.UseAnimation(item,player); SwingHit(root);
@@ -513,7 +596,7 @@ static partial class Checks
                     var modifiers = new NPC.HitModifiers { SourceDamage = StatModifier.Default };
                     sequence.ModifyHitNPC(target, ref modifiers);
                     element.ModifyHitNPC(projectile, target, ref modifiers);
-                    Near(modifiers.SourceDamage.ApplyTo(100), target == wet ? 150 : 100,
+                    Near(modifiers.SourceDamage.ApplyTo(100), target == wet ? 100 * SkillHitBalance.ShardbindWetDamageMultiplier : 100,
                         "all shard and final damage use the status before this hit, including freeze-triggering blast");
                     sequence.OnHitNPC(target, default, 1);
                     Hit(target,element.InfusionElement,1,projectile:projectile);

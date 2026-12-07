@@ -105,7 +105,7 @@ internal static class Pipeline
         // Legacy FireLaser drawing helpers, taken verbatim from KL.
         var vertex = Read("Drawing/DrawHelper.vertexDraw.cs");
         var assets = Read("Drawing/DrawHelper.Assets.cs");
-        source += Methods(vertex, "QuickConePoints", "GetQuadraticBezierPoint", "TrailEffect");
+        source += Methods(vertex, "QuickConePoints", "GetQuadraticBezierPoint", "TrailEffect", "DrawRibbonWithTailFade", "DrawRibbonWithOpacity");
         source += string.Join("\n", vertex.DescendantNodes().OfType<MethodDeclarationSyntax>().Where(m => m.Identifier.Text == "VertexDrawEffect"
             && m.ParameterList.Parameters[2].Type.ToString() is "Color" or "Vector4").Select(m => m.ToFullString()));
         source += drawing.DescendantNodes().OfType<MethodDeclarationSyntax>().Where(m => m.Identifier.Text == "DrawInWorld"

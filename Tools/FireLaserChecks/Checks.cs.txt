@@ -27,7 +27,7 @@ static class Program
     {
         Terraria.Program.SavePath = Path.GetTempPath();
         using var game = new Checks(args[0]);
-        game.Run();
+        game.RunOneFrame();
     }
 }
 
@@ -53,6 +53,14 @@ sealed partial class Checks : Game
             GraphicsProfile = GraphicsProfile.HiDef, SynchronizeWithVerticalRetrace = false };
         IsFixedTimeStep = false;
         SDL.SDL_HideWindow(Window.Handle);
+        AssertHidden();
+    }
+
+    void AssertHidden()
+    {
+        var flags = (SDL.SDL_WindowFlags)SDL.SDL_GetWindowFlags(Window.Handle);
+        if (!flags.HasFlag(SDL.SDL_WindowFlags.SDL_WINDOW_HIDDEN) || flags.HasFlag(SDL.SDL_WindowFlags.SDL_WINDOW_SHOWN))
+            throw new InvalidOperationException("离线检查窗口意外显示。");
     }
 
     static FieldInfo Field(Type t, string name)
@@ -72,7 +80,7 @@ sealed partial class Checks : Game
 
     protected override void LoadContent()
     {
-        SDL.SDL_HideWindow(Window.Handle);
+        AssertHidden();
         using (var stream = File.OpenRead(Path.Combine(root, "Items/魔杖.png"))) wand = Texture2D.FromStream(GraphicsDevice, stream);
         typeof(ElainaAction).GetField("wandTex", All).SetValue(null, wand);
         GameMain.dedServ = true;
@@ -83,7 +91,7 @@ sealed partial class Checks : Game
         GameMain.player[0] = player;
         player.inventory[0] = new Item { type = ItemID.Wood, stack = 1 };
         var mods = new ModPlayer[] { new ActionModPlayer(), new ElainaAttributeModPlayer(), new ElainaModplayer(),
-            new ElainaSkillModPlayer(), new ElainaManaElixirPlayer() };
+            new ElainaSkillModPlayer(), new ElainaManaElixirPlayer(), new ChargePointPlayer(), new FireCyclePlayer() };
         for (ushort i = 0; i < mods.Length; i++) {
             Entity(mods[i], player);
             typeof(ModPlayer).GetProperty("Index", All).SetValue(mods[i], i);
@@ -101,12 +109,21 @@ sealed partial class Checks : Game
         ((ElainaSkillModPlayer)mods[3]).UnlockedSkill[nameof(AshenWitchSkill)] = skill;
         ElainaSkillModPlayer.CurrentSkillIndex = 0;
         magic.Initialize();
+        player.GetModPlayer<ChargePointPlayer>().Initialize();
         var prototype = new FireLaser(); Entity(prototype, new Projectile { type = 0 }); ContentInstance.Register(prototype);
         AnimActionRegistry.Register(typeof(Action_FireLaser));
         ((IDictionary)typeof(KL.KL).GetField("NetInstance", All).GetValue(null))[typeof(ActionModPlayer).FullName] = actions;
+        player.GetModPlayer<FireCyclePlayer>().Load();
         GameMain.npc = Enumerable.Range(0, GameMain.maxNPCs + 1).Select(i => new NPC { whoAmI = i, active = false }).ToArray();
+        GameMain.dust = Enumerable.Range(0, GameMain.maxDust + 1).Select(_ => new Dust()).ToArray();
+        var elemental = new ElementalGlobalProjectile();
+        typeof(ModType).GetProperty("Mod", All).SetValue(elemental, new CheckMod());
+        typeof(GlobalProjectile).GetMethod("Register", All).Invoke(elemental, null);
+        ContentInstance.Register(elemental);
         RunChecks();
     }
+
+    sealed class CheckMod : Mod { public override string Name => "FireLaserChecks"; }
 
     void Start(float mana = 30f, int interval = 12, float manaCost = 1.5f)
     {
@@ -127,12 +144,13 @@ sealed partial class Checks : Game
         action = new Action_FireLaser(100, manaCost, interval, fireSkill);
         // Spawn/world registration is supplied by the fixture; all timing, actions and mana logic are production code.
         ((IList)Field(typeof(AnimAction), "nodes").GetValue(action)).Clear();
-        token++;
+        token = (int)Call(actions, "CreateNextActionToken");
         Call(actions, "StartActionLocal", action, true, 0f, token);
         beam = new FireLaser();
-        var projectile = new Projectile { active = true, owner = 0, type = 0, width = 10, height = 10,
+        var projectile = new Projectile { active = true, owner = 0, type = ProjectileID.WoodenArrowFriendly, width = 10, height = 10,
             timeLeft = 30, damage = 100, velocity = Vector2.UnitX, tileCollide = false, penetrate = -1 };
         projectile.DamageType = DamageClass.Magic;
+        Set(projectile, "_globals", new GlobalProjectile[] { new ElementalGlobalProjectile() });
         Entity(beam, projectile);
         Set(beam, "maxDistance", 100f);
         beam.BindAction(token, manaCost, interval);
@@ -143,12 +161,30 @@ sealed partial class Checks : Game
     {
         Call(actions, "UpdateCurrentAction");
         if (beam.Projectile.active) beam.AI();
-        return beam.Projectile.active && beam.CanDamage() == true;
+        // Model the engine's immunity countdown for one NPC continuously touching the beam.
+        var projectile = beam.Projectile;
+        if (projectile.localNPCImmunity[0] > 0) projectile.localNPCImmunity[0]--;
+        if (!projectile.active || beam.CanDamage() != true || projectile.localNPCImmunity[0] != 0) return false;
+        projectile.localNPCImmunity[0] = projectile.localNPCHitCooldown;
+        return true;
     }
 
 
     void RunChecks()
     {
+        if (Environment.GetEnvironmentVariable("FIRE_DOMAIN_CHECKS") == "1") {
+            CheckDomainInteraction();
+            Console.WriteLine($"PASS: {passed} flame domain checks.");
+            return;
+        }
+        if (Environment.GetEnvironmentVariable("FIRE_TORNADO_QUICK_CAST_CHECKS") == "1") {
+            ContentInstance.Register(new 伊蕾娜.ElainaModSkills.ElainaDamageClass.ElainaBasicDamage());
+            string json = File.ReadAllText(Path.Combine(root, SkillBalanceConfig.ResourcePath));
+            ((SkillBalanceFileStore)typeof(SkillBalanceSystem).GetField("store", All).GetValue(null)).Apply(json);
+            int chargeTicks = (int)typeof(FireLaser).GetProperty("ChargeTicks", All).GetValue(null);
+            CheckTornadoQuickCast(chargeTicks);
+            return;
+        }
         if (Environment.GetEnvironmentVariable("FIRE_SPARK_CHECKS") == "1") {
             CheckReleaseParticles();
             Console.WriteLine($"PASS: {passed} release-particle distribution, size and direction checks.");
@@ -231,13 +267,14 @@ sealed partial class Checks : Game
         memory.Position = 0;
         var received = new FireLaser(); Entity(received, new Projectile());
         using (var reader = new BinaryReader(memory, System.Text.Encoding.UTF8, true)) received.ReceiveExtraAI(reader);
-        Check(Get<int>(received, "actionToken") == token && Get<int>(received, "intervalFrames") == 12
-            && Get<float>(received, "manaPerPulse") == 1.5f, "Action token and pulse configuration round trip");
+        Check(Get<int>(received, "actionToken") == token && Get<float>(received, "manaPerPulse") == 1.5f,
+            "Action token and mana round trip");
         Set(beam, "actionToken", token - 1);
         Check(!Tick() && !beam.Projectile.active, "Stale action token stops beam");
         Tick();
         Check(!Get<bool>(fireSkill, "channelActive"), "Orphan beam exits hold");
         CheckDomainInteraction();
+        CheckTornadoQuickCast(charge);
         Console.WriteLine($"PASS: {passed} production fire-laser action, mana, cooldown and sync checks.");
     }
 
@@ -254,12 +291,17 @@ sealed partial class Checks : Game
                 - config.GetSkillDamage(1000, previous, level) * 10) < 1e-8,
                 "Fire damage budget over three seconds is unchanged at level " + level);
         Start(interval: interval, manaCost: (float)entry.ManaCost);
+        float startingMana = magic.MagicPoint;
         int charge = (int)typeof(FireLaser).GetProperty("ChargeTicks", All).GetValue(null);
         for (int i = 0; i < charge; i++) Tick();
         var pulses = new List<int>();
-        for (int frame = 0; frame < 60; frame++) if (Tick()) pulses.Add(frame);
+        for (int frame = 0; frame < 60; frame++) {
+            if (Tick()) pulses.Add(frame);
+            Check(beam.CanDamage() == true, "A fresh NPC can be hit between payments");
+        }
         Check(pulses.SequenceEqual(new[] { 0, 10, 20, 30, 40, 50 }), "Production fire AI emits six ten-frame pulses");
-        Check(Math.Abs(magic.MagicPoint - 20f) < .0001f, "Fire still spends ten mana per second");
+        Check(Math.Abs(magic.MagicPoint - (startingMana - pulses.Count * entry.ManaCost)) < .0001,
+            "Fire spends the configured mana cost per pulse");
     }
 
     void CheckWaterBlocking()
@@ -364,5 +406,5 @@ sealed partial class Checks : Game
         }
     }
 
-    protected override void Draw(GameTime gameTime) => Exit();
+    protected override void Draw(GameTime gameTime) => AssertHidden();
 }

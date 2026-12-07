@@ -27,6 +27,66 @@ internal static class FireTornadoShell
         return new(Radiance, Coverage * pulse * pulse * pulse);
     }
 
+    static float RingStartScale => .82f;
+    static Vector2 RingDissolveRange => new(.72f, .23f);
+    static Vector3 RingEmbers => new(1.65f, .32f, .055f);
+    static Vector3 RingFlame => new(3.5f, 1.15f, .22f);
+    static Vector2 BeatPeriodTicks => new(30f, 18f);
+    static float EchoPhase => .39f;
+    static float EchoStrength => .52f;
+    static float BeatWidth => .32f;
+    // 相对于当帧环面的尺寸倍率，依次为最小、最大。主拍横向撑开、纵向压低。
+    static Vector2 RingWidthRange => new(.90f, 1.12f);
+    static Vector2 RingHeightRange => new(.94f, 1.18f);
+    // 环心相对施法锚点的最大抖幅（世界像素），X 为左右，Y 为上下。
+    static Vector2 RingShakePixels => new(7f, 11f);
+    static float TremorPeriodTicks =>1.8f;
+
+    static float BeatLobe(float phase)
+    {
+        float wave = global::System.MathF.Sin(MathHelper.Pi * MathHelper.Clamp(phase / BeatWidth, 0, 1));
+        return wave * wave;
+    }
+
+    static void PulseRing(int frame, int duration, float gather, ref Vector2 scale, ref Vector2 offset)
+    {
+        float age = duration + frame;
+        var period = BeatPeriodTicks;
+        // 对线性增加的拍频积分，让加速过程保持连续相位。
+        float cycles = age * MathHelper.Lerp(1 / period.X, 1 / period.Y, .5f * age / duration);
+        float phase = cycles - global::System.MathF.Floor(cycles);
+        float beat = BeatLobe(phase) + EchoStrength * BeatLobe(phase - EchoPhase);
+        float tremorPhase = MathHelper.TwoPi * age / TremorPeriodTicks
+            + global::System.MathF.Sin(MathHelper.TwoPi * cycles);
+        float settle = MathHelper.SmoothStep(0, 1, -frame / (float)FireTornadoOpening.FlashLead - 1);
+        float strength = gather * settle;
+        beat = MathHelper.Clamp(beat, 0, 1);
+        var width = RingWidthRange;
+        var height = RingHeightRange;
+        scale.X *= MathHelper.Lerp(1, MathHelper.Lerp(width.X, width.Y, beat), strength);
+        scale.Y *= MathHelper.Lerp(1, MathHelper.Lerp(height.Y, height.X, beat), strength);
+        offset += RingShakePixels * strength * new Vector2(global::System.MathF.Sin(tremorPhase),
+            global::System.MathF.Cos(tremorPhase + MathHelper.TwoPi * phase));
+    }
+
+    internal readonly record struct RingFrame(Vector2 Offset, Vector2 Scale, Vector4 Ink, float Dissolve);
+
+    internal static RingFrame Ring(int frame, int duration, float height)
+    {
+        float gather = MathHelper.SmoothStep(0, 1, 1 + frame / (float)duration);
+        float pulse = FireTornadoOpening.Exposure(frame);
+        float size = Size * Rise(frame) * MathHelper.Lerp(RingStartScale, 1, gather);
+        var offset = new Vector2(0, 400 - height * 150) * size;
+        var scale = new Vector2(1.5f, height) * size;
+        if (frame >= 0) return new(offset, scale, Ink(frame), 0);
+
+        PulseRing(frame, duration, gather, ref scale, ref offset);
+        var embers = new Vector4(Vector3.Lerp(RingEmbers, RingFlame, gather), Coverage * gather);
+        var ink = Vector4.Lerp(embers, new Vector4(Radiance, Coverage), pulse * pulse * pulse);
+        float dissolve = MathHelper.Lerp(RingDissolveRange.X, RingDissolveRange.Y, gather) * (1 - pulse);
+        return new(offset, scale, ink, dissolve);
+    }
+
     internal static TornadoLayer Body(Texture2D wind, int frame, Vector4 ink) =>
         new(wind, Color.White, MantleScale * (Size * Rise(frame)))
         { Tilt = 1, Additive = true, EffectColor = ink };

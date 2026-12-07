@@ -217,7 +217,7 @@ public abstract class ElainaAction :AnimAction
         owner.itemRotation = toward.ToRotation();//武器朝向
     }
  
-    internal void SubmitActionVisuals(ActionModPlayer actionPlayer, int? visualFrame = null)
+    internal void SubmitActionVisuals(ActionModPlayer actionPlayer, int? visualFrame = null, Color? slashTint = null)
     {
         // CacheProjDraws runs before the projectile Bloom queue is consumed and before player drawing.
         int actionFrame = visualFrame ?? actionPlayer.CurrentActionFrame;
@@ -228,7 +228,7 @@ public abstract class ElainaAction :AnimAction
         {
             if (node is SlashTrailActionNode trail && node.IsActive(actionFrame))
             {
-                SubmitTrail(trail.CaptureTrail(actionPlayer, node.GetProgress(actionFrame)));
+                SubmitTrail(trail.CaptureTrail(actionPlayer, node.GetProgress(actionFrame), slashTint));
             }
         }
 

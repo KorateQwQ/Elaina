@@ -37,8 +37,6 @@ namespace 伊蕾娜
         public float 掉落帽子 = 0;
         public static bool water = true;
         public static bool MissileCamera = true;
-        private int test = 10086;
-        float testrotation = 0;
         public bool sittingmount = false;
         public bool BecomeAnimal = false;
         public int CritterID = NPCID.GoldBunny;
@@ -78,71 +76,6 @@ namespace 伊蕾娜
             PlayOnlyIfFocused = true,
         };
         
-        public void 判定动作状态()
-        {
-            /*Player.GetModPlayer<Homura.Manager.人物modplayer>().Homura = false;
-            Player.GetModPlayer<Homura.Manager.人物modplayer>().Mahua = false;
-            Player.GetModPlayer<Homura.Manager.蓝量modplayer>().BlockMana = 0;
-            Player.GetModPlayer<Homura.UI.SoulGemModPlayer>().Soul = 0;*/
-
-            if (Elaina && !Player.dead)
-            {
-                Player.legPosition = new Vector2(0, 0);
-
-                if (Player.bodyFrame.Y >= 56 && Player.bodyFrame.Y < 392 && Player.legFrame.Y >= 392)//正在跑步的同时手里持有物品
-                {
-
-                    if (Player.bodyFrame.Y < 392)
-                    {
-                        if (Player.direction > 0)
-                        {
-                            Player.legPosition = new Vector2(-3, 0);
-                        }
-                        else
-                        {
-                            Player.legPosition = new Vector2(3, 0);
-                        }
-                    }
-                }
-                if (Player.legFrame.Y >= 392)
-                {
-                    test++;
-                    if (Player.legFrame.Y != testrotation)
-                    {
-                        float v = Math.Abs(Player.velocity.X);
-                        int vgap = (int)MathHelper.Lerp(10, 2, v / 7);
-                        if (test < vgap)
-                        {
-                            if (Player.legFrame.Y == 392)
-                            {
-                                Player.legFrame.Y = 1064;
-                            }
-                            else
-                            {
-                                Player.legFrame.Y -= 56;
-                            }
-                            if (Player.bodyFrame.Y >= 392)
-                            {
-                                if (Player.bodyFrame.Y == 392)
-                                {
-                                    Player.bodyFrame.Y = 1064;
-                                }
-                                else
-                                {
-                                    Player.bodyFrame.Y -= 56;
-                                }
-                            }
-
-                        }
-                        else
-                        {
-                            test = 0;
-                            testrotation = Player.legFrame.Y;
-                        }
-                    }
-                }
-            }
-        }
         public override IEnumerable<Item> AddStartingItems(bool mediumCoreDeath)
         {
             if (Elaina)

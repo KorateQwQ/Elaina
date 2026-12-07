@@ -68,7 +68,7 @@ internal sealed class FireTornadoOpeningDrawing(GraphicsDevice device, Texture2D
         if (age >= duration) return;
         tailEffect.CurrentTechnique = tailEffect.Techniques["Tail"];
         tailEffect.Parameters["Transform"].SetValue(projection);
-        tailEffect.Parameters["TailEmissionGain"].SetValue(FireTornadoOpening.GatherGain(age / (float)duration));
+        tailEffect.Parameters["TailEmissionGain"].SetValue(new Vector3(FireTornadoOpening.TailBrightness));
         device.Textures[0] = glow;
         device.BlendState = BlendState.AlphaBlend;
         device.SamplerStates[0] = SamplerState.LinearClamp;

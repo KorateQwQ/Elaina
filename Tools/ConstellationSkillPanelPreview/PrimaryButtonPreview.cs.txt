@@ -42,12 +42,12 @@ internal static class PrimaryButtonPreview
             var state = Fixtures.State(true);
             state.Select(nameof(MagicMissileSkill));
             伊蕾娜.ElainaModSkills.ElainaSkillModPlayer.SkillModPlayer.SkillPoint = 1000;
-            if (equipped) Check(state.Equip(), "Equip fixture before repeated upgrades");
+            if (equipped) Check(state.Equip(0), "Equip fixture before repeated upgrades");
             string loadoutKind = equipped ? "unequip" : "equip";
             var initial = ConstellationDetail.Pills(state);
             var upgradeArea = ConstellationDetail.PillArea(initial.Single(p => p.Kind == "upgrade"));
             var loadoutArea = ConstellationDetail.PillArea(initial.Single(p => p.Kind == loadoutKind));
-            string slotBefore = state.Slots[state.TargetSlot];
+            string slotBefore = state.Slots[0];
             int maximum = state.MaxLevel(state.Selected).Value;
             // Keep clicking the same point beyond max level, as in the reported accidental equip/unequip.
             for (int click = 0; click < maximum + 3; click++)
@@ -64,7 +64,7 @@ internal static class PrimaryButtonPreview
                     Check(state.Upgrade(state.Selected), $"{loadoutKind}/{click}: upgrade succeeds");
                 }
             }
-            Check(state.Level(state.Selected) == maximum && state.Slots[state.TargetSlot] == slotBefore,
+            Check(state.Level(state.Selected) == maximum && state.Slots[0] == slotBefore,
                 $"{loadoutKind}: repeated upgrades reach max without changing equipment");
             var final = ConstellationDetail.Pills(state);
             int right = ConstellationDetail.PillAt(final, new Vector2(loadoutArea.Center.X, loadoutArea.Center.Y));

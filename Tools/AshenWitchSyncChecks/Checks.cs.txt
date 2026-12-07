@@ -141,7 +141,9 @@ static class Checks
         At(-1); Sync(0).Load(); // Real KLModPlayer RPC instance registration.
         using var sendHook = new Hook(typeof(ModPacket).GetMethod(nameof(ModPacket.Send))!, (Action<ModPacket, int, int>)Capture);
 
-        At(0); Learn(0, true); LearnBarrier(0, true); var owner0 = Witch(0); Sync(0).OnEnterWorld(); Pump();
+        At(0); Learn(0, true); LearnBarrier(0, true);
+        Skills(0).UnlockSkill(Skill.NewSkill(typeof(NextPageSkill), mod));
+        var owner0 = Witch(0); Sync(0).OnEnterWorld(); Pump();
         At(-1); Check(!ReferenceEquals(owner0, Witch(0)), "Server owns an independent skill instance"); Stats(0, true, true);
         At(1); Learn(1, false); LearnBarrier(1, true); Sync(1).OnEnterWorld(); Pump();
         foreach (int endpoint in worlds.Keys)
@@ -149,6 +151,8 @@ static class Checks
             At(endpoint); Stats(0, true, true); Stats(1, true, false);
             BarrierState(0, true); BarrierState(1, false);
             Check(Skills(0).HasUnlockedSkill<MagicBarrierSkill>(), "Owner 0's shield is broadcast");
+            Check(Skills(0).TryGetUnlockedModSkill(out NextPageSkill page) && page.IsEnabled
+                && !Skills(1).HasUnlockedSkill<NextPageSkill>(), "Story unlock and toggle belong to the player who learned it");
             Check(Skills(1).HasUnlockedSkill<MagicBarrierSkill>(), "Shield is synchronized even when its prerequisite is disabled");
         }
         At(0); Check(ReferenceEquals(owner0, Witch(0)), "ClientToAll does not replace the owner's skill");

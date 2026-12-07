@@ -62,12 +62,14 @@ public sealed partial class ConstellationSkillPanel : BaseBody
     private static readonly Rectangle Sky = new(26, 150, 727, 558);
     private const int WorldWidth = 727, WorldHeight = 550;
     private static readonly string[] SlotKeys = ConstellationState.SlotLabels;
-    private const int SlotLeft = 99, SlotTop = 741, SlotSize = 42, SlotStride = 48;
+    private const int SlotLeft = 99, SlotTop = 741, SlotSize = ConstellationEquipPicker.SlotSize, SlotStride = ConstellationEquipPicker.SlotStride;
     private const float SlotHoldSeconds = .3f;
     private int _slotPress = -1, _slotDropTarget = -1;
     private float _slotPressAt;
     private Vector2 _slotPressPoint;
     private bool _slotDragging, _slotClickHandled;
+    private readonly ConstellationEquipPicker _equipPicker = new();
+    private bool _escapeHandled;
 
     public ConstellationSkillPanel() { Enabled = false; }
 
@@ -163,7 +165,16 @@ public sealed partial class ConstellationSkillPanel : BaseBody
         }
         Button(new Rectangle(1032, 21, 42, 42), Close, DrawCloseButton);
         InitializeLayoutEditor();
-
+        LeftMouseDown += (_, e) =>
+        {
+            if (_equipPicker.IsOpen && e.Source == this)
+                _equipPicker.Press(Design(e.MousePosition), _state.SlotCount);
+        };
+        LeftMouseClick += (_, e) =>
+        {
+            if (_equipPicker.IsOpen && e.Source == this && _equipPicker.Click(Design(e.MousePosition), _state))
+                DenyCooldown();
+        };
     }
 
     private PaintView Button(Rectangle area, Action click, Action<bool> paint, string tooltip = null, Func<bool> visible = null, Func<string> dynamicTooltip = null)
@@ -198,7 +209,6 @@ public sealed partial class ConstellationSkillPanel : BaseBody
     {
         // A finished drag also ends on a click; the drop already handled it.
         if (_slotClickHandled) { _slotClickHandled = false; return; }
-        _state.TargetSlot = slot;
         if (_state.Find(_state.Slots[slot]) is { } node) Select(node.id);
     }
 
@@ -221,7 +231,7 @@ public sealed partial class ConstellationSkillPanel : BaseBody
         if (!dragged || to == from) return;
         _slotClickHandled = true;
         if (to < 0) return;
-        if (_state.MoveSlot(from, to)) _state.TargetSlot = to;
+        _state.MoveSlot(from, to);
     }
 
     private void UpdateSlotDrag(bool suspended)
@@ -308,6 +318,7 @@ public sealed partial class ConstellationSkillPanel : BaseBody
         {
             _refreshTimer = .25f;
             _state.Refresh();
+            _equipPicker.Validate(_state);
             _ancestors = _state.Ancestors();
             int stamp = _state.DetailStamp();
             if (_detailStamp != stamp) { _detailStamp = stamp; InvalidateDetail(false); }
@@ -331,12 +342,16 @@ public sealed partial class ConstellationSkillPanel : BaseBody
         _draw.Transform = Main.UIScaleMatrix;
         if (_draw.Device != _detailDevice) { _detailDevice = _draw.Device; InvalidateDetail(false); }
         if (_detailDirty) RefreshDetail();
-        if (Main.hasFocus && Main.keyState.IsKeyDown(Keys.Escape) && Main.oldKeyState.IsKeyUp(Keys.Escape))
+        if (Main.keyState.IsKeyUp(Keys.Escape)) _escapeHandled = false;
+        if (!_escapeHandled && Main.hasFocus && Main.keyState.IsKeyDown(Keys.Escape) && Main.oldKeyState.IsKeyUp(Keys.Escape))
         {
-            if (Editing) CancelLayoutEdit();
+            _escapeHandled = true;
+            if (_equipPicker.IsOpen) _equipPicker.Close();
+            else if (Editing) CancelLayoutEdit();
             else Close();
         }
         bool suspended = !Main.hasFocus || !Enabled || !IsInteractable || !_book.IsOpen;
+        if (suspended) _equipPicker.Close();
         if (suspended && !_inputSuspended) StopDragging(false);
         _inputSuspended = suspended;
         UpdateSlotDrag(suspended);
@@ -390,6 +405,7 @@ public sealed partial class ConstellationSkillPanel : BaseBody
     }
     private void Select(string id)
     {
+        _equipPicker.Close();
         bool changed = _state.Selected != id;
         _state.Select(id);
         _state.MarkSeen(id);
@@ -447,6 +463,7 @@ public sealed partial class ConstellationSkillPanel : BaseBody
     }
     private void Close()
     {
+        _equipPicker.Close();
         if (_state != null) _state.ForgetArmed = null;
         _layoutEditor?.Cancel();
         StopDragging();
@@ -457,9 +474,11 @@ public sealed partial class ConstellationSkillPanel : BaseBody
 
     private void CloseImmediately()
     {
+        _equipPicker.Close();
         if (_state != null) _state.ForgetArmed = null;
         _layoutEditor?.Cancel();
         _draw?.ClearToggleAnimations();
+        _escapeHandled = false;
         _butterfly.Reset();
         _nodeFx.Reset();
         _sky.Reset();
@@ -501,7 +520,10 @@ public sealed partial class ConstellationSkillPanel : BaseBody
                 return;
             // The slot bar already reflects loadout changes, so they are not announced.
             case "unequip": if (!_state.ClearSlot()) DenyCooldown(); return;
-            case "equip": if (!_state.Equip()) DenyCooldown(); return;
+            case "equip":
+                StopDragging();
+                _equipPicker.Open(_state);
+                return;
             case not "learn": return;
         }
         var before = _state.Skills.Where(_state.Discovered).Select(s => s.id).ToHashSet();
@@ -537,6 +559,12 @@ public sealed partial class ConstellationSkillPanel : BaseBody
         base.DrawChildren(gameTime, spriteBatch);
         DrawRuleOrnaments();
         DrawSlotDrag();
+        if (_equipPicker.IsOpen)
+        {
+            _tooltip = null;
+            _tooltipTerm = null;
+            DrawEquipPicker(Design(Main.MouseScreen));
+        }
         if (_toastLife > 0)
         {
             float alpha = Math.Min(1, _toastLife * 3);
@@ -859,14 +887,36 @@ public sealed partial class ConstellationSkillPanel : BaseBody
         }
     }
 
-    private void DrawSlot(int slot, bool hover)
+    private void DrawEquipPicker(Vector2 pointer)
+    {
+        int count = _state.SlotCount;
+        var bounds = ConstellationEquipPicker.Bounds(count);
+        int pad = ConstellationEquipPicker.Padding;
+        int hovered = ConstellationEquipPicker.Hit(pointer, count);
+        _draw.Box(0, 0, DesignWidth, DesignHeight, Color.Black * .36f);
+        _draw.Box(bounds.X, bounds.Y, bounds.Width, bounds.Height, new Color(33, 29, 46));
+        _draw.SurfacePatch(bounds.X, bounds.Y, bounds.Width, bounds.Height);
+        _draw.Frame(bounds.X, bounds.Y, bounds.Width, bounds.Height, SerifLabel * .7f);
+        string occupant = hovered >= 0 ? _state.Slots[hovered] : null;
+        float room = bounds.Width - pad * 2;
+        float titleWidth = occupant == null ? room : room * .55f;
+        _draw.FittedText(LocalizeUI("ChooseEquipSlot", _state.Current.name), bounds.X + pad, bounds.Y + 11,
+            titleWidth, 15, Ink, serif: true);
+        if (occupant != null)
+            _draw.FittedText(LocalizeUI("ReplaceSlottedSkill", _state.Find(occupant)?.name ?? LocalizeUI("OtherSkill")),
+                bounds.Right - pad, bounds.Y + 13, room - titleWidth - pad, 12, SerifLabel, 1);
+        for (int slot = 0; slot < count; slot++)
+            DrawSlot(slot, slot == hovered, ConstellationEquipPicker.SlotArea(slot, bounds));
+    }
+
+    private void DrawSlot(int slot, bool hover, Rectangle? pickerArea = null)
     {
         var d = _draw;
         // Only the drawing shakes; the slot's hit area stays put.
-        float x = SlotLeft + slot * SlotStride + (_deny.Slot == slot ? _deny.SnappedOffset(d.Device) : 0);
-        float y = SlotTop;
+        float x = (pickerArea?.X ?? (SlotLeft + slot * SlotStride)) + (_deny.Slot == slot ? _deny.SnappedOffset(d.Device) : 0);
+        float y = pickerArea?.Y ?? SlotTop;
         var center = new Vector2(x + SlotSize / 2f, y + SlotSize / 2f);
-        bool selected = _state.TargetSlot == slot;
+        bool selected = pickerArea.HasValue ? hover : _state.EquippedSlot == slot;
         bool lifted = _slotDragging && _slotPress == slot, dropTarget = _slotDragging && _slotDropTarget == slot && !lifted;
         var gold = new Color(227, 193, 141);
         if (selected || dropTarget)
@@ -899,7 +949,7 @@ public sealed partial class ConstellationSkillPanel : BaseBody
         d.SlotLabel(SlotKeys[slot], x, y - 6, 9, selected || dropTarget ? gold
             : hover && !_slotDragging ? new Color(240, 192, 222) : new Color(222, 166, 200));
         if (selected) d.CrossStar(new Vector2(center.X, y + SlotSize + 2), new Vector2(8.5f), gold, .5f);
-        if (hover && !_slotDragging) RequestTooltip(id == null ? LocalizeUI("EmptySlot", SlotKeys[slot]) : $"{SlotKeys[slot]} · {_state.Find(id)?.name ?? LocalizeUI("OtherSkill")} · Lv. {_state.Level(id)}"
+        if (hover && !pickerArea.HasValue && !_slotDragging) RequestTooltip(id == null ? LocalizeUI("EmptySlot", SlotKeys[slot]) : $"{SlotKeys[slot]} · {_state.Find(id)?.name ?? LocalizeUI("OtherSkill")} · Lv. {_state.Level(id)}"
             + (_state.Availability(id).Ok ? "" : " · " + _state.Availability(id).Reason) + "\n" + LocalizeUI("SlotHint"),
             new Rectangle((int)x, (int)y, SlotSize, SlotSize), "slot:" + slot);
     }
@@ -918,7 +968,6 @@ public sealed partial class ConstellationSkillPanel : BaseBody
 
     private void DrawLoadoutCaption()
     {
-        // The target slot is shown by its gold frame; the caption only counts what is equipped.
         var d = _draw;
         d.Spark(new Vector2(38, 749.5f), 12, SerifLabel);
         d.FittedText(LocalizeUI("Equip"), 49, 743, SlotLeft - 57, 13, SerifLabel, serif: true, spacing: 2);

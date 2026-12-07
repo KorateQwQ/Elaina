@@ -9,13 +9,14 @@ using Terraria.DataStructures;
 using Terraria.ID;
 using 伊蕾娜.ElainaActions;
 using 伊蕾娜.ElainaModSkills.Skills.Ice;
+using 伊蕾娜.ElainaModSkills.Skills.Fire;
 using GameMain = Terraria.Main;
 
 static partial class Checks
 {
     sealed class ShardbindPosePreview : Game
     {
-        delegate void DrawStar(ref PlayerDrawSet draw, Vector2 center, float progress);
+        delegate void DrawStar(ref PlayerDrawSet draw, Vector2 center, float progress, Color? tint);
         readonly Player player;
         public bool Exported { get; private set; }
 
@@ -61,6 +62,9 @@ static partial class Checks
             var submit = typeof(ElainaAction).GetMethod("SubmitActionVisuals", All)!;
             var points = typeof(ElainaTrailSnapshot).GetField("points", All)!;
             var color = typeof(ElainaTrailSnapshot).GetField("color", All)!;
+            var anchor = typeof(ElainaTrailSnapshot).GetField("attachPoint", All)!;
+            bool capturingFire = false;
+            Color fireTint = ElainaTrailVisualStyle.FireWandColor;
             var sample = typeof(ElainaAction).GetMethod("UpdateWandTrail", All)!;
             Vector2[] trail = [];
             Vector2[] motion = [];
@@ -68,30 +72,35 @@ static partial class Checks
             using var captureTrail = new Hook(typeof(ElainaTrailSnapshot).GetMethod("RequestDraw")!,
                 (ElainaTrailSnapshot snapshot, float opacity) => {
                     var vertices = (Vector2[])points.GetValue(snapshot)!;
-                    if ((Color)color.GetValue(snapshot)! == ElainaTrailVisualStyle.DefaultWandTrailColor) motion = vertices;
+                    if (capturingFire) Check((Color)color.GetValue(snapshot)! == fireTint, "Fire wand trail tint");
+                    if ((Vector2)anchor.GetValue(snapshot)! == Vector2.Zero) motion = vertices;
                     else trail = vertices;
                 });
             using var captureStar = new Hook(typeof(ElainaTrailVisualStyle).GetMethod("DrawDefaultStar")!,
-                (DrawStar)((ref PlayerDrawSet draw, Vector2 center, float progress) => star = (center, progress)));
+                (DrawStar)((ref PlayerDrawSet draw, Vector2 center, float progress, Color? tint) => {
+                    Check(tint == (capturingFire ? fireTint : (Color?)null), "Wand star follows cast tint");
+                    star = (center, progress);
+                }));
 
             (DrawData Wand, Vector2[] Trail, (Vector2, float)? Star, Vector2[] Motion) Capture(ElainaAction clip, ActionModPlayer actor, int frame)
             {
                 var draw = new PlayerDrawSet { DrawDataCache = new List<DrawData>() };
                 trail = []; motion = []; star = null;
-                submit.Invoke(clip, [actor, frame]);
+                capturingFire = clip is Action_FireTornado;
+                submit.Invoke(clip, [actor, frame, null]);
                 clip.Draw(actor, ref draw, frame, clip.GetProgress(frame), ActionDrawLayerType.OverPlayer);
                 clip.Draw(actor, ref draw, frame, clip.GetProgress(frame), ActionDrawLayerType.UnderArm);
                 return (draw.DrawDataCache.Single(), trail, star, motion);
             }
 
             var advance = typeof(ActionModPlayer).GetMethod("UpdateCurrentAction", All)!;
-            void DrawTrace(Vector2[] vertices, Vector2 offset)
+            void DrawTrace(Vector2[] vertices, Vector2 offset, Color? tint = null)
             {
                 for (int i = 1; i < vertices.Length; i++)
                 {
                     Vector2 delta = vertices[i] - vertices[i - 1];
                     if (delta == Vector2.Zero) continue;
-                    batch.Draw(pixel, offset + vertices[i - 1], null, new Color(176, 48, 153),
+                    batch.Draw(pixel, offset + vertices[i - 1], null, tint ?? new Color(176, 48, 153),
                         MathF.Atan2(delta.Y, delta.X), Vector2.Zero, new Vector2(delta.Length(), 1.5f), SpriteEffects.None, 0);
                 }
             }
@@ -199,6 +208,70 @@ static partial class Checks
             GraphicsDevice.SetRenderTarget(null);
             using var png = File.Create(Path.Combine(rootDirectory, ".vissandbox/ice-cycle-checks/shardbind-wand.png"));
             sheet.SaveAsPng(png, sheet.Width, sheet.Height);
+
+            using var fireSheet = new RenderTarget2D(GraphicsDevice, 6 * cell * scale, cell * scale);
+            GraphicsDevice.SetRenderTarget(fireSheet);
+            GraphicsDevice.Clear(new Color(160, 173, 190));
+            batch.Begin(SpriteSortMode.Deferred, BlendState.AlphaBlend, SamplerState.PointClamp,
+                DepthStencilState.None, RasterizerState.CullNone, null, Matrix.CreateScale(scale));
+            var fire = new Action_FireTornado();
+            const int fireToken = 50;
+            typeof(ActionModPlayer).GetMethod("StartActionLocal", All)!.Invoke(actions, [fire, true, 0f, fireToken]);
+            var tornado = Attach(new FireTornado());
+            int gather = (int)typeof(Action_FireTornado).GetProperty("GatherTicks", All)!.GetValue(fire)!;
+            tornado.SetDefaults();
+            tornado.Projectile.velocity = Vector2.UnitX * 2;
+            int[] fireSamples = [12, 24, gather - 1, gather, gather + 5, gather + 14];
+            Vector2 launch = default;
+            bool wasServer = GameMain.dedServ;
+            GameMain.dedServ = true;
+            for (int frame = 0; frame < fire.TotalFrame; frame++)
+            {
+                player.direction = frame < 35 || frame > gather ? 1 : -1;
+                player.position += new Vector2(frame > gather ? 9 : -3, frame % 8 - 4);
+                referencePlayer.position = player.position;
+                referencePlayer.direction = frame < 35 ? 1 : -1;
+                advance.Invoke(actions, null);
+                if (frame == 0) continue;
+                sample.Invoke(fire, null);
+                int pose = frame < gather ? Math.Min(24, frame) : 25 + frame - gather;
+                reference.Update(referenceActions, pose, reference.GetProgress(pose));
+                Check(player.compositeFrontArm.Equals(referencePlayer.compositeFrontArm),
+                    "Fire wand reaches its scheduled pose before the projectile runs");
+                tornado.AI();
+                if (frame <= gather)
+                {
+                    var expected = player.MountedCenter + new Vector2(148 * referencePlayer.direction, -58 * player.gravDir);
+                    Check(tornado.Projectile.Center == expected, "Fire opening stays in front through launch");
+                    launch = expected;
+                }
+                Check(tornado.ShouldUpdatePosition() == (frame >= gather), "Free flight starts at the blast");
+                if (frame >= gather)
+                {
+                    Check(tornado.Projectile.Center == launch + tornado.Projectile.velocity * (frame - gather),
+                        "Released tornado keeps world trajectory after caster reverses");
+                    tornado.Projectile.position += tornado.Projectile.velocity;
+                }
+                var actual = Capture(fire, actions, frame);
+                var original = Capture(reference, referenceActions, pose);
+                Check(player.compositeFrontArm.Equals(referencePlayer.compositeFrontArm) && actual.Wand.Equals(original.Wand),
+                    "Fire cast follows original grip, angle and arm stretch");
+                Check(actual.Star.HasValue && actual.Star == original.Star, "Fire wand star follows slash pose");
+                if (pose >= 29) Check(actual.Trail.SequenceEqual(original.Trail), "Fire downstroke uses original arc");
+                int column = Array.IndexOf(fireSamples, frame);
+                if (column < 0) continue;
+                CheckHidden();
+                var at = new Vector2((column + .5f) * cell, cell * .5f);
+                actual.Wand.position += at - player.MountedCenter;
+                DrawTrace(actual.Trail, at, fireTint);
+                DrawTrace(actual.Motion, at - player.MountedCenter, fireTint);
+                actual.Wand.Draw(batch);
+            }
+            GameMain.dedServ = wasServer;
+            batch.End();
+            GraphicsDevice.SetRenderTarget(null);
+            using var firePng = File.Create(Path.Combine(rootDirectory, ".vissandbox/ice-cycle-checks/fire-tornado-wand.png"));
+            fireSheet.SaveAsPng(firePng, fireSheet.Width, fireSheet.Height);
             Exported = true;
         }
     }

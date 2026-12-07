@@ -114,9 +114,10 @@ public class ShardbindSkill : ElainaSkill
         Vector2 aimDirection = (targetWorldPosition - player.MountedCenter).SafeNormalize(Vector2.UnitX * (player.direction == 0 ? 1 : player.direction));
 
         var actions = player.GetModPlayer<ActionModPlayer>();
-        AnimAction animAction = new Action_Shardbind()
-            .AddNode(new ShootActionNode(
-                Action_Shardbind.SpawnFrame,
+        bool instant = quickCastTarget != null && AshenWitch.NextPageSkill.HasPage(player);
+        AnimAction animAction = instant ? new Action_NextPageCast() : new Action_Shardbind();
+        animAction.AddNode(new ShootActionNode(
+                instant ? 0 : Action_Shardbind.SpawnFrame,
                 ModContent.ProjectileType<ShardbindProj>(),
                 _ => target.active ? target.Center : targetWorldPosition,
                 GetConfiguredDamage(hitCount: 1),
@@ -126,7 +127,7 @@ public class ShardbindSkill : ElainaSkill
                 {
                     ConfigureBuildup(projectile, KL.DamageSystem.ElementType.Ice, buildup);
                     var controller = (ShardbindProj)projectile.ModProjectile;
-                    controller.CastActionToken = actions.CurrentActionToken;
+                    controller.CastActionToken = instant ? 0 : actions.CurrentActionToken;
                     controller.BindTarget(target, selectedSpawnSerial);
                 }));
 
@@ -135,5 +136,5 @@ public class ShardbindSkill : ElainaSkill
             interruptCurrentAction: quickCastTarget != null, rotation: startRotation);
     }
 
-    protected override object[] SkillDescriptionArgs => [SkillValueText.Damage(GetConfiguredDamage(hitCount: 1), SkillValueKind.Ice), SkillHitBalance.ShardbindFinalBuildup, (SkillHitBalance.ShardbindWetDamageMultiplier - 1f) * 100f, KL.DamageSystem.ElementalStatusRules.WetToFreezeBuildupMultiplier];
+    protected override object[] SkillDescriptionArgs => [SkillValueText.Damage(GetConfiguredDamage(hitCount: 1), SkillValueKind.Ice), SkillHitBalance.ShardbindFinalBuildup, (SkillHitBalance.ShardbindWetDamageMultiplier - 1f) * 100f];
 }

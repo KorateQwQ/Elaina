@@ -226,7 +226,10 @@ public sealed class Action_IceCone : ElainaAction
             {
                 projectile.GetGlobalProjectile<ElementalGlobalProjectile>().InfusionElement = new(ElementType.Ice, buildup);
                 if (frozenTarget != null && projectile.ModProjectile is IceConeProj cone)
+                {
                     cone.LockOn(frozenTarget);
+                    cone.PursuesTarget = ElainaModSkills.Skills.AshenWitch.NextPageSkill.HasPage(owner);
+                }
             });
     }
 
@@ -339,7 +342,8 @@ public sealed class Action_IceCone : ElainaAction
         if (ending || owner.whoAmI != Main.myPlayer)
             return;
 
-        frozenTarget = IceConeTargetSystem.ResolveFrozenTarget();
+        frozenTarget = ElainaModSkills.Skills.AshenWitch.NextPageSkill.HasPage(owner) && QuickCastTarget is { } marked
+            ? marked : IceConeTargetSystem.ResolveFrozenTarget();
         worldAimRotation = ((frozenTarget?.Center ?? Main.MouseWorld) - owner.MountedCenter).ToRotation();
         if (Main.netMode == Terraria.ID.NetmodeID.SinglePlayer)
             return;

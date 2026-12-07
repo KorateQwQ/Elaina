@@ -51,12 +51,11 @@ public class WindSlashSkill : ElainaSkill
         return base.OnCast(source);
     }
 
-    internal static string DiffusionDescription => Terraria.Localization.Language.GetTextValue("Mods.伊蕾娜.SkillInfo.Snippets.WindDiffusion",
-        KL.DamageSystem.ElementalStatusRules.WindDiffusionPoints);
+    protected override DamageClass SkillDamageClass => ModContent.GetInstance<KL.DamageSystem.ElementalDamageClass.WindDamage>();
 
     protected override object[] SkillDescriptionArgs => new object[]
     {
-        SkillValueText.Damage(GetConfiguredDamage(), SkillValueKind.Magic),
-        DiffusionDescription,
+        SkillValueText.Damage(GetConfiguredDamage(), SkillValueKind.Wind),
+        SkillHitBalance.WindSlashBuildup,
     };
 }

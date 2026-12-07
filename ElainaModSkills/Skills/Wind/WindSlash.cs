@@ -91,6 +91,7 @@ public class WindSlash : ElainaBasicProjectile
         // 每道风刃对同一敌人只结算一次，与配置中单次命中的伤害预算一致
         Projectile.localNPCHitCooldown = -1;
         base.SetDefaults();
+        Projectile.DamageType = ModContent.GetInstance<KL.DamageSystem.ElementalDamageClass.WindDamage>();
     }
 
     public override void ModifyHitNPC(NPC target, ref NPC.HitModifiers modifiers)

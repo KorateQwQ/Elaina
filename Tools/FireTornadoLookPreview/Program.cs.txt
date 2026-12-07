@@ -390,10 +390,11 @@ sealed partial class LookPreview : Game
 
         // 背面气流圈：BehindNPCsAndTiles 层，随后画图块盖住
         bool body = (!ShowOpening || frame >= 0) && (!ShowButterflies || frame <= FireTornadoTiming.LifetimeTicks);
-        if (body || ShellVisible(frame))
+        bool openingRing = ShellBurst && frame < FireTornadoOpening.FlashTicks;
+        if (body || openingRing)
             DrawLayer("BehindNPCsAndTiles", "After", () => {
                 if (body) DrawBack(look, frame);
-                if (ShellVisible(frame)) DrawSlash(look, frame, true, shell: true);
+                if (openingRing) DrawSlash(look, frame, true, shell: true);
             });
         DrawTiles(night);
 
@@ -421,7 +422,7 @@ sealed partial class LookPreview : Game
                 if (frame < 0) FireTornadoOpening.DrawWings(butterflyDrawing,
                     projection, Center, frame + duration, duration, openingFlights);
                 if (FireTornadoOpening.Exposure(frame) > 0) DrawFront(look, frame, burstOnly: true);
-                if (ShellVisible(frame)) DrawSlash(look, frame, false, shell: true);
+                if (openingRing) DrawSlash(look, frame, false, shell: true);
                 Begin(0);
                 if (ShellVisible(frame) && !BakeShell) FireTornadoShell.DrawGlow(batch, shellAtlas, Center, frame);
             }
@@ -435,13 +436,11 @@ sealed partial class LookPreview : Game
     internal bool BakeShell;
     Texture2D shellAtlas;
     bool ShellVisible(int frame) => ShellBurst && FireTornadoOpening.Exposure(frame) > 0;
-    static float ShellSize => FireTornadoShell.Size;
     Vector4 ShellInk(int frame)
     {
         if (drawingGlowMask) return Vector4.One;
         return FireTornadoShell.Ink(frame);
     }
-    static float ShellRise(int frame) => FireTornadoShell.Rise(frame);
     Texture2D shellRingMask;
     bool drawingGlowMask;
     RenderTarget2D glowMask, glowSmall, glowScratch;
@@ -802,14 +801,16 @@ sealed partial class LookPreview : Game
         p["dualOverDissolve"].SetValue(shell ? 0 : DarkDissolve(look, slashFade));
         GraphicsDevice.Textures[1] = perlinX;
         var pass = sphere.CurrentTechnique.Passes[inner ? 3 : 2];
-        float rise = shell ? ShellRise(frame) : 1;
-        var scale = new Vector2(1.5f, slashHeight) * rise;
-        var offset = new Vector2(0, 400 - slashHeight * 150) * rise;
+        var scale = new Vector2(1.5f, slashHeight);
+        var offset = new Vector2(0, 400 - slashHeight * 150);
         if (shell)
         {
-            offset *= ShellSize;
-            p["DualAddColor"].SetValue(ShellInk(frame));
-            scale *= ShellSize;
+            float height = FrameTime(.8f, 1.8f, 30, Math.Max(frame, 1 - FireTornadoOpening.FlashLead));
+            var ring = FireTornadoShell.Ring(frame, FireTornadoOpening.GatherTicks, height);
+            offset = ring.Offset;
+            scale = ring.Scale;
+            p["DualAddColor"].SetValue(drawingGlowMask ? Vector4.One : ring.Ink);
+            p["dualAddDissolve"].SetValue(drawingGlowMask ? 0 : ring.Dissolve);
         }
         pass.Apply();
         DrawCentered(shell ? shellRingMask : windSlash, Color.White, scale, offset);

@@ -25,11 +25,8 @@ public class WaterLaser : ElainaBasicProjectile
     private int time;
     private int actionToken;
     private float manaPerPulse;
-    private int intervalFrames = 10;
-    private int pulseTimer;
-    private bool damagePulse;
+    private int manaTimer;
     private int primaryTarget = -1;
-    private readonly HashSet<int> hitNpcIndices = new();
     private readonly WaterExposureBatch waterBatch = new();
     private bool IsChanneling => Projectile.ai[0] == 1f;
 
@@ -49,8 +46,6 @@ public class WaterLaser : ElainaBasicProjectile
         Projectile.friendly = false;
         Projectile.penetrate = -1;
         Projectile.usesLocalNPCImmunity = true;
-        // 每个 NPC 部位在一个付费脉冲中只命中一次；下个脉冲清理独立免疫。
-        Projectile.localNPCHitCooldown = -1;
         maxDistance = 100;
         base.SetDefaults();
     }
@@ -59,7 +54,7 @@ public class WaterLaser : ElainaBasicProjectile
     {
         actionToken = token;
         manaPerPulse = Math.Max(0f, manaCost);
-        intervalFrames = Math.Max(1, tickInterval);
+        Projectile.localNPCHitCooldown = Math.Max(1, tickInterval);
         Projectile.netUpdate = true;
     }
 
@@ -67,7 +62,6 @@ public class WaterLaser : ElainaBasicProjectile
     {
         writer.Write(actionToken);
         writer.Write(manaPerPulse);
-        writer.Write(intervalFrames);
         base.SendExtraAI(writer);
     }
 
@@ -75,7 +69,6 @@ public class WaterLaser : ElainaBasicProjectile
     {
         actionToken = reader.ReadInt32();
         manaPerPulse = Math.Max(0f, reader.ReadSingle());
-        intervalFrames = Math.Max(1, reader.ReadInt32());
         base.ReceiveExtraAI(reader);
     }
 
@@ -103,7 +96,6 @@ public class WaterLaser : ElainaBasicProjectile
     
     public override void AI()
     {
-        damagePulse = false;
         Projectile.friendly = false;
         if (!Owner.active || Owner.dead || Owner.CCed || Owner.noItems)
         {
@@ -126,22 +118,19 @@ public class WaterLaser : ElainaBasicProjectile
             }
             if (IsChanneling)
             {
-                if (pulseTimer <= 0)
+                if (manaTimer <= 0)
                 {
                     if (!Owner.GetModPlayer<ElainaAttributeModPlayer>().ConsumeMagicPoint(manaPerPulse))
                     {
                         action.FinishChannel(Owner.GetModPlayer<ActionModPlayer>());
                         return;
                     }
-                    damagePulse = true;
-                    Projectile.friendly = true;
-                    Array.Clear(Projectile.localNPCImmunity);
-                    hitNpcIndices.Clear();
                     waterBatch.Reset();
                     Projectile.GetGlobalProjectile<ElementalGlobalProjectile>().BeginBuildupBatch();
-                    pulseTimer = intervalFrames;
+                    manaTimer = Projectile.localNPCHitCooldown;
                 }
-                pulseTimer--;
+                manaTimer--;
+                Projectile.friendly = true;
             }
         }
         time++;
@@ -170,13 +159,12 @@ public class WaterLaser : ElainaBasicProjectile
 
     public void StopChannel()
     {
-        damagePulse = false;
         Projectile.friendly = false;
         HeldInfo.IsControlling = false;
         Projectile.Kill();
     }
 
-    public override bool? CanDamage() => damagePulse && IsChanneling && HasAuthority();
+    public override bool? CanDamage() => Projectile.friendly && HasAuthority();
 
     private bool CanTargetNPC(NPC target)
     {
@@ -204,7 +192,7 @@ public class WaterLaser : ElainaBasicProjectile
 
     public override bool? CanHitNPC(NPC target)
     {
-        if (!CanTargetNPC(target) || hitNpcIndices.Contains(target.whoAmI))
+        if (!CanTargetNPC(target))
             return false;
         if (target.whoAmI == primaryTarget) return null;
         // 各个可受击部位独立检查溅射，不按 realLife 合并伤害目标。
@@ -392,11 +380,6 @@ public class WaterLaser : ElainaBasicProjectile
         base.DrawBehind(index, behindNPCsAndTiles, behindNPCs, behindProjectiles, overPlayers, overWiresUI);
     }
     
-    public override void OnHitNPC(NPC target, NPC.HitInfo hit, int damageDone)
-    {
-        hitNpcIndices.Add(target.whoAmI);
-        base.OnHitNPC(target, hit, damageDone);
-    }
 
     
     public override bool ShouldUpdatePosition()

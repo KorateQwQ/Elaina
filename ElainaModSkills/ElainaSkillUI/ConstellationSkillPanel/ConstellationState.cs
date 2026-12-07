@@ -42,7 +42,7 @@ internal sealed class ConstellationState
     internal HashSet<string> Learned { get; } = [];
     internal HashSet<string> Disabled { get; } = [];
     internal string[] Slots { get; } = new string[SlotLabels.Length];
-    internal int TargetSlot;
+    internal int EquippedSlot => Selected == null ? -1 : Array.IndexOf(Slots, Selected);
     internal int Points => _player.SkillPoint;
     internal string Selected;
     internal string Filter = "learned";
@@ -139,7 +139,6 @@ internal sealed class ConstellationState
         _player.LearnInitialSkills();
         ElainaSkillModPlayer.CurrentSkillIndex = -1;
         Refresh();
-        TargetSlot = 0;
         Selected = Skills.FirstOrDefault(s => Learned.Contains(s.id))?.id ?? Skills.FirstOrDefault()?.id;
         Filter = Status(Current);
         _player.OnSkillsUpdated();
@@ -346,26 +345,26 @@ internal sealed class ConstellationState
 
     internal bool CanEquip => IsCurrentPlayer && !EmptyFilter && Current is { Active: true }
         && IsLearned(Selected) && Current.ModSkill.CanDragInSkillPanel()
-        && TargetSlot >= 0 && TargetSlot < _player.ActiveSkill.Count && TargetSlot < Slots.Length && Slots[TargetSlot] != Selected;
+        && SlotCount > 0;
     internal bool CanUnequip => IsCurrentPlayer && !EmptyFilter && Current is { Active: true } && IsLearned(Selected)
-        && TargetSlot >= 0 && TargetSlot < _player.ActiveSkill.Count && TargetSlot < Slots.Length && Slots[TargetSlot] == Selected;
-    private int SlotCount => Math.Min(_player.ActiveSkill.Count, Slots.Length);
+        && EquippedSlot >= 0;
+    internal int SlotCount => Math.Min(_player.ActiveSkill.Count, Slots.Length);
     /// <summary>上一次装配或卸下因冷却被拒绝时，留在栏内的技能；供界面提示。</summary>
     internal Skill CooldownLocked { get; private set; }
-    internal bool Equip()
+    internal bool Equip(int slot)
     {
         CooldownLocked = null;
         Refresh();
-        if (!CanEquip) return false;
-        int source = Array.IndexOf(Slots, Selected);
-        var displaced = _player.ActiveSkill[TargetSlot];
+        if (!CanEquip || slot < 0 || slot >= SlotCount || Slots[slot] == Selected) return false;
+        int source = EquippedSlot;
+        var displaced = _player.ActiveSkill[slot];
         // Swapping keeps the occupant on the bar; replacing it from outside would unequip it.
         if (displaced != null && source < 0 && ElainaSkillModPlayer.IsUnequipLocked(displaced))
         {
             CooldownLocked = displaced;
             return false;
         }
-        KLSkillManager.EquipSkill(_player.ActiveSkill, Current.Skill, TargetSlot);
+        KLSkillManager.EquipSkill(_player.ActiveSkill, Current.Skill, slot);
         // An already-equipped skill trades places with the occupant instead of unequipping it.
         if (displaced != null && source >= 0) KLSkillManager.EquipSkill(_player.ActiveSkill, displaced, source);
         else if (displaced != null) displaced.SkillSlot = -1;
@@ -386,14 +385,17 @@ internal sealed class ConstellationState
     internal bool ClearSlot()
     {
         CooldownLocked = null;
-        if (!IsCurrentPlayer || TargetSlot < 0 || TargetSlot >= _player.ActiveSkill.Count || _player.ActiveSkill[TargetSlot] is not { } skill) return false;
+        Refresh();
+        if (!CanUnequip) return false;
+        int slot = EquippedSlot;
+        var skill = _player.ActiveSkill[slot];
         if (ElainaSkillModPlayer.IsUnequipLocked(skill))
         {
             CooldownLocked = skill;
             return false;
         }
         skill.SkillSlot = -1;
-        KLSkillManager.UnEquipSkill(_player.ActiveSkill, TargetSlot);
+        KLSkillManager.UnEquipSkill(_player.ActiveSkill, slot);
         Refresh();
         return true;
     }

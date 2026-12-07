@@ -28,11 +28,7 @@ public class FireLaser : ElainaBasicProjectile
     private float maxDistance = 1000f;
     private int actionToken;
     private float manaPerPulse;
-    private float domainDamageMultiplier = 1f;
-    private int intervalFrames = 10;
-    private int pulseTimer;
-    // 本次付费脉冲已提交附着的元素主体；多体节只由首个命中部位提交，不影响各部位伤害。
-    private bool damagePulse;
+    private int manaTimer;
     private bool IsChanneling => Projectile.ai[0] == 1f;
     private Vector2[] windPoints;
     private Vector2[] windPoints2;
@@ -63,18 +59,15 @@ public class FireLaser : ElainaBasicProjectile
         Projectile.friendly = false;
         Projectile.penetrate = -1;
         Projectile.usesLocalNPCImmunity = true;
-        // 每个 NPC 部位在一个付费脉冲中只命中一次；下个脉冲清理独立免疫。
-        Projectile.localNPCHitCooldown = -1;
         maxDistance = 100;
         base.SetDefaults();
     }
 
-    public void BindAction(int token, float manaCost, int tickInterval, float domainMultiplier = 1f)
+    public void BindAction(int token, float manaCost, int tickInterval)
     {
         actionToken = token;
         manaPerPulse = Math.Max(0f, manaCost);
-        intervalFrames = Math.Max(1, tickInterval);
-        domainDamageMultiplier = domainMultiplier;
+        Projectile.localNPCHitCooldown = Math.Max(1, tickInterval);
         Projectile.netUpdate = true;
     }
 
@@ -82,8 +75,6 @@ public class FireLaser : ElainaBasicProjectile
     {
         writer.Write(actionToken);
         writer.Write(manaPerPulse);
-        writer.Write(intervalFrames);
-        writer.Write(domainDamageMultiplier);
         base.SendExtraAI(writer);
     }
 
@@ -91,8 +82,6 @@ public class FireLaser : ElainaBasicProjectile
     {
         actionToken = reader.ReadInt32();
         manaPerPulse = Math.Max(0f, reader.ReadSingle());
-        intervalFrames = Math.Max(1, reader.ReadInt32());
-        domainDamageMultiplier = reader.ReadSingle();
         base.ReceiveExtraAI(reader);
     }
 
@@ -133,7 +122,6 @@ public class FireLaser : ElainaBasicProjectile
                 6.28f, 20, new Color(255, 120, 35, 0), new Vector2(1,0.7f), 0, 0, new Vector2(0.8f, 0f), 7,attachedEntity:Projectile);
         }
 
-        damagePulse = false;
         Projectile.friendly = false;
         if (!Owner.active || Owner.dead || Owner.CCed || Owner.noItems)
         {
@@ -156,20 +144,18 @@ public class FireLaser : ElainaBasicProjectile
             }
             if (IsFiring)
             {
-                if (pulseTimer <= 0)
+                if (manaTimer <= 0)
                 {
                     if (!Owner.GetModPlayer<ElainaAttributeModPlayer>().ConsumeMagicPoint(manaPerPulse))
                     {
                         action.FinishChannel(Owner.GetModPlayer<ActionModPlayer>());
                         return;
                     }
-                    damagePulse = true;
-                    Projectile.friendly = true;
-                    Array.Clear(Projectile.localNPCImmunity);
                     Projectile.GetGlobalProjectile<ElementalGlobalProjectile>().BeginBuildupBatch();
-                    pulseTimer = intervalFrames;
+                    manaTimer = Projectile.localNPCHitCooldown;
                 }
-                pulseTimer--;
+                manaTimer--;
+                Projectile.friendly = true;
             }
         }
         if (IsChanneling)
@@ -277,13 +263,12 @@ public class FireLaser : ElainaBasicProjectile
 
     public void StopChannel()
     {
-        damagePulse = false;
         Projectile.friendly = false;
         HeldInfo.IsControlling = false;
         Projectile.Kill();
     }
 
-    public override bool? CanDamage() => damagePulse && IsChanneling && HasAuthority();
+    public override bool? CanDamage() => Projectile.friendly && HasAuthority();
 
     private void UpdateLaserCollision()
     {
@@ -597,8 +582,6 @@ public class FireLaser : ElainaBasicProjectile
     {
         if (ElementalStatusRules.IsFrozenOrFrostFractured(target))
             modifiers.SourceDamage *= SkillHitBalance.FireLaserFrostDamageMultiplier;
-        if (FireBurstDomain.FindContainingOwner(Owner) != null)
-            modifiers.SourceDamage *= domainDamageMultiplier;
         base.ModifyHitNPC(target, ref modifiers);
     }
 

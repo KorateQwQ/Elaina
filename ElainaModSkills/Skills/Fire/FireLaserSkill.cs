@@ -15,16 +15,6 @@ public class FireLaserSkill : ElainaSkill
     public const float SkillCooldown = 0.3f;
     private bool channelActive;
 
-    internal float GetDomainDamageMultiplier()
-    {
-        if (!SkillBalanceSystem.TryGetSkill(BalanceId, out var entry))
-            throw new InvalidOperationException($"缺少技能平衡配置：{BalanceId}");
-        double ratio = SkillBalanceConfig.GetDpsRatio(entry,
-            SkillBalanceSystem.Current.GetSkillCharacterLevel(entry, Math.Max(1, Level)));
-        if (ratio <= 0) throw new InvalidOperationException($"{BalanceId} 的 ratio 必须大于 0，当前为 {ratio}");
-        return (float)((ratio + SkillHitBalance.FireLaserDomainBonusRatio) / ratio);
-    }
-
     public override SkillUnlockCondition UnlockCondition { get; set; } =
         StudyBook<Spellbooks.FireBookI>(DefaultUnlockCost);
 
@@ -51,7 +41,6 @@ public class FireLaserSkill : ElainaSkill
                 MagicPointCost,
 
                 SkillHitBalance.FireLaserBuildup,
-                (GetDomainDamageMultiplier() - 1f) * 100f,
                 (SkillHitBalance.FireLaserFrostDamageMultiplier - 1f) * 100f
             ];
         }
@@ -84,7 +73,7 @@ public class FireLaserSkill : ElainaSkill
         int intervalFrames = Math.Max(1, (int)Math.Round(balance.Entry.BaseCooldown * 60));
         float rotation = (Main.MouseWorld - Player.MountedCenter).ToRotation() * Player.gravDir;
         if (!Player.GetModPlayer<ActionModPlayer>().StartAction(
-                new Action_FireLaser(balance.DamagePerHit, (float)balance.Entry.ManaCost, intervalFrames, this, GetDomainDamageMultiplier()),
+                new Action_FireLaser(balance.DamagePerHit, (float)balance.Entry.ManaCost, intervalFrames, this),
                 interruptCurrentAction: false, rotation: rotation))
             return false;
 

@@ -157,9 +157,9 @@ public static class ElainaTrailVisualStyle
             DefaultTrailEndWidth, DefaultTrailFadeInEnd, DefaultTrailFadeOutStart, debugPoint: debugPoint);
     }
 
-    public static void DrawDefaultStar(ref PlayerDrawSet drawInfo, Vector2 starCenter, float actionProgress)
+    public static void DrawDefaultStar(ref PlayerDrawSet drawInfo, Vector2 starCenter, float actionProgress, Color? tint = null)
     {
-        DrawStar(ref drawInfo, starCenter, actionProgress, DefaultStarColor, DefaultStarFadeInEnd,
+        DrawStar(ref drawInfo, starCenter, actionProgress, tint ?? DefaultStarColor, DefaultStarFadeInEnd,
             DefaultStarFadeOutStart, DefaultStarBlinkMin, DefaultStarBlinkMax, DefaultStarBlinkCycle,
             DefaultStarCrossScale, DefaultStarLineScale, DefaultStarLineScale2, DefaultStarLineRotation);
     }

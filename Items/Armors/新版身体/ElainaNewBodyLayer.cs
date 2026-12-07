@@ -84,12 +84,13 @@ namespace 伊蕾娜.Items.Armors.新版身体
             }
             Vector2 bodyOrigin = bodyTexture.Size() * origin;
 
-            //如果身体帧数大于等于7则在身体后方绘制左手
-            if (bodyTexture == ElainaBodyTexture && drawInfo.drawPlayer.bodyFrame.Y / 56 >= 7 && !drawInfo.drawPlayer.compositeBackArm.enabled && drawInfo.drawPlayer.itemAnimation <= 0)
+            // 单手使用物品时，空闲的后手仍然跟随步态。
+            if (bodyTexture == ElainaBodyTexture && frame >= 7 * 56 && !drawInfo.drawPlayer.compositeBackArm.enabled)
             {
-                int backHandFrame = drawInfo.drawPlayer.bodyFrame.Y - 7 * 56;
+                int backHandFrame = frame - 7 * 56;
                 if (backHandFrame + 56 <= ElainaBackHandTexture.Value.Height)
                 {
+                    RemoveEquipmentBackArm(ref drawInfo);
                     drawInfo.DrawDataCache.Add(new DrawData(
                         ElainaBackHandTexture.Value,
                         ps.Floor(),
@@ -139,6 +140,23 @@ namespace 伊蕾娜.Items.Armors.新版身体
                 }
             }
             
+        }
+
+        // Skin 已按物品动作选过后臂帧。保留肩部、饰品及其他图层，只替换身体装备的后臂。
+        private static void RemoveEquipmentBackArm(ref PlayerDrawSet drawInfo)
+        {
+            if (!drawInfo.usesCompositeTorso || drawInfo.drawPlayer.body <= 0) return;
+
+            var equipment = TextureAssets.ArmorBodyComposite[drawInfo.drawPlayer.body].Value;
+            for (int i = drawInfo.DrawDataCache.Count - 1; i >= 0; i--)
+            {
+                var part = drawInfo.DrawDataCache[i];
+                if (part.texture == equipment && part.sourceRect == drawInfo.compBackArmFrame)
+                {
+                    drawInfo.DrawDataCache.RemoveAt(i);
+                    return;
+                }
+            }
         }
 
         public override void Load()

@@ -46,19 +46,14 @@ public sealed class Action_FireBurst : ElainaAction
     private float aimRight;
     private FireBurstCastMote[] wandMotes, skyMotes;
 
-    /// <summary>由引导射线时的右键快速施放发起（仅拥有端）；动作期间右键仍归快速施法，不打开技能轮盘。</summary>
-    internal bool UsesQuickCastInput { get; }
-
     public Action_FireBurst() : this(0, null) { }
 
     /// <param name="damage">领域的伤害。</param>
     /// <param name="configureDomain">拥有者生成领域后、首个同步包发送前的配置。</param>
-    /// <param name="quickCast">是否由快速施放发起。</param>
-    public Action_FireBurst(int damage, Action<Projectile> configureDomain, bool quickCast = false) : base(GetTotalFrames())
+    public Action_FireBurst(int damage, Action<Projectile> configureDomain) : base(GetTotalFrames())
     {
         this.damage = damage;
         this.configureDomain = configureDomain;
-        UsesQuickCastInput = quickCast;
         AddNode(new CallbackActionNode(20, (_, _, _) =>
         {
             if (!Main.dedServ)

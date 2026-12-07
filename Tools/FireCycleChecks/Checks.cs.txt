@@ -57,7 +57,7 @@ static class Checks
         var p = new Projectile { whoAmI = index, type = ProjectileID.WoodenArrowFriendly, active = true, identity = index + 100, owner = owner };
         SetEntity(type, p);
         typeof(Projectile).GetProperty("ModProjectile", All)!.SetValue(p, type);
-        typeof(Projectile).GetField("_globals", All)!.SetValue(p, new GlobalProjectile[] { new ElementalGlobalProjectile() });
+        typeof(Projectile).GetField("_globals", All)!.SetValue(p, new GlobalProjectile[] { new ElementalGlobalProjectile(), new KL.Utils.TimeStopManager.TimeStopGlobalProjectile() });
         GameMain.projectile[index] = p;
         return p;
     }
@@ -82,6 +82,14 @@ static class Checks
         Check(SkillBalanceConfig.TryParse(json, out var config, out var error), "configuration parses: " + error);
         var store = (SkillBalanceFileStore)typeof(SkillBalanceSystem).GetField("store", All)!.GetValue(null)!;
         store.Apply(json);
+        if (!args.Contains("--rays")) {
+            Register(mod, new KL.Utils.TimeStopManager.TimeStopGlobalProjectile());
+            CheckTornado();
+        }
+        if (args.Contains("--tornado")) {
+            Console.WriteLine($"PASS {passed} fire tornado checks.");
+            return;
+        }
         if (args.Contains("--rays")) {
             var rayBurst = new FireBurstSkill { Level=1, BasicStatus=Skill.SKillBasicStatus.UnLock };
             var raySkill = new Skill();
@@ -338,6 +346,111 @@ static class Checks
         Console.WriteLine($"PASS {passed} fire-cycle assertions (real compiled skills, NPC state, packets and strike boundary).");
     }
     sealed class CheckMod : Mod { public override string Name => "FireCycleChecks"; }
+    static void CheckTornado()
+    {
+        var tornado = new FireTornado();
+        var projectile = Proj(15, tornado);
+        ContentInstance.Register(new 伊蕾娜.ElainaModSkills.ElainaDamageClass.ElainaBasicDamage());
+        tornado.SetDefaults();
+        int budget = SkillBalanceSystem.GetBaseDamage(1, nameof(FireTornadoSkill), hitCount: 1);
+        projectile.damage = budget;
+        tornado.OnSpawn(null!);
+        const int gather = 72;
+        Check(projectile.timeLeft == gather + 160, "fixed lifetime at spawn");
+        projectile.Center = new Vector2(1200, 900);
+        projectile.velocity = Vector2.UnitX * 2;
+        var center = projectile.Center + projectile.velocity;
+        var target = Npc(85);
+        target.noTileCollide = true;
+        target.velocity = new Vector2(-3, 4);
+
+        bool Hit(int x, int y) => tornado.Colliding(projectile.Hitbox,
+            new Rectangle((int)projectile.Center.X + x, (int)projectile.Center.Y + y, 2, 2)) == true;
+        Check(Hit(200, -290) && !Hit(200, 150) && Hit(145, 300), "crown, waist and flared base");
+        Check(Enumerable.Range(-430, 810).All(y => Hit(0, y)), "unbroken central hitboxes");
+        Check(tornado.InfusionElement == new ElementInfusion(ElementType.Fire, 5), "5 base fire buildup");
+        var update = typeof(FireTornado).GetMethod("UpdateCombat", All)!;
+        void Frame(int frame) {
+            projectile.localAI[0] = gather + frame;
+            update.Invoke(tornado, null);
+        }
+        target.Center = center + new Vector2(180, 0);
+        Vector2 before = target.Center;
+        Frame(-1);
+        Check(target.Center == before && tornado.CanDamage() == false, "gather phase");
+        Frame(0);
+        Check(tornado.CanDamage() != false, "first hit on ignition");
+        var batch = projectile.GetGlobalProjectile<ElementalGlobalProjectile>().BuildupBatch;
+        var claim = typeof(ElementBuildupBatch).GetMethod("TryClaim", All)!;
+        var hit = FireBurnNPC.CaptureHit(target)!.Value;
+        bool Claim() => (bool)claim.Invoke(batch, [hit, ElementType.Fire])!;
+        Check(Claim() && !Claim(), "one buildup claim per anchor and pulse");
+        Check(target.Center.X < before.X && before.X - target.Center.X < 6 && target.Center.Y == before.Y
+            && !Hit(158, 0), "outer reach attracts without damage");
+        Check(target.velocity == new Vector2(-3, 4), "forced displacement preserves velocity");
+        Check(projectile.usesLocalNPCImmunity && projectile.localNPCHitCooldown == 10, "native per-NPC hit interval");
+        projectile.localNPCImmunity[target.whoAmI] = 4;
+        for (int frame = 1; frame <= 20; frame++) {
+            Frame(frame);
+            Check(tornado.CanDamage() != false, "new arrivals can be hit at " + frame);
+            Check(projectile.localNPCImmunity[target.whoAmI] == 4, "AI preserves native immunity");
+            Check(Claim() == (frame % 10 == 0), "buildup batch renews only on a pulse");
+        }
+        target.Center = center + new Vector2(2, 0);
+        Frame(21);
+        Check(target.Center == center, "pull stops at the center");
+        target.Center = center + new Vector2(600, 0);
+        before = target.Center;
+        Frame(22);
+        Check(target.Center == before, "outside pull reach");
+        target.Center = center + new Vector2(51, 0);
+        before = target.Center;
+        Frame(145);
+        Check(target.Center == before, "pull ends with the visible flame");
+        Frame(150);
+        Check(tornado.CanDamage() == false, "afterglow cannot deal a final pulse");
+
+        projectile.localAI[0] = 0;
+        var pulses = new List<int>();
+        var damages = new List<int>();
+        for (; projectile.timeLeft > 0; projectile.timeLeft--) {
+            tornado.AI();
+            int frame = (int)projectile.localAI[0] - gather;
+            Check((tornado.CanDamage() != false) == (frame >= 0 && frame < 134), "active flame window " + frame);
+            if (tornado.CanDamage() == false || (pulses.Count > 0 && frame - pulses[^1] < projectile.localNPCHitCooldown)) continue;
+            pulses.Add(frame);
+            damages.Add(projectile.damage);
+        }
+        Check(pulses.SequenceEqual(Enumerable.Range(0, 14).Select(i => i * 10)), "all pulses from ignition through expiry");
+        int displayedHits = (int)typeof(FireTornado).GetProperty("FullHitCount", All)!.GetValue(null)!;
+        Check(displayedHits == pulses.Count, "description matches full cast");
+        Check(damages.Sum() == budget && damages.Max() - damages.Min() <= 1, "full cast splits the configured budget evenly");
+        Console.WriteLine($"Lv1: {string.Join(" + ", damages)} = {budget} damage.");
+
+        projectile.damage = 3;
+        tornado.OnSpawn(null!);
+        int smallTotal = 0;
+        for (int i = 0; i < pulses.Count; i++) {
+            Frame(pulses[i]);
+            Check((tornado.CanDamage() != false) == (i < 3), "zero-budget pulses skip damage");
+            smallTotal += projectile.damage;
+        }
+        Check(smallTotal == 3, "budget smaller than pulse count is preserved");
+
+        float Damage() {
+            var modifiers = new NPC.HitModifiers();
+            tornado.ModifyHitNPC(target, ref modifiers);
+            return modifiers.SourceDamage.ApplyTo(100);
+        }
+        Check(Damage() == 100, "ordinary damage");
+        target.buffType[0] = ModContent.BuffType<ElementalAffliction_Freeze>();
+        target.buffTime[0] = 60;
+        Check(Damage() == 150, "frozen damage");
+        target.buffType[0] = 0;
+        typeof(ElementalGlobalNPC).GetField("freezeCooldown", All)!.SetValue(target.GetGlobalNPC<ElementalGlobalNPC>(), 60);
+        Check(Damage() == 150, "frost fracture damage");
+        target.active = projectile.active = false;
+    }
     static void CheckDamageIgnition(FireCyclePlayer cycle, Projectile beam)
     {
         int events=0;

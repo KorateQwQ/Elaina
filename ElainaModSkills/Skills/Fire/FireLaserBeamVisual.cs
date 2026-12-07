@@ -15,6 +15,8 @@ internal sealed class FireLaserBeamVisual
     private static Vector4 CoreColor => new(2.12f, 2.13f, 1.85f, 1f);
     private static Vector4 HeadStartColor => new(4.1f, 2.35f, 1.1f, 1f);
     private static Vector4 HeadEndColor => new(2.4f, .72f, .54f, 0f);
+    private static Vector2 TipGlowSize => new(42f, 25f);
+    private static Vector4 TipGlowColor => new(2.6f, 1.85f, 1.24f, 1.35f);
 
     // 入场：先展开，再快速鼓起，峰值停留后回落；这些参数只控制 OpeningWidth。
     private static float EntranceGrowTicks => 1f;
@@ -126,6 +128,14 @@ internal sealed class FireLaserBeamVisual
             uTime: new Vector2((float)(Main.timeForVisualEffects % 60) / 20f, 0),
             attachPoint: start + direction * (length - 70f), attachRotation: direction.ToRotation(),
             useRforAlpha: false, debugPoint: false);
+
+        // 白热线芯在这里截断，软边亮点贴住断面，外侧仍保留火舌的尖形。
+        Texture2D glow = Texture("伊蕾娜/ElainaModSkills/Skills/MagicMissile/SoftGlow");
+        Vector2 size = TipGlowSize * (MathF.Sqrt(width) * headWidth);
+        EndBeginDraw(2, 1, ss: SamplerState.LinearClamp);
+        ReColorEffect(TipGlowColor);
+        DrawInWorld(glow, start + direction * length, Color.White, size / glow.Size(), direction.ToRotation());
+        EndBeginDraw();
     }
 
     private void DrawReleaseLayer(GraphicsDevice device, Effect effect, Texture2D texture, Vector2 start,

@@ -11,7 +11,7 @@ internal static class FireTornadoOpening
     internal const string GlowPath = "ElainaModSkills/Skills/MagicMissile/SoftGlow";
     internal static int GatherTicks => 72;
     internal static int FlashTicks => 10;
-    // 只提高开场发光材质的 RGB，覆盖率、常态蝶以及 KL 全屏 Bloom 均不变。
+    // 聚拢增亮仅用于风带和轴心火丝。
     static Vector3 GatherPeakGain => new(9f, 6.4f, 3.2f);
     static float GatherLightPower => 2.05f;
     internal static Vector3 GatherGain(float progress) => Vector3.Lerp(Vector3.One, GatherPeakGain,
@@ -36,6 +36,7 @@ internal static class FireTornadoOpening
         FireTornadoButterfly.ReleaseSize;
     static float WingGlowRatio => 1.7f;
     static float TailWidthRatio => .28f;
+    internal static float TailBrightness => 3.5f;
     static float FastTrailWidthRatio => .34f;
     static float FlapRate => .38f;
     static float TrailTicks => 10f;
@@ -49,12 +50,14 @@ internal static class FireTornadoOpening
     static Vector3 PeakHaloRadiance => new(96f, 3.2f, .85f);
     static Vector3 EmberHaloRadiance => new(5f, 2.1f, .48f);
     static float HaloRecoveryTicks => 7f;
-    static Vector2 GatherVeilStart => new(690f, 510f);
-    static Vector2 GatherVeilEnd => new(430f, 610f);
-    static Vector2 GatherCoreRatio => new(.46f, .55f);
+    static float GatherVeilStartDiameter => 760f;
+    static float GatherVeilEndDiameter => 920f;
+    static float GatherCoreRatio => .60f;
     static Vector2 GatherCenterY => new(145f, -12f);
-    static Color GatherVeilTint => new(232, 68, 22, 149);
-    static Color GatherCoreTint => new(255, 176, 77, 174);
+    static Color GatherVeilTint => new(255, 96, 30, 209);
+    static Color GatherCoreTint => new(255, 192, 88, 222);
+    static float GatherPeakRiseTicks => 14f;
+    static Color GatherPeakTint => new(255, 209, 118, 210);
 
     internal static void DrawGatherHalo(SpriteBatch batch, Texture2D glow, Vector2 center, int age, int duration)
     {
@@ -62,11 +65,14 @@ internal static class FireTornadoOpening
         float energy = t * (1 - MathHelper.SmoothStep(0, 1, ReleaseProgress(age - duration)));
         if (energy <= 0) return;
         Vector2 axis = center + Vector2.UnitY * MathHelper.Lerp(GatherCenterY.X, GatherCenterY.Y, t);
-        Vector2 size = Vector2.Lerp(GatherVeilStart, GatherVeilEnd, t);
+        Vector2 size = new(MathHelper.Lerp(GatherVeilStartDiameter, GatherVeilEndDiameter, t));
         // Additive uses source alpha; fade alpha alone to preserve the soft profile.
         static Color Fade(Color tint, float opacity) => new(tint.R, tint.G, tint.B, (byte)(tint.A * opacity));
         Stamp(batch, glow, axis, size, Fade(GatherVeilTint, energy));
-        Stamp(batch, glow, axis, size * GatherCoreRatio, Fade(GatherCoreTint, energy * t * t));
+        Stamp(batch, glow, axis, size * GatherCoreRatio, Fade(GatherCoreTint, energy * t));
+        float peak = MathHelper.SmoothStep(0, 1, 1 + (age - duration) / GatherPeakRiseTicks);
+        if (peak > 0)
+            Stamp(batch, glow, axis, size * GatherCoreRatio, Fade(GatherPeakTint, energy * peak));
     }
     static Vector3 HaloRadiance(int frame) => Vector3.SmoothStep(PeakHaloRadiance, EmberHaloRadiance,
         MathHelper.Clamp(frame / HaloRecoveryTicks, 0, 1));
@@ -208,7 +214,6 @@ internal static class FireTornadoOpening
     internal static void DrawWings(FireButterflyDrawing wings, Matrix transform, Vector2 center, int age, int duration, Flight[] flights)
     {
         float t = age / (float)duration;
-        Vector3 gain = GatherGain(t);
         for (int i = 0; i < flights.Length; i++)
         {
             var route = flights[i];
@@ -219,7 +224,7 @@ internal static class FireTornadoOpening
             float heading = MathF.Atan2(tangent.X, -tangent.Y);
             var orientation = Matrix.CreateRotationY(.55f * MathF.Sin(i + t * MathHelper.TwoPi)) * Matrix.CreateRotationZ(-heading);
             wings.Draw(transform, center + point, orientation, route.Size * (1 + .10f * MathF.Sin(i)),
-                flightAge * FlapRate + i, Math.Clamp(flightAge * .25f, 0, 1), gain);
+                flightAge * FlapRate + i, Math.Clamp(flightAge * .25f, 0, 1));
         }
     }
 }

@@ -27,6 +27,11 @@ public class IceConeProj : ElainaBasicProjectile
 
     private int time;
     private uint targetSpawnSerial;
+    internal bool PursuesTarget
+    {
+        get => Projectile.ai[1] != 0f;
+        set => Projectile.ai[1] = value ? 1f : 0f;
+    }
     private Vector2 forwardVelocity;
     private TrailManager.TrailHandle managedTrail;
     private (Texture2D Texture, Vector2 Direction, float TimeOffset) lastTrailState;
@@ -74,8 +79,8 @@ public class IceConeProj : ElainaBasicProjectile
         if (time < BackwardFlyTime)
         {
             Projectile.position += Owner.position - Owner.oldPosition;
-            AimAtLockedTarget();
         }
+        if (time < BackwardFlyTime || PursuesTarget) AimAtLockedTarget();
         UpdateMovement();
 
         if (time == BackwardFlyTime - 1)
@@ -120,7 +125,7 @@ public class IceConeProj : ElainaBasicProjectile
             return;
 
         NPC target = Main.npc[targetIndex];
-        if (!IceConeTargetSystem.IsValidTarget(target) || !ElementalStatusRules.IsFrozen(target)
+        if (!IceConeTargetSystem.IsValidTarget(target) || (!PursuesTarget && !ElementalStatusRules.IsFrozen(target))
             || targetSpawnSerial == 0 || target.GetGlobalNPC<IceboundNPC>().SpawnSerial != targetSpawnSerial)
             return;
 
@@ -154,7 +159,7 @@ public class IceConeProj : ElainaBasicProjectile
             return;
         }
 
-        //Projectile.velocity = forwardDirection * fixedSpeed;
+        if (PursuesTarget) Projectile.velocity = forwardDirection * Projectile.velocity.Length();
     }
     public override bool PreDraw(ref Color lightColor)
     {

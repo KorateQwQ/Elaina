@@ -187,7 +187,12 @@ sealed partial class Checks : Game
     {
         Call(actions, "UpdateCurrentAction");
         if (beam.Projectile.active) beam.AI();
-        return beam.Projectile.active && beam.CanDamage() == true;
+        // Model the engine's immunity countdown for one NPC continuously touching the beam.
+        var projectile = beam.Projectile;
+        if (projectile.localNPCImmunity[0] > 0) projectile.localNPCImmunity[0]--;
+        if (!projectile.active || beam.CanDamage() != true || projectile.localNPCImmunity[0] != 0) return false;
+        projectile.localNPCImmunity[0] = projectile.localNPCHitCooldown;
+        return true;
     }
 
     void RunChecks()
@@ -199,7 +204,10 @@ sealed partial class Checks : Game
         for (int frame = 0; frame < charge; frame++) Check(!Tick(), "No damage during charge " + frame);
         Check(magic.MagicPoint == 30f, "Charging is free");
         var pulses = new List<int>();
-        for (int frame = 0; frame < 60; frame++) if (Tick()) pulses.Add(frame);
+        for (int frame = 0; frame < 60; frame++) {
+            if (Tick()) pulses.Add(frame);
+            Check(beam.CanDamage() == true, "A fresh NPC can be hit between payments");
+        }
         Check(pulses.SequenceEqual(new[] { 0, 12, 24, 36, 48 }), "Five evenly spaced pulses per second");
         Check(magic.MagicPoint == 22.5f, "Exactly one JSON mana payment per pulse");
         GameMain.mouseLeft = false; Check(!Tick() && !beam.Projectile.active, "Release stops damage immediately");
@@ -257,10 +265,12 @@ sealed partial class Checks : Game
                 - config.GetSkillDamage(1000, previous, level) * 5) < 1e-8,
                 "Water damage budget per second is unchanged at level " + level);
         Start(interval: interval, manaCost: (float)entry.ManaCost);
+        float startingMana = magic.MagicPoint;
         var pulses = new List<int>();
         for (int frame = 0; frame < 60; frame++) if (Tick()) pulses.Add(frame);
         Check(pulses.SequenceEqual(new[] { 0, 10, 20, 30, 40, 50 }), "Production water AI emits six ten-frame pulses");
-        Check(Math.Abs(magic.MagicPoint - 22.5f) < .0001f, "Water still spends 7.5 mana per second; remaining: " + magic.MagicPoint);
+        Check(Math.Abs(startingMana - magic.MagicPoint - pulses.Count * entry.ManaCost) < .0001f,
+            "Each paid pulse uses the current configured mana cost");
     }
 
     NPC Target(int index, Vector2 position, int realLife = -1)
@@ -326,9 +336,9 @@ sealed partial class Checks : Game
         front.immortal = true;
         Verify(true, "Damageable target dummy remains a valid beam target");
         front.immortal = false;
-        Get<HashSet<int>>(beam, "hitNpcIndices").Add(front.whoAmI);
+        beam.Projectile.localNPCImmunity[front.whoAmI] = 4;
         Verify(true, "Already-hit target still blocks between paid pulses");
-        Get<HashSet<int>>(beam, "hitNpcIndices").Clear();
+        beam.Projectile.localNPCImmunity[front.whoAmI] = 0;
         front.active = rear.active = false;
     }
 
@@ -355,31 +365,13 @@ sealed partial class Checks : Game
         Check(Math.Abs(splashHit.SourceDamage.ApplyTo(100f) - directHit.SourceDamage.ApplyTo(100f) * .5f) < .001f
             && Math.Abs(segmentHit.SourceDamage.ApplyTo(100f) - splashHit.SourceDamage.ApplyTo(100f)) < .001f,
             "Boss segments and ordinary splash targets receive the same half-damage multiplier");
-        // Run the actual hit callback; use a remote observer to skip unrelated player cooldown refunds.
-        GameMain.myPlayer = 1;
-        beam.OnHitNPC(main, default, 100);
-        Check(beam.CanHitNPC(segment) != false && beam.CanHitNPC(secondSegment) != false,
-            "Direct boss hit does not block either sibling segment");
-        beam.OnHitNPC(segment, default, 50);
-        Check(beam.CanHitNPC(segment) == false && beam.CanHitNPC(secondSegment) != false,
-            "Hitting one segment only excludes that exact NPC for this pulse");
-        beam.OnHitNPC(secondSegment, default, 50);
-        Check(beam.CanHitNPC(main) == false && beam.CanHitNPC(secondSegment) == false,
-            "Each primary/secondary NPC receives at most one hit per pulse");
-        beam.OnHitNPC(splash, default, 50);
-        Check(beam.CanHitNPC(splash) == false, "Ordinary enemy also receives at most one hit per pulse");
-        GameMain.myPlayer = 0;
+        beam.Projectile.localNPCImmunity[main.whoAmI] = 4;
+        Check(beam.Projectile.localNPCImmunity[segment.whoAmI] == 0 && beam.CanHitNPC(segment) != false,
+            "A cooling primary target does not protect sibling segments");
         Set(beam.Projectile, "ai", new float[] { 1f, 0f, 0f });
-        Set(beam, "pulseTimer", 0);
         beam.AI();
-        Check(beam.CanHitNPC(main) != false && beam.CanHitNPC(segment) != false && beam.CanHitNPC(secondSegment) != false,
-            "Next paid pulse permits every segment again");
-        // A splash segment encountered before the main target cannot suppress the direct hit either.
-        GameMain.myPlayer = 1;
-        beam.OnHitNPC(segment, default, 50);
-        Check(beam.CanHitNPC(main) != false && beam.CanHitNPC(secondSegment) != false,
-            "Segment-first NPC iteration preserves the primary and other segments");
-        GameMain.myPlayer = 0;
+        Check(beam.Projectile.localNPCImmunity[main.whoAmI] == 4 && beam.CanHitNPC(secondSegment) != false,
+            "Paying for a new interval keeps existing NPC immunity intact");
         secondSegment.dontTakeDamage = true;
         Check(beam.CanHitNPC(secondSegment) == false, "Invulnerable parts remain excluded");
         GameMain.netMode = NetmodeID.Server;

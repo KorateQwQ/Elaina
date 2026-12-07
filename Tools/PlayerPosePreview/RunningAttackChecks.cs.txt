@@ -1,0 +1,79 @@
+using Microsoft.Xna.Framework.Graphics;
+using ReLogic.Content;
+using Terraria.DataStructures;
+using Terraria.GameContent;
+using 伊蕾娜.ElainaActions;
+using 伊蕾娜.Items.Armors.新版身体;
+using 伊蕾娜.System;
+
+sealed partial class PosePreview
+{
+    void CheckRunningAttack(SpriteBatch batch)
+    {
+        using var appearance = new ElainaAppearanceSystem.AppearanceScope(player, 1, 1, 1);
+        var owner = player.GetModPlayer<global::伊蕾娜.ElainaModplayer>();
+        owner.Elaina = true;
+        owner.hat = true;
+        var armFix = new ArmDrawingFixer();
+        armFix.Load(null);
+        var back = ((Asset<Texture2D>)typeof(ElainaNewBodyLayer).GetField("ElainaBackHandTexture", Hidden)!.GetValue(null)!).Value;
+        var front = ((Asset<Texture2D>)typeof(ElainaNewBodyLayer).GetField("ElainaFrontHandTexture", Hidden)!.GetValue(null)!).Value;
+        var equipment = TextureAssets.ArmorBodyComposite[1].Value;
+        using var target = new RenderTarget2D(GraphicsDevice, 13 * 42 * 2, 4 * 62 * 2);
+        GraphicsDevice.SetRenderTarget(target);
+        GraphicsDevice.Clear(new Color(55, 83, 91));
+        batch.Begin(SpriteSortMode.Deferred, BlendState.AlphaBlend, SamplerState.PointClamp, DepthStencilState.None,
+            RasterizerState.CullNone, null, Matrix.CreateScale(2f));
+        foreach (int direction in new[] { 1, -1 })
+        for (int step = 7; step <= 19; step++)
+        {
+            Vector2 walkingLegAnchor = default;
+            for (int pose = 0; pose < 4; pose++)
+            {
+                CheckHidden();
+                bool attack = pose != 0;
+                player.direction = direction;
+                player.velocity = new Vector2(7 * direction, 0);
+                int row = (direction == 1 ? 0 : 2) + (attack ? 1 : 0);
+                player.position = new Vector2(11 + (step - 7) * 42, 17 + row * 62);
+                player.itemAnimation = attack ? 8 : 0;
+                player.SetCompositeArmFront(pose == 1 || pose == 2, Player.CompositeArmStretchAmount.Full, -direction * MathHelper.PiOver2);
+                player.SetCompositeArmBack(pose == 2, Player.CompositeArmStretchAmount.Full, -direction * MathHelper.PiOver4);
+                // Let the production step timer accept this input before comparing poses.
+                for (int tick = 0; tick < 2; tick++)
+                {
+                    player.legFrame = new Rectangle(0, step * 56, 40, 56);
+                    player.bodyFrame = attack ? new Rectangle(0, 3 * 56, 40, 56) : player.legFrame;
+                    owner.判定动作状态();
+                }
+                var draw = Prepare();
+                alignment.ModifyDrawInfo(ref draw);
+                PlayerDrawLayers.DrawPlayer_12_SkinComposite_BackArmShirt(ref draw);
+                bodyLayer.DrawWithTransformationAndChildren(ref draw);
+                PlayerDrawLayers.DrawPlayer_13_Leggings(ref draw);
+                var leg = draw.DrawDataCache.Single(d => d.texture == TextureAssets.ArmorLeg[1].Value);
+                var anchor = leg.position - player.position;
+                if (!attack) walkingLegAnchor = anchor;
+                Check(anchor == walkingLegAnchor && leg.sourceRect == player.legFrame && player.legFrame.Y == step * 56,
+                    $"Leg drift at step {step}, direction {direction}, pose {pose}");
+                var rear = draw.DrawDataCache.Where(d => d.texture == back).ToArray();
+                Check(rear.Length == (pose == 2 ? 0 : 1) && rear.All(d => d.sourceRect.Value.Y == (step - 7) * 56),
+                    "Free rear hand follows the step; posed rear hand uses the equipment arm");
+                Check(draw.DrawDataCache.Count(d => d.texture == equipment && d.sourceRect == draw.compBackArmFrame) == (pose == 2 ? 1 : 0),
+                    "Exactly one renderer owns the rear arm");
+                Check(draw.DrawDataCache.Count(d => d.texture == front) == (attack ? 0 : 1), "Running front hand ownership");
+                PlayerDrawLayers.DrawPlayer_21_Head(ref draw);
+                hatLayer.DrawWithTransformationAndChildren(ref draw);
+                PlayerDrawLayers.DrawPlayer_28_ArmOverItem(ref draw);
+                if (pose <= 1)
+                    foreach (var part in draw.DrawDataCache) part.Draw(batch);
+            }
+        }
+        batch.End();
+        GraphicsDevice.SetRenderTarget(null);
+        using var file = File.Create(Path.Combine(output, "running-attack.png"));
+        target.SaveAsPng(file, target.Width, target.Height);
+        armFix.Unload();
+        Console.WriteLine("Running attack: 13 steps, both directions, free/aiming front arm, explicit rear arm and native item poses passed.");
+    }
+}

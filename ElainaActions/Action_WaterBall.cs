@@ -38,6 +38,9 @@ public sealed class Action_WaterBall : ElainaAction
     public Action_WaterBall(int damage, float burningDamageMultiplier, bool quickCast = false)
         : this(damage, burningDamageMultiplier, quickCast, WaterBallSkill.ChargeTicks) { }
 
+    internal static Action_WaterBall InstantQuickCast(int damage, float multiplier) =>
+        new(damage, multiplier, true, 1) { released = true };
+
     private Action_WaterBall(int damage, float burningDamageMultiplier, bool quickCast, int chargeTicks)
         : base(Math.Min(HoldFrame, chargeTicks) + RecoveryFrame + 1)
     {

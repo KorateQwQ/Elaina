@@ -16,6 +16,7 @@ param(
     [switch]$ToggleOnly,
     [switch]$PolishOnly,
     [switch]$PrimaryOnly,
+    [switch]$EquipPickerOnly,
     [switch]$BookOnly,
     [switch]$BookChecksOnly,
     [switch]$CameraOnly,
@@ -48,7 +49,7 @@ New-Item -ItemType Directory -Force -Path $out | Out-Null
 $source = [IO.File]::ReadAllText((Join-Path $ui 'ConstellationSkillPanel.cs'))
 $source += "`n" + [IO.File]::ReadAllText((Join-Path $ui 'ConstellationLayoutUI.cs'))
 $scene = [IO.File]::ReadAllText((Join-Path $PSScriptRoot 'Scene.cs.txt'))
-foreach ($name in @('UpdateButterfly','CenterOn','AdvanceCamera','MapPoint','RequestTooltip','DrawChrome','DrawZoomCapsule','DrawRuleOrnaments','DrawFilter','DrawCloseButton','CameraControl','DrawMap','DrawEdge','DrawNode','DrawDetails','DrawActionButton','DrawSlot','DrawLoadoutCaption','DrawLayoutHints','DrawLayoutButton','DrawDebugButton')) {
+foreach ($name in @('UpdateButterfly','CenterOn','AdvanceCamera','MapPoint','RequestTooltip','DrawChrome','DrawZoomCapsule','DrawRuleOrnaments','DrawFilter','DrawCloseButton','CameraControl','DrawMap','DrawEdge','DrawNode','DrawDetails','DrawActionButton','DrawEquipPicker','DrawSlot','DrawLoadoutCaption','DrawLayoutHints','DrawLayoutButton','DrawDebugButton')) {
     $match = [regex]::Match($source, '(?m)^    private [^\r\n]*\b' + $name + '\(')
     if (!$match.Success) { throw "Missing drawing method: $name" }
     $start = $match.Index
@@ -135,6 +136,7 @@ $null = Add-Item 'Compile' "$repo/ElainaModSkills/UICore/UIBatch.cs"
 $null = Add-Item 'Compile' "$repo/ElainaModSkills/UICore/UIRasterShapes.cs"
 $null = Add-Item 'Compile' "$repo/ElainaModSkills/UICore/UIRasterFont.cs"
 $null = Add-Item 'Compile' "$ui/ConstellationFont.cs"
+$null = Add-Item 'Compile' "$ui/ConstellationEquipPicker.cs"
 $null = Add-Item 'Compile' "$repo/../KL/SkillSystem/SkillUnlockCondition.cs"
 $null = Add-Item 'Compile' "$repo/../KL/SkillSystem/SilkyUI/SkillUIInfoAttribute.cs"
 foreach ($name in @('TextSnippet','ITagHandler')) { $null = Add-Item 'Compile' "$Sources/Terraria/UI/Chat/$name.cs" }
@@ -157,6 +159,7 @@ if ($RequirementsOnly) { $previewArgs += '--requirements-only' }
 if ($ToggleOnly) { $previewArgs += '--toggle-only' }
 if ($PolishOnly) { $previewArgs += '--polish-only' }
 if ($PrimaryOnly) { $previewArgs += '--primary-only' }
+if ($EquipPickerOnly) { $previewArgs += '--equip-picker-only' }
 if ($BookOnly) { $previewArgs += '--book-only' }
 if ($BookChecksOnly) { $previewArgs += '--book-checks-only' }
 if ($CameraOnly) { $previewArgs += '--camera-only' }

@@ -154,7 +154,7 @@ dotnet build '伊蕾娜.csproj' -t:Compile -p:BuildProjectReferences=false --no-
 
 ## HTML 样式同步
 
-底部研习/装配主按钮使用 6px 切角书签轮廓、中央稍亮的紫色渐变及浅粉白文字，已移除内层矩形框和“＋”。无研习点费用时居中显示研习；有实际点数费用时显示书本和数量；装配/已装配保留槽号。缺少材料、前置不满足等状态沿用同一轮廓并弱化背景。悬停与按下明暗继续使用持久化缓动状态。
+底部研习/装配主按钮使用 6px 切角书签轮廓、中央稍亮的紫色渐变及浅粉白文字，已移除内层矩形框和“＋”。无研习点费用时居中显示研习；有实际点数费用时显示书本和数量。点击装配打开技能栏浮窗，选择空位或替换已有技能，点击窗外或按 Esc 取消。已装配技能的卸下按钮显示实际槽号。缺少材料、前置不满足等状态沿用同一轮廓并弱化背景。悬停与按下明暗继续使用持久化缓动状态。
 
 `PrimaryActionFill.png` / `PrimaryActionTrim.png` 是 1104×152 的预乘 Alpha 静态覆盖图，由 `python Tools/ConstellationSkillPanelPreview/bake_primary_button.py` 生成，交给 ModContent 管理。
 

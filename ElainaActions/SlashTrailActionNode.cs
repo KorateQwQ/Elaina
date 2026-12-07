@@ -97,6 +97,7 @@ public class SlashTrailActionNode : ElainaNode
     public int PointCount = 50;
     public ActionDrawLayerType DrawLayer = ActionDrawLayerType.OverPlayer;
     public bool DrawStar = true;
+    internal Color? StarTint { get; set; }
     public bool DebugPoint = false;
 
     public SlashTrailSegment[] Segments;
@@ -140,11 +141,11 @@ public class SlashTrailActionNode : ElainaNode
 
         if (DrawStar)
         {
-            ElainaTrailVisualStyle.DrawDefaultStar(ref drawInfo, GetStarCenter(owner).Floor(), nodeProgress);
+            ElainaTrailVisualStyle.DrawDefaultStar(ref drawInfo, GetStarCenter(owner).Floor(), nodeProgress, StarTint);
         }
     }
 
-    internal ElainaTrailSnapshot CaptureTrail(ActionModPlayer actionPlayer, float nodeProgress)
+    internal ElainaTrailSnapshot CaptureTrail(ActionModPlayer actionPlayer, float nodeProgress, Color? tint = null)
     {
         Player owner = GetOwner(actionPlayer);
         EnsureTrailArrays();
@@ -155,7 +156,7 @@ public class SlashTrailActionNode : ElainaNode
         float attachRotation = owner.fullRotation;
         bool debugPoint = DebugPoint;
         return new ElainaTrailSnapshot(points, attachPoint, attachRotation, nodeProgress,
-            ElainaTrailVisualStyle.DefaultSlashTrailColor, ElainaTrailVisualStyle.DefaultTrailMaxWidth,
+            tint ?? ElainaTrailVisualStyle.DefaultSlashTrailColor, ElainaTrailVisualStyle.DefaultTrailMaxWidth,
             ElainaTrailVisualStyle.DefaultTrailEndWidth, debugPoint: debugPoint);
     }
 

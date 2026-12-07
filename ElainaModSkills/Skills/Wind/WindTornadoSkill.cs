@@ -1,4 +1,5 @@
 using KL.SkillSystem;
+using 伊蕾娜.Localization;
 using KL.SkillSystem.SilkyUI;
 using Terraria.DataStructures;
 
@@ -23,12 +24,15 @@ public class WindTornadoSkill : ElainaSkill
     {
         CurrentCD = 0.1f;
         Projectile.NewProjectileDirect(source, WandCenter, Vector2.Zero, ModContent.ProjectileType<WindTornado>(),
-            10, 2, Player.whoAmI);
+            HitDamage, 2, Player.whoAmI);
         
         return base.OnCast(source);
     }
 
-    protected override object[] SkillDescriptionArgs => [WindSlashSkill.DiffusionDescription];
+    protected override DamageClass SkillDamageClass => ModContent.GetInstance<KL.DamageSystem.ElementalDamageClass.WindDamage>();
+    private static int BaseHitDamage => 10;
+    private int HitDamage => global::System.Math.Max(1, (int)Player.GetTotalDamage(SkillDamageClass).ApplyTo(BaseHitDamage));
+    protected override object[] SkillDescriptionArgs => [SkillValueText.Damage(HitDamage, SkillValueKind.Wind), SkillHitBalance.WindTornadoBuildup];
 
     public override bool PreUpdateCD()
     {

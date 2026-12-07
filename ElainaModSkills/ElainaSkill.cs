@@ -91,11 +91,13 @@ public abstract partial class ElainaSkill : ModSkill
         MagicPointCost = magicPointCostBase + attributes.MaxMagicPoint * magicPointCostMaxPercent / 100f;
     }
 
+    protected virtual DamageClass SkillDamageClass => ModContent.GetInstance<ElainaBasicDamage>();
+
     /// <summary>
     /// 按技能实际等级返回已应用装备增伤的单发伤害；未学习时预览 Lv1，可指定等级预览。
     /// </summary>
     protected int GetConfiguredDamage(int? hitCount = null, int? skillLevel = null) =>
-        SkillBalanceSystem.GetPlayerDamage(Player, BalanceId, skillLevel ?? Math.Max(1, Level), ModContent.GetInstance<ElainaBasicDamage>(), hitCount);
+        SkillBalanceSystem.GetPlayerDamage(Player, BalanceId, skillLevel ?? Math.Max(1, Level), SkillDamageClass, hitCount);
 
     /// <summary>每发弹幕保存施法时的积蓄配置；发数不会重复放大单发点数。</summary>
     protected void ConfigureBuildup(Projectile projectile, ElementType element, float amount) =>
@@ -109,7 +111,7 @@ public abstract partial class ElainaSkill : ModSkill
     /// 耗蓝、周期、发数和伤害使用同一快照，便于新技能在一次施法中读取。
     /// </summary>
     protected bool TryGetConfiguredBalance(out SkillBalanceResult result, int? hitCount = null, int? skillLevel = null) =>
-        SkillBalanceSystem.TryGetPlayerBalance(Player, BalanceId, skillLevel ?? Math.Max(1, Level), ModContent.GetInstance<ElainaBasicDamage>(), out result, hitCount);
+        SkillBalanceSystem.TryGetPlayerBalance(Player, BalanceId, skillLevel ?? Math.Max(1, Level), SkillDamageClass, out result, hitCount);
 
     public override void Initialize()
     {

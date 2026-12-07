@@ -72,7 +72,11 @@ public class WaterBallSkill: ElainaSkill
 
         float startRotation = directionToMouse.ToRotation()*Main.LocalPlayer.gravDir;
 
-        var action = new Action_WaterBall(GetConfiguredDamage(), SkillHitBalance.WaterBallBurningDamageMultiplier, quickCasting);
+        int damage = GetConfiguredDamage();
+        float multiplier = SkillHitBalance.WaterBallBurningDamageMultiplier;
+        var action = quickCasting && AshenWitch.NextPageSkill.HasPage(Player)
+            ? Action_WaterBall.InstantQuickCast(damage, multiplier)
+            : new Action_WaterBall(damage, multiplier, quickCasting);
         if (!localPlayer.GetModPlayer<ActionModPlayer>().StartAction(action, rotation: startRotation)) return false;
 
         return base.OnCast(source);

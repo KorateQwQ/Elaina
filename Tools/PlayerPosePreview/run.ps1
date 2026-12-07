@@ -19,6 +19,9 @@ foreach ($relative in @('System/ElainaDrawAlignment.cs','System/ElainaAppearance
     $null = Add-Item Compile "$repo/$relative"
 }
 $null = Add-Item Compile "$PSScriptRoot/Host.cs.txt"
+$null = Add-Item Compile "$repo/System/ElainaRunningPose.cs"
+$null = Add-Item Compile "$repo/ElainaActions/ArmDrawingFixer.cs"
+$null = Add-Item Compile "$PSScriptRoot/RunningAttackChecks.cs.txt"
 $null = Add-Item Compile "$repo/ElainaModAlchemy/Gameplay/AlchemyEfficiency.cs"
 $null = Add-Item Compile "$PSScriptRoot/Preview.cs.txt"
 $null = Add-Item Compile "$PSScriptRoot/AppearanceChecks.cs.txt"

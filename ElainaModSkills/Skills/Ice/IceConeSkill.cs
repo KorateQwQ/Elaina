@@ -14,7 +14,7 @@ namespace 伊蕾娜.ElainaModSkills.Skills.Ice;
 [SkillUIInfo(State = 7, Pixels = 500)]
 public class IceConeSkill : ElainaSkill
 {
-    protected override object[] SkillDescriptionArgs => [SkillValueText.Damage(GetConfiguredDamage(hitCount: 1), SkillValueKind.Ice), SkillHitBalance.IceConeBuildup, (SkillHitBalance.IceConeWetDamageMultiplier - 1f) * 100f, KL.DamageSystem.ElementalStatusRules.WetToFreezeBuildupMultiplier];
+    protected override object[] SkillDescriptionArgs => [SkillValueText.Damage(GetConfiguredDamage(hitCount: 1), SkillValueKind.Ice), SkillHitBalance.IceConeBuildup, (SkillHitBalance.IceConeWetDamageMultiplier - 1f) * 100f];
     public override bool IsPassiveSkill => false;
 
     public override SkillUnlockCondition UnlockCondition { get; set; } =

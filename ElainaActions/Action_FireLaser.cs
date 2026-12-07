@@ -27,8 +27,6 @@ public sealed class Action_FireLaser : ElainaAction
     public bool IsChanneling { get; private set; }
     internal bool CanQuickCast => !ending && CanContinueCasting()
         && (!IsChanneling || beam?.Projectile.active == true);
-    internal bool SustainsDomain => !ending && IsChanneling && CanContinueCasting()
-        && beam?.Projectile.active == true && beam.IsFiring;
     public Vector2 BeamOrigin => WandCenter;
 
     private static readonly Color FireWandColor = ElainaTrailVisualStyle.FireWandColor;
@@ -50,8 +48,7 @@ public sealed class Action_FireLaser : ElainaAction
     // 动作注册器与远端重建需要真正的无参构造函数。
     public Action_FireLaser() : this(0, 0f, 10) { }
 
-    public Action_FireLaser(int damage, float manaPerPulse, int intervalFrames, FireLaserSkill skill = null,
-        float domainDamageMultiplier = 1f)
+    public Action_FireLaser(int damage, float manaPerPulse, int intervalFrames, FireLaserSkill skill = null)
         : base(ChannelStartFrame + RecoveryFrames + 1)
     {
         castingSkill = skill;
@@ -63,7 +60,7 @@ public sealed class Action_FireLaser : ElainaAction
                 if (projectile.ModProjectile is FireLaser fireLaser)
                 {
                     beam = fireLaser;
-                    fireLaser.BindAction(actionToken, manaPerPulse, intervalFrames, domainDamageMultiplier);
+                    fireLaser.BindAction(actionToken, manaPerPulse, intervalFrames);
                 }
             }));
     }
@@ -92,7 +89,6 @@ public sealed class Action_FireLaser : ElainaAction
 
     public override void Update(ActionModPlayer actionPlayer, int actionFrame, float actionProgress)
     {
-        // 快速施放已打断本动作并换成炎爆施法动作，不能再继续处理本动作
         if (TryQuickCast()) return;
         if (!ending && owner.whoAmI == Main.myPlayer
             && (!CanContinueCasting() || (actionFrame > ChannelStartFrame && beam?.Projectile.active != true)))
@@ -130,14 +126,24 @@ public sealed class Action_FireLaser : ElainaAction
             || owner.HeldItem.ModItem is not ElainaWand)
             return false;
 
-        return FireBurstSkill.TryGetEquipped(owner, out var skill) && skill.TryQuickCast();
+        var skills = owner.GetModPlayer<ElainaSkillModPlayer>();
+        int slot = EquippedTornadoSlot(skills);
+        if (slot < 0) return false;
+        int previousToken = owner.GetModPlayer<ActionModPlayer>().CurrentActionToken;
+        skills.UseSkill(slot, owner.GetSource_Misc(nameof(Action_FireLaser)));
+        return owner.GetModPlayer<ActionModPlayer>().CurrentActionToken != previousToken;
     }
+
+    private static int EquippedTornadoSlot(ElainaSkillModPlayer skills) =>
+        skills.TryGetUnlockedModSkill<FireTornadoSkill>(out var tornado) && tornado.Skill != null
+            ? skills.ActiveSkill.IndexOf(tornado.Skill) : -1;
 
     internal static bool OwnsQuickCastInput(Player player)
     {
-        if (!Main.mouseRight || !FireBurstSkill.TryGetEquipped(player, out _)) return false;
+        if (!Main.mouseRight) return false;
         var current = player.GetModPlayer<ActionModPlayer>().CurrentAnimAction;
-        if (current is Action_FireBurst { UsesQuickCastInput: true }) return true;
+        if (current is Action_FireTornado { UsesQuickCastInput: true } or Action_NextPageCast) return true;
+        if (EquippedTornadoSlot(player.GetModPlayer<ElainaSkillModPlayer>()) < 0) return false;
         if (current is Action_FireLaser laser) return laser.CanQuickCast;
         if (current != null || !Main.mouseLeft) return false;
         var skills = player.GetModPlayer<ElainaSkillModPlayer>().ActiveSkill;

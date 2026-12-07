@@ -262,14 +262,16 @@ public class ElainaAttributeModPlayer : RPGAttributeModPlayer
             return 0f;
         }
 
+        float pageRecovery = NextPageSkill.HasPage(Player)
+            ? MaxMagicPoint * NextPageSkill.RecoveryPercentPerSecond / 100f : 0f;
         if (!InBattle)
         {
             float refillSeconds = Math.Max(0.01f,
                 ElainaMagicAttributes.OutOfCombatRefillSeconds);
-            return MaxMagicPoint / refillSeconds;
+            return MaxMagicPoint / refillSeconds + pageRecovery;
         }
 
-        return Math.Max(0f, ElainaMagicAttributes.CombatRecoveryPerSecond)
+        return pageRecovery + Math.Max(0f, ElainaMagicAttributes.CombatRecoveryPerSecond)
             + MaxMagicPoint * Math.Max(0f,
                 ElainaMagicAttributes.CombatMaxMagicPointRecoveryPercentPerSecond);
     }

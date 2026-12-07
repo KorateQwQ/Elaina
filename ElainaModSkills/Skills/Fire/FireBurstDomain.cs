@@ -3,18 +3,16 @@ using System.Collections.Generic;
 using System.IO;
 using KL.DamageSystem;
 using KL.Drawing;
-using KL.ActionsSystem;
 using Terraria.DataStructures;
-using 伊蕾娜.ElainaActions;
 
 namespace 伊蕾娜.ElainaModSkills.Skills.Fire;
 
 /// <summary>
-/// 炎爆领域：固定在施放位置，持续期间由拥有端以略带随机的间隔持续降下炎爆：
+/// 炎爆领域在「下一页」期间随施法者移动，持续期间由拥有端以略带随机的间隔持续降下炎爆：
 /// 圈内有敌人时轮流锁定其脚下，敌人越少落下越慢（单体按目标 DPS 换算频率）；没有敌人时随机轰击圈内地面。
 /// 圈内敌人首次被点燃时（含点燃时被击杀）由服务器延长持续时间，不论点燃者与领域归属；同一玩家再次施放会替换旧领域。
 /// 领域在施法动作（含快速施放）的爆燃帧生成，爆燃特效由动作播放；动作在爆燃前被中断或结束而提前生成领域时，由领域出现时自己播放（PlayImpact）。
-/// ai[0]：累计延长的帧数；ai[1]：已存在帧数；ai[2]：拥有端确认的射线维持状态。
+/// ai[0]：点燃新敌人累计延长的帧数；ai[1]：已存在帧数。
 /// </summary>
 public sealed class FireBurstDomain : ModProjectile
 {
@@ -29,17 +27,8 @@ public sealed class FireBurstDomain : ModProjectile
 
     private float ExtendedTicks => Projectile.ai[0];
     private int Age => (int)Projectile.ai[1];
-    private int TotalTicks => BaseTicks + (int)ExtendedTicks;
+    private int TotalTicks => Math.Min(BaseTicks, MaxRemainingTicks) + (int)ExtendedTicks;
     internal int RemainingTicks => Math.Clamp(TotalTicks - Age, 0, MaxRemainingTicks);
-
-    internal static FireBurstDomain FindContainingOwner(Player player)
-    {
-        foreach (Projectile projectile in Main.ActiveProjectiles)
-            if (projectile.owner == player.whoAmI && projectile.ModProjectile is FireBurstDomain domain
-                && domain.RemainingTicks > 0 && domain.Contains(player.Center))
-                return domain;
-        return null;
-    }
 
     // 仅拥有端使用：每个 NPC 槽位上次被锁定的帧，以及距下一次落下的剩余帧数。
     private readonly Dictionary<int, uint> lastLocked = new();
@@ -127,14 +116,16 @@ public sealed class FireBurstDomain : ModProjectile
             Projectile.Kill();
             return;
         }
-        UpdateLifetime();
+        if (AshenWitch.NextPageSkill.HasPage(Main.player[Projectile.owner]))
+            Projectile.Center = Main.player[Projectile.owner].Center;
+        Projectile.ai[1]++;
         int remaining = RemainingTicks;
         if (remaining <= 0)
         {
             Projectile.Kill();
             return;
         }
-        // 原版会在本次 AI 后扣减 timeLeft；保留最后一帧，让维持状态有机会续上。
+        // 原版会在 AI 后扣减 timeLeft，由上面的倒计时统一处理到期。
         Projectile.timeLeft = Math.Max(2, remaining);
         // 刚出现时（晚加入的玩家不补播）
         if (PlayImpact && !impactPlayed && Age <= 10)
@@ -149,27 +140,6 @@ public sealed class FireBurstDomain : ModProjectile
         // 展开时的落地爆燃已标示领域位置，中心不再额外降下炎爆；第一道在爆燃后稍等片刻落下。
         if (Age == 1) strikeCountdown = Main.rand.Next(12, 25);
         UpdateStrikes();
-    }
-
-    internal void UpdateLifetime()
-    {
-        if (Projectile.owner == Main.myPlayer)
-        {
-            Player owner = Main.player[Projectile.owner];
-            bool sustaining = Contains(owner.Center)
-                && owner.GetModPlayer<ActionModPlayer>().CurrentAnimAction is Action_FireLaser { SustainsDomain: true };
-            float state = sustaining ? 1f : 0f;
-            if (Projectile.ai[2] != state)
-            {
-                Projectile.ai[2] = state;
-                Projectile.netUpdate = true;
-            }
-            // 同步剩余时间与维持状态；远端在同步之间按游戏 tick 推进，无需每帧发包。
-            if (sustaining && Age % 60 == 0) Projectile.netUpdate = true;
-        }
-        Projectile.ai[1]++;
-        if (Projectile.ai[2] == 1f) Extend(1);
-        else Extend(0);
     }
 
     private void UpdateStrikes()
@@ -196,7 +166,9 @@ public sealed class FireBurstDomain : ModProjectile
         {
             lastLocked[target.whoAmI] = Main.GameUpdateCount;
             // 落点在敌人脚下，按其当前速度少量预判；冻结、时停等定身状态不预判。
-            SpawnStrike(PredictiveAim.GetLeadPoint(target, target.Bottom, leadTicks));
+            Vector2 point = AshenWitch.NextPageSkill.HasPage(Main.player[Projectile.owner])
+                ? target.Bottom : PredictiveAim.GetLeadPoint(target, target.Bottom, leadTicks);
+            SpawnStrike(point, target);
             return;
         }
         // 圈内没有敌人时随机轰击圈内地面；找不到地面（如悬空、整圈埋在实心物块里）则本次不落。
@@ -272,19 +244,22 @@ public sealed class FireBurstDomain : ModProjectile
         return false;
     }
 
-    private void SpawnStrike(Vector2 position)
+    private void SpawnStrike(Vector2 position, NPC target = null)
     {
-        int index = Projectile.NewProjectile(Projectile.GetSource_FromThis(), position, Vector2.Zero,
-            ModContent.ProjectileType<FireBurstProj>(), Projectile.damage, Projectile.knockBack, Projectile.owner);
-        ((FireBurstProj)Main.projectile[index].ModProjectile).SetSingleTargetMultiplier(singleMultiplier);
+        KL.Extensions.GamePlayStatic.NewProjectile(Projectile.GetSource_FromThis(), position, Vector2.Zero,
+            ModContent.ProjectileType<FireBurstProj>(), Projectile.damage, Projectile.knockBack, Projectile.owner,
+            configureProjectile: projectile =>
+            {
+                var strike = (FireBurstProj)projectile.ModProjectile;
+                strike.SetSingleTargetMultiplier(singleMultiplier);
+                if (target != null) strike.BindTarget(target);
+            });
     }
 
     /// <summary>服务器（单人为本地）确认点燃后，由拥有者的 <see cref="FireCyclePlayer"/> 广播到各端调用。</summary>
     internal void Extend(int ticks)
     {
-        // 上限约束剩余时间，连续维持可以超过 15 秒的总存活时间。
-        int remaining = (int)Math.Clamp((long)TotalTicks - Age + Math.Max(0, ticks), 0, MaxRemainingTicks);
-        Projectile.ai[0] = Age + remaining - BaseTicks;
+        Projectile.ai[0] += Math.Clamp(ticks, 0, MaxRemainingTicks - RemainingTicks);
     }
 }
 

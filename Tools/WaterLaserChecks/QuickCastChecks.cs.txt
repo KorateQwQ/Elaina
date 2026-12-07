@@ -56,6 +56,16 @@ sealed partial class Checks
         var prototype = new WaterBall(); Entity(prototype, new Projectile { type = 1 }); ContentInstance.Register(prototype);
         AnimActionRegistry.Register(typeof(Action_WaterBall));
 
+        PrepareQuickCast();
+        using (var page = new MonoMod.RuntimeDetour.Hook(typeof(伊蕾娜.ElainaModSkills.Skills.AshenWitch.NextPageSkill)
+            .GetMethod("HasPage", All), (Func<Player, bool>)(p => p == player))) {
+            GameMain.mouseRight = true;
+            Call(actions, "UpdateCurrentAction");
+            var cast = (Action_WaterBall)actions.CurrentAnimAction;
+            Check((bool)Call(cast, "ShouldRelease", 1) && cast.TotalFrame == Action_WaterBall.RecoveryFrame + 2,
+                "Next Page fires the quick orb on its first shot frame while the buttons are held and retains recovery");
+        }
+
         foreach (string phase in new[] { "simultaneous", "channel" }) {
             PrepareQuickCast();
             if (phase != "simultaneous") Call(actions, "UpdateCurrentAction");

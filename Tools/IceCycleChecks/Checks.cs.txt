@@ -36,7 +36,7 @@ static partial class Checks
         var player = new Player { whoAmI = index, active = true };
         var parts = new ModPlayer[] { new ElainaSkillModPlayer(), new ElementalInfusionPlayer(),
             new ElainaAttributeModPlayer(), new ActionModPlayer(), new global::伊蕾娜.ElainaModplayer { Elaina = true },
-            new ElainaManaElixirPlayer() };
+            new ElainaManaElixirPlayer(), new ChargePointPlayer() };
         for (ushort i = 0; i < parts.Length; i++) {
             typeof(ModPlayer).GetProperty("Entity", All)!.SetValue(parts[i], player);
             typeof(ModPlayer).GetProperty("Index", All)!.SetValue(parts[i], i);
@@ -117,7 +117,7 @@ static partial class Checks
     {
         var projectile = new Projectile { type = ProjectileID.WoodenArrowFriendly, owner = owner, active = true, damage = 100 };
         typeof(Projectile).GetField("_globals", All)!.SetValue(projectile,
-            new GlobalProjectile[] { new ElementalGlobalProjectile() });
+            new GlobalProjectile[] { new ElementalGlobalProjectile(), new KL.Utils.TimeStopManager.TimeStopGlobalProjectile() });
         typeof(ModProjectile).GetProperty("Entity", All)!.SetValue(modProjectile, projectile);
         return modProjectile;
     }
@@ -137,9 +137,11 @@ static partial class Checks
         Register(mod, new ElementalGlobalProjectile());
         Register(mod, new KL.Utils.TimeStopManager.TimeStopGlobalProjectile());
         Register(mod, new global::伊蕾娜.ElainaModSkills.ElainaDamageClass.ElainaBasicDamage());
+        Register(mod, new KL.DamageSystem.ElementalDamageClass.WindDamage());
         Register(mod, new ElementalGlobalItem());
         Register(mod, new ElementalAffliction_Freeze()); Register(mod, new ElementalAffliction_Fire());
         Register(mod, new ElementalAffliction_Electrocuted()); Register(mod, new ElementalAffliction_Wet());
+        Register(mod, new WaterJourney()); Register(mod, new FireJourney()); Register(mod, new IceJourney()); Register(mod, new NextPage());
         System.Runtime.CompilerServices.RuntimeHelpers.RunClassConstructor(typeof(BuffID.Sets).TypeHandle);
         SetFactory.ResizeArrays(false);
         typeof(BuffLoader).GetMethod("ResizeArrays", All)!.Invoke(null, null);
@@ -180,6 +182,7 @@ static partial class Checks
         }
         if (args.Contains("--status")) {
             CheckStatusRules();
+            CheckStoryProgress(player);
             Console.WriteLine($"Elemental status integration: {passed} checks passed against compiled KL/Elaina and real tML entities.");
             return;
         }

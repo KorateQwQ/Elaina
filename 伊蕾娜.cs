@@ -286,6 +286,7 @@ namespace 伊蕾娜
             AlchemyRecipeDiscovery,
             RevealingRecipeChests,
             SpellPageDiscovery,
+            StoryAffliction,
         }
 
 
@@ -305,6 +306,10 @@ namespace 伊蕾娜
             int playernumber = reader.ReadInt32();
             switch (msgType)
             {
+                case MessageType.StoryAffliction:
+                    ElainaModSkills.Skills.AshenWitch.NextPageSystem.Receive(playernumber,
+                        (KL.DamageSystem.ElementType)reader.ReadByte(), reader.ReadBoolean());
+                    break;
                 case MessageType.SpellPageDiscovery:
                     ElainaModSkills.Spellbooks.SpellPageReader.Receive(reader, whoAmI, playernumber);
                     break;

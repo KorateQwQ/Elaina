@@ -22,6 +22,7 @@ public class WindTornado : ElainaBasicProjectile
         Projectile.penetrate = -1;
         Projectile.usesLocalNPCImmunity = true;
         base.SetDefaults();
+        Projectile.DamageType = ModContent.GetInstance<KL.DamageSystem.ElementalDamageClass.WindDamage>();
     }
 
     public override bool? Colliding(Rectangle projHitbox, Rectangle targetHitbox) =>

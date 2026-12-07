@@ -1,5 +1,4 @@
 Snippets: {
-	WindDiffusion: 命中[klicon/16,0:KL/Drawing/Snippets/Icons/FireIcon][c/FF8F5A:燃烧]、[klicon/16,0:KL/Drawing/Snippets/Icons/WaterIcon][c/66C3E8:潮湿]或[klicon/16,0:KL/Drawing/Snippets/Icons/IceIcon][c/8FE3FF:冻结]的敌人时，延续该状态，并使附近敌人积累{0:0.##}点对应的异常值。
 	MagicPoint: "[klicon/16,0:伊蕾娜/Snippets/MagicStarIcon][c/4C91FF:魔力]"
 	Shield: "[klicon/16,0:伊蕾娜/Snippets/ShieldIcon]"
 	NoLifeConversion: "[c/E28096:无法通过灰之魔女转换魔力释放]"
@@ -11,10 +10,12 @@ Values: {
 	IceDamage: "{0}冰元素伤害"
 	WaterDamage: "{0}水元素伤害"
 	MagicDamage: "{0}魔法伤害"
+	WindDamage: "{0}风元素伤害"
 	Heal: "{0}生命"
 }
 
 SkillName: {
+	NextPageSkill: 故事的下一页
 	WindTornadoSkill: 风之龙卷
 	FireTornadoSkill: 火焰龙卷
 	FireBurstSkill: 炎爆
@@ -37,15 +38,22 @@ SkillName: {
 }
 
 SkillDesc: {
-	WindTornadoSkill: 在杖尖召唤一道持续攻击敌人的旋涡。{0}
+	NextPageSkill:
+		'''
+		开启灰之魔女后，施加元素异常时恢复{0}颗魔力结晶。水、火、冰各能记录一段「旅途」，分别持续{1:0.##}秒，同属性的旅途无法重复记录。
+		集齐三段旅途，消耗记录，立即恢复最大{$Mods.伊蕾娜.SkillInfo.Snippets.MagicPoint}的{2:0.##}%，并获得「下一页」，持续{3:0.##}秒。
+		「下一页」期间，每秒额外恢复最大{$Mods.伊蕾娜.SkillInfo.Snippets.MagicPoint}的{4:0.##}%。施加或清除元素异常会刷新持续时间，期间暂停记录旅途。
+		快捷水球术立即发射，仍有收势。快捷冰凌锁与火焰龙卷出手后即可继续行动。炎爆领域随身移动，法阵持续追踪目标。冰锥会追击鼠标锁定的敌人。
+		'''
+	WindTornadoSkill: 在杖尖召唤旋涡，每次命中造成{0}和{1:0.##}点[klicon/16,0:KL/Drawing/Snippets/Icons/WindIcon][c/7CE1C2:扩散]。
 	FireBurstSkill:
 		'''
 		以自身为中心展开持续{4:0.##}秒的火焰领域，领域内的敌人会不断遭到炎爆轰击，敌人越多轰击越密集。
-		每道炎爆造成{0}，并积累{8}点[klicon/16,0:KL/Drawing/Snippets/Icons/FireIcon][c/FF8F5A:燃烧]值；只命中一名敌人时额外造成{6}。对[klicon/16,0:KL/Drawing/Snippets/Icons/IceIcon][c/8FE3FF:冻结]或霜裂的敌人伤害提高{9:0.#}%。
-		领域内每有一名敌人被点燃，领域延长{5:0.##}秒，剩余时间最多{7:0.##}秒。再次施放会替换原有领域。
-		引导{$Mods.伊蕾娜.SkillInfo.SkillName.FireLaserSkill}时，右键可快捷施放已装备的炎爆。
+		每道炎爆造成{0}，并积累{8}点[klicon/16,0:KL/Drawing/Snippets/Icons/FireIcon][c/FF8F5A:燃烧]值；只命中一名敌人时额外造成{6}。对[klicon/16,0:KL/Drawing/Snippets/Icons/IceIcon][c/8FE3FF:冻结]或[c/8FE3FF:霜裂]的敌人伤害提高{9:0.#}%。
+		领域内每有一名敌人首次被点燃，领域延长{5:0.##}秒，剩余时间最多{7:0.##}秒。再次施放会替换原有领域。
 		'''
-	FireLaserSkill: 按住蓄力{0:0.##}秒后持续释放火焰射线，每{1:0.##}秒消耗{3:0.##}点[klicon/16,0:伊蕾娜/Snippets/MagicStarIcon][c/4C91FF:魔力]，对沿途敌人造成{2}，并积累{4:0.###}点[klicon/16,0:KL/Drawing/Snippets/Icons/FireIcon][c/FF8F5A:燃烧]值。对[klicon/16,0:KL/Drawing/Snippets/Icons/IceIcon][c/8FE3FF:冻结]或霜裂的敌人伤害提高{6:0.#}%。在自己的火焰领域内，射线伤害提高{5:0.#}%，持续喷射期间领域剩余时间不减少。
+	FireTornadoSkill: 装备后，引导{$Mods.伊蕾娜.SkillInfo.SkillName.FireLaserSkill}时按右键可转为施放火焰龙卷。对同一目标全程命中{0}次，共造成{1}。
+	FireLaserSkill: 按住蓄力{0:0.##}秒后持续释放火焰射线，每{1:0.##}秒消耗{3:0.##}点[klicon/16,0:伊蕾娜/Snippets/MagicStarIcon][c/4C91FF:魔力]，对沿途敌人造成{2}，并积累{4:0.###}点[klicon/16,0:KL/Drawing/Snippets/Icons/FireIcon][c/FF8F5A:燃烧]值。对[klicon/16,0:KL/Drawing/Snippets/Icons/IceIcon][c/8FE3FF:冻结]或[c/8FE3FF:霜裂]的敌人伤害提高{5:0.#}%。
 	FlightSkill:
 		'''
 		骑乘扫帚时，飞行速度提高{0:0.##}%，并可使用扫帚加速键：
@@ -86,13 +94,13 @@ SkillDesc: {
 		召唤15枚冰刺追袭鼠标附近的敌人，命中时造成小范围伤害，最后引发大范围冰爆，共造成{0}。
 		最终冰爆积累{1:0.###}点[klicon/16,0:KL/Drawing/Snippets/Icons/IceIcon][c/8FE3FF:冻结]值。
 		攻击期间冰封目标，使其无法行动。
-		对[klicon/16,0:KL/Drawing/Snippets/Icons/WaterIcon][c/66C3E8:潮湿]的敌人伤害提高{2:0.#}%，冻结积累为平时的{3:0.##}倍。
+		对[klicon/16,0:KL/Drawing/Snippets/Icons/WaterIcon][c/66C3E8:潮湿]的敌人伤害提高{2:0.#}%。
 		'''
 	IceConeSkill:
 		'''
 		持续发射冰锥，每枚造成{0}，并积累{1:0.###}点[klicon/16,0:KL/Drawing/Snippets/Icons/IceIcon][c/8FE3FF:冻结]值。
 		冰锥会锁定并射向鼠标附近已[klicon/16,0:KL/Drawing/Snippets/Icons/IceIcon][c/8FE3FF:冻结]的敌人。
-		对[klicon/16,0:KL/Drawing/Snippets/Icons/WaterIcon][c/66C3E8:潮湿]的敌人伤害提高{2:0.#}%，冻结积累为平时的{3:0.##}倍。
+		对[klicon/16,0:KL/Drawing/Snippets/Icons/WaterIcon][c/66C3E8:潮湿]的敌人伤害提高{2:0.#}%。
 		'''
 	WaterBallSkill:
 		'''
@@ -131,8 +139,8 @@ SkillDesc: {
 		'''
 	WindSlashSkill:
 		'''
-		挥出一道贯穿的风刃，对沿途所有敌人造成{0}。
-		风刃会将弱小的敌人沿飞行方向击退。{1}
+		挥出一道贯穿的风刃，对沿途敌人造成{0}和{1:0.##}点[klicon/16,0:KL/Drawing/Snippets/Icons/WindIcon][c/7CE1C2:扩散]。
+		风刃会将弱小的敌人沿飞行方向击退。
 		'''
 }
 

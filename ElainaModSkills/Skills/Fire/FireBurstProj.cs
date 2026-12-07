@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.IO;
 using KL.Drawing;
 using KL.Dusts;
 using KL.Dusts.Fire;
@@ -30,6 +31,25 @@ public class FireBurstProj : ElainaBasicProjectile
     // 命中前捕获身份；同一次炎爆对同一主体（蠕虫等）只提交一次点燃积蓄。
     // 仅拥有端使用：只命中一个敌人时的伤害倍率（相对弹幕的群体伤害）。
     private float singleMultiplier = 1f;
+    private int targetGeneration;
+
+    internal void BindTarget(NPC target)
+    {
+        Projectile.ai[2] = target.whoAmI + 1;
+        targetGeneration = target.GetGlobalNPC<FireBurnNPC>().InstanceId;
+    }
+
+    public override void SendExtraAI(BinaryWriter writer)
+    {
+        base.SendExtraAI(writer);
+        writer.Write(targetGeneration);
+    }
+
+    public override void ReceiveExtraAI(BinaryReader reader)
+    {
+        base.ReceiveExtraAI(reader);
+        targetGeneration = reader.ReadInt32();
+    }
 
     internal void SetSingleTargetMultiplier(float single)
     {
@@ -109,6 +129,14 @@ public class FireBurstProj : ElainaBasicProjectile
 
     public override void AI()
     {
+        int index = (int)Projectile.ai[2] - 1;
+        if ((uint)index < Main.maxNPCs && targetGeneration != 0
+            && AshenWitch.NextPageSkill.HasPage(Main.player[Projectile.owner]))
+        {
+            NPC target = Main.npc[index];
+            if (target.CanBeChasedBy(Projectile) && target.GetGlobalNPC<FireBurnNPC>().InstanceId == targetGeneration)
+                Projectile.Center = target.Bottom;
+        }
         Projectile.ai[0]++;
         Projectile.friendly = IsBursting;
 

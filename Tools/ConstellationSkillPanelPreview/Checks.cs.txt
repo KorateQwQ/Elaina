@@ -10,7 +10,7 @@ internal static class Fixtures
         string folder = name switch
         {
             "AshenWitchSkill" => "AshenWitch", "MagicBarrierSkill" => "MagicBarrier", "WindBladeSkill" => "Wind",
-            "HealSkill" => "Heal", "WaterLaserSKill" or "WaterBallSkill" => "Water", "FireLaserSkill" or "FireBurstSkill" => "Fire",
+            "HealSkill" => "Heal", "WaterLaserSKill" or "WaterBallSkill" => "Water", "FireLaserSkill" or "FireBurstSkill" or "FireTornadoSkill" => "Fire",
             "IceConeSkill" or "ShardbindSkill" => "Ice", "RecallSkill" => "Recall", "AlchemySkill" => "Alchemy", _ => "MagicMissile"
         };
         string asset = name == "WindBladeSkill" ? "WindSlashSkill" : name;
@@ -88,7 +88,7 @@ internal static class PanelChecks
         Check(state.ForgetRefund(id) == 4 && !state.CanForget(id), "paid refund preview; book required");
         var books = player.Player.inventory[0];
         books.type = SkillForgetting.BookType; books.stack = 2;
-        Check(state.Equip(), "equip the skill before forgetting");
+        Check(state.Equip(0), "equip the skill before forgetting");
         owned.Stack = 0;
         Check(!state.Forget(id, out _) && books.stack == 2 && player.ActiveSkill.Contains(owned), "forgetting respects the equipped skill cooldown");
         owned.Stack = owned.MaxStack;
@@ -116,7 +116,7 @@ internal static class PanelChecks
         Console.WriteLine("PASS focused forgetting UI checks");
     }
 
-    internal static void Run()
+    internal static void Run(bool equipPickerOnly = false)
     {
         var player = Fixtures.Player(typeof(UnlistedSkill), typeof(ForeignSkill), typeof(UpgradeSkill));
         var state = new ConstellationState(player);
@@ -130,7 +130,7 @@ internal static class PanelChecks
         Check(!ReferenceEquals(template, state.Current.Skill) && template.BasicStatus == Skill.SKillBasicStatus.Lock, "registered template isolated");
         Check(ReferenceEquals(state.Current.Skill, player.UnlockedSkill[nameof(AshenWitchSkill)]), "owned instance reused");
         Check(!state.Unlock(), "unlock cannot repeat");
-        Check(!state.CanEquip && !state.Equip(), "passive cannot equip");
+        Check(!state.CanEquip && !state.Equip(0), "passive cannot equip");
         Check(state.Toggle(nameof(AshenWitchSkill)), "passive toggle writes runtime");
         Check(!player.UnlockedSkill[nameof(AshenWitchSkill)].ModSkill.IsEnabled, "runtime toggle value");
         state.Select(nameof(MagicBarrierSkill));
@@ -143,39 +143,64 @@ internal static class PanelChecks
         Check(!state.CanUnlock && !state.Unlock(), "cannot afford unlock");
         // Fresh instances use their own condition, just as production does.
         state.Current.ModSkill.UnlockCondition = SkillUnlockCondition.None;
-        Check(state.Unlock() && state.Equip(), "active unlock and equip");
+        Check(state.Unlock(), "active unlock");
+        var picker = new ConstellationEquipPicker();
+        var pickerBounds = ConstellationEquipPicker.Bounds(state.SlotCount);
+        Vector2 SlotPoint(int slot)
+        {
+            var center = ConstellationEquipPicker.SlotArea(slot, pickerBounds).Center;
+            return new(center.X, center.Y);
+        }
+        void Pick(int slot)
+        {
+            picker.Press(SlotPoint(slot), state.SlotCount);
+            picker.Click(SlotPoint(slot), state);
+        }
+        picker.Open(state);
+        Check(picker.IsOpen && player.ActiveSkill.All(s => s == null), "opening equip waits for a slot");
+        picker.Press(SlotPoint(0), state.SlotCount);
+        picker.Click(SlotPoint(7), state);
+        Check(picker.IsOpen && player.ActiveSkill.All(s => s == null), "release over a different slot does not equip");
+        picker.Press(Vector2.Zero, state.SlotCount);
+        picker.Click(Vector2.Zero, state);
+        Check(!picker.IsOpen && player.ActiveSkill.All(s => s == null), "outside click cancels without changing loadout");
+        picker.Open(state);
+        Pick(0);
+        Check(!picker.IsOpen && state.EquippedSlot == 0, "choosing an empty slot equips and dismisses");
         var missile = state.Current.Skill;
-        state.TargetSlot = 7;
-        Check(state.Equip() && player.ActiveSkill[0] == null && ReferenceEquals(player.ActiveSkill[7], missile) && missile.SkillSlot == 7, "move with stable identity");
-        Check(!state.CanEquip, "same target slot no-op");
-        state.Select(nameof(WindBladeSkill)); state.Unlock(); state.Equip();
+        Check(state.Equip(7) && player.ActiveSkill[0] == null && ReferenceEquals(player.ActiveSkill[7], missile) && missile.SkillSlot == 7, "move with stable identity");
+        Check(!state.Equip(7), "same target slot no-op");
+        state.Select(nameof(WindBladeSkill)); state.Unlock();
+        picker.Open(state);
+        Pick(7);
+        Check(!picker.IsOpen, "replacement dismisses picker");
         Check(missile.SkillSlot == -1 && player.ActiveSkill[7] == state.Current.Skill, "replacement clears previous saved slot");
         var wind = state.Current.Skill;
         Check(state.ClearSlot() && wind.SkillSlot == -1 && player.ActiveSkill[7] == null, "clear slot persistence fields");
-        state.TargetSlot = 2; state.Equip();
-        state.Select(nameof(MagicMissileSkill)); state.TargetSlot = 5; state.Equip();
-        state.TargetSlot = 2;
-        Check(state.Equip() && ReferenceEquals(player.ActiveSkill[2], missile) && ReferenceEquals(player.ActiveSkill[5], wind)
+        state.Equip(2);
+        state.Select(nameof(MagicMissileSkill)); state.Equip(5);
+        Check(state.Equip(2) && ReferenceEquals(player.ActiveSkill[2], missile) && ReferenceEquals(player.ActiveSkill[5], wind)
             && missile.SkillSlot == 2 && wind.SkillSlot == 5, "equipping an equipped skill swaps with the occupant");
-        Check(state.CanUnequip && !state.CanEquip, "equipped target offers unequip");
+        Check(state.CanUnequip && ConstellationDetail.Pills(state).Any(p => p.Kind == "unequip" && p.Tail == "03"), "equipped skill offers its actual slot for unequip");
         Check(state.MoveSlot(2, 6) && player.ActiveSkill[2] == null && ReferenceEquals(player.ActiveSkill[6], missile) && missile.SkillSlot == 6, "drag to empty slot");
         Check(state.MoveSlot(6, 5) && ReferenceEquals(player.ActiveSkill[5], missile) && ReferenceEquals(player.ActiveSkill[6], wind)
             && missile.SkillSlot == 5 && wind.SkillSlot == 6, "drag onto occupied slot swaps");
         Check(!state.MoveSlot(0, 1) && !state.MoveSlot(5, 5) && !state.MoveSlot(5, 8), "drag rejects empty source, same or invalid slot");
         // A skill on cooldown stays on the bar: it may change places there but cannot be cleared or replaced.
         wind.Stack = 0;
-        state.TargetSlot = 6;
+        state.Select(nameof(WindBladeSkill));
         Check(!state.ClearSlot() && ReferenceEquals(player.ActiveSkill[6], wind) && wind.SkillSlot == 6
             && ReferenceEquals(state.CooldownLocked, wind), "cooldown keeps a skill from being cleared");
-        state.TargetSlot = 5;
+        state.Select(nameof(MagicMissileSkill));
         Check(state.ClearSlot() && state.CooldownLocked == null && missile.SkillSlot == -1, "ready skill can still be cleared");
-        state.Select(nameof(MagicMissileSkill)); state.TargetSlot = 6;
-        Check(!state.Equip() && player.ActiveSkill[5] == null && ReferenceEquals(player.ActiveSkill[6], wind) && wind.SkillSlot == 6
+        picker.Open(state);
+        Pick(6);
+        Check(picker.IsOpen && player.ActiveSkill[5] == null && ReferenceEquals(player.ActiveSkill[6], wind) && wind.SkillSlot == 6
             && missile.SkillSlot == -1 && ReferenceEquals(state.CooldownLocked, wind), "cooldown keeps a skill from being replaced");
-        state.TargetSlot = 5;
-        Check(state.Equip() && state.MoveSlot(6, 5) && ReferenceEquals(player.ActiveSkill[5], wind) && ReferenceEquals(player.ActiveSkill[6], missile)
+        Pick(5);
+        Check(!picker.IsOpen && state.MoveSlot(6, 5) && ReferenceEquals(player.ActiveSkill[5], wind) && ReferenceEquals(player.ActiveSkill[6], missile)
             && wind.SkillSlot == 5 && missile.SkillSlot == 6, "skill on cooldown can be dragged within the bar");
-        Check(state.Equip() && ReferenceEquals(player.ActiveSkill[5], missile) && ReferenceEquals(player.ActiveSkill[6], wind)
+        Check(state.Equip(5) && ReferenceEquals(player.ActiveSkill[5], missile) && ReferenceEquals(player.ActiveSkill[6], wind)
             && state.CooldownLocked == null, "equipping onto a cooling skill swaps it instead");
         wind.Stack = wind.MaxStack;
         var shake = new ConstellationDenyShake();
@@ -190,8 +215,13 @@ internal static class PanelChecks
         Check(!shake.Active && shake.Offset == 0, "deny shake settles after real elapsed time");
         shake.Start(1); shake.Reset();
         Check(!shake.Active && shake.Slot == -1, "deny shake reset on close");
-        state.TargetSlot = 5; state.ClearSlot(); state.TargetSlot = 6; state.ClearSlot();
+        state.ClearSlot(); state.Select(nameof(WindBladeSkill)); state.ClearSlot();
         Check(missile.SkillSlot == -1 && wind.SkillSlot == -1 && player.ActiveSkill.All(s => s == null), "unequip both");
+        if (equipPickerOnly)
+        {
+            Console.WriteLine($"PASS: {_count} skill and loadout checks (isolated player boundary)");
+            return;
+        }
         state.Select(nameof(WindBladeSkill));
         int pointsBeforeFreeUpgrade = player.SkillPoint;
         Check(state.CanUpgrade(nameof(WindBladeSkill)) && state.Upgrade(nameof(WindBladeSkill)) && state.Level(nameof(WindBladeSkill)) == 2
@@ -229,7 +259,7 @@ internal static class PanelChecks
         state.SelectFilter("hidden"); Check(state.EmptyFilter, "empty filter");
         state.Select(nameof(HealSkill));
         Check(state.Current.name == nameof(HealSkill) && state.Current.ModSkill.GetConstellationDescription().Contains("待补充"), "missing localization fallback");
-        Main.gameMenu = true; Check(!state.Unlock() && !state.Equip() && !state.Toggle(nameof(AshenWitchSkill)), "world exit rejects mutations");
+        Main.gameMenu = true; Check(!state.Unlock() && !state.Equip(0) && !state.Toggle(nameof(AshenWitchSkill)), "world exit rejects mutations");
         Fixtures.Player(); Check(!state.IsCurrentPlayer, "character change rejects stale state");
         player = Fixtures.Player(typeof(CycleA), typeof(CycleB)); state = new(player);
         player.UnlockSkill(Skill.NewSkill(typeof(CycleA))); player.UnlockSkill(Skill.NewSkill(typeof(CycleB))); state.Refresh(); state.Select(nameof(CycleA));
@@ -371,7 +401,7 @@ internal static class PanelChecks
         Check(state.DebugGrantStudyPoints() && player.SkillPoint == 125, "debug grants exactly 100 study points");
         foreach (var type in new[] { typeof(MagicMissileSkill), typeof(AshenWitchSkill), typeof(UnlistedSkill), typeof(MagicBarrierSkill) })
             player.UnlockSkill(Skill.NewSkill(type));
-        state.Refresh(); state.Select(nameof(MagicMissileSkill)); state.Equip();
+        state.Refresh(); state.Select(nameof(MagicMissileSkill)); state.Equip(0);
         var skill = state.Current.Skill;
         skill.Level = 4; skill.CurrentCD = 9; skill.Stack = 0;
         ElainaSkillModPlayer.CurrentSkillIndex = 0;
@@ -430,7 +460,7 @@ internal static class PanelChecks
         var overCap = player.UnlockedSkill[nameof(AshenWitchSkill)];
         overCap.Level = 9; overCap.ModSkill.IsEnabled = false;
         var state = new ConstellationState(player);
-        state.Select(nameof(MagicMissileSkill)); state.TargetSlot = 3; state.Equip();
+        state.Select(nameof(MagicMissileSkill)); state.Equip(3);
         player.SkillPoint = 0; player.Player.inventory[0].type = 9; player.Player.inventory[0].stack = 1;
         var templates = Skill.RegisterSkill.Values.Select(s => (Skill: s, s.Level, s.ModSkill.UnlockCondition)).ToArray();
         Check(state.DebugMasterSkills(out int learned, out int levels) && learned > 0 && levels > 0, "master learns and upgrades without resources");

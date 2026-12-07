@@ -34,7 +34,8 @@ public sealed partial class ConstellationSkillPanel
     }
 
     // Keep the root hittable during flight so transformed content cannot leak input to the game.
-    public override UIView GetElementAt(Vector2 mousePosition) => _book.Moving ? this : base.GetElementAt(mousePosition);
+    public override UIView GetElementAt(Vector2 mousePosition) =>
+        _book.Moving || _equipPicker.IsOpen ? this : base.GetElementAt(mousePosition);
 
     public override void HandleDraw(GameTime gameTime, SpriteBatch spriteBatch)
     {

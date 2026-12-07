@@ -14,8 +14,11 @@
 - KL 的燃烧状态统一写成：中文 `[klicon/16,0:KL/Drawing/Snippets/Icons/FireIcon][c/FF8F5A:燃烧]`，英文 `[klicon/16,0:KL/Drawing/Snippets/Icons/FireIcon][c/FF8F5A:Burning]`。积累阈值、持续上限、续燃及“生命上限较低更易点燃”由 `Mods.KL.Terms.Burning` 说明，技能正文不重复。“点燃”作动词时保留普通文字。
 - 炼金大锅统一写成：中文 `[klicon/16,0:Item:Cauldron][c/E8C27A:炼金大锅]`，英文 `[klicon/16,0:Item:Cauldron][c/E8C27A:Alchemy Cauldron]`。klicon 路径写成 `Item:原版物品名` 时直接使用原版物品贴图（按 `ItemID.Search` 解析，不硬写物品 ID），无需另画图标。
 - 水魔法书Ⅰ的专有名词图标取正式封面 `伊蕾娜/Items/魔法书/WaterBoundSpellbook`，名称取 `WaterBookI` 的物品本地化名。说明 `Mods.伊蕾娜.Terms.WaterSpellbook.Description` 写制作方法。各系魔法书的研习条件以持有对应书或同系更高阶书表述，物品提示列出可研习的技能。
-- 专有名词在 `KL.Drawing.Snippets.KLTerms` 按图标路径注册名称与说明：冻结、潮湿、燃烧在 KL `ElementBuildUpSystem` 注册（文本 `Mods.KL.Terms.Freeze` / `Wet` / `Burning`，数值取自对应常量），魔力、炼金大锅与水魔法书在 `Localization/ElainaTerms.cs` 注册（文本 `Mods.伊蕾娜.Terms.MagicPower` / `AlchemyCauldron` / `WaterSpellbook`）。注册时用 `Category` 指定说明卡右上角的类型，常用类型取 KL 的 `Mods.KL.Terms.Categories`（魔力、冻结为“机制”，炼金大锅为“制作站”）；伊蕾娜独有的类型放在本模组 `Mods.伊蕾娜.Terms.Categories`，如水魔法书等魔法书使用 `Spellbook`（“魔法书”）。星图详情中的已注册名词带淡色下划线，悬停显示说明卡；固定规则数值（如冻结时长、冻结冷却）通过 `KLTerm.Stats` 显示为大号数值栏，说明正文不再重复。新增名词时同步注册并补充中英文说明；文本中的颜色需与注册颜色一致。`[c/…]` 只按 6 位 RGB 解析，8 位写法会丢掉前两位而偏色（如 `4C91FFFF` 实际显示为 `91FFFF`），一律用 6 位。
+- 专有名词在 `KL.Drawing.Snippets.KLTerms` 按图标路径注册名称与说明。KL 的 `ElementBuildUpSystem` 注册冻结、潮湿、燃烧和扩散，右上角分类统一使用 `Mods.KL.Terms.Categories.ElementalAffliction`（元素异常）。魔力、炼金大锅与水魔法书在 `Localization/ElainaTerms.cs` 注册，分别使用机制、制作站和魔法书分类。伊蕾娜独有的分类放在 `Mods.伊蕾娜.Terms.Categories`。星图详情中的已注册名词带淡色下划线，悬停显示说明卡；固定规则数值（如冻结时长、冻结冷却）通过 `KLTerm.Stats` 显示为大号数值栏，说明正文不再重复。新增名词时同步注册并补充中英文说明。
+- 说明卡正文引用异常名时，只用对应的六位 RGB 字色标签，不加图标或二级悬浮。霜裂（Frost Fracture）与冻结共用 `8FE3FF`，技能说明与统计栏也沿用该色。续时说明写清敌人已有的状态，以及哪种攻击再次积累对应异常值时会延长持续时间。
 - 所有界面都应绘制实际魔力图标及彩色名称，不允许用“★”等普通字符替代。纯文本绘制界面需要适配图标的测量、绘制和换行；炼金手册由 `AlchemyDrawing` 处理图标与名称组合，不将标签直接交给普通 DrawString。
+
+风元素积蓄称为「扩散」（Diffusion），使用 `KL/Drawing/Snippets/Icons/WindIcon` 和 `7CE1C2` 词条色。风技能正文列出每次命中的风元素伤害和扩散点数。原目标及附近敌人获得何种积蓄、获得多少，统一在 `Mods.KL.Terms.Diffusion` 说明。
 
 ## 玩家界面
 
@@ -54,7 +57,7 @@
 
 积累冻结、潮湿、燃烧等异常值的技能，统一按冰锥术的写法给出每次命中的具体积累量：“每枚造成X冰元素伤害，并积累N点[冻结]值”“积累N点[燃烧]值”。不写“最多两次即可点燃”“持续命中约3秒”等换算后的次数或时间，也不在技能正文重复名词卡已说明的阈值、持续时间和高伤害补偿。积累量从实际施加积累的常量或配置计算后传入格式参数，不在文案中写死。
 
-固定积蓄表示玩家可预期的基础积累速度，配置值与显示值必须一致，不额外减半。伤害补偿与固定积蓄取较大值，状态倍率再作用于有效积蓄；描述列出固定值与必要的状态联动。只有终击施加积蓄的技能应明确写“最终冰爆”等触发阶段，避免让玩家误以为每段都积累。
+固定积蓄表示玩家可预期的基础积累速度，配置值与显示值必须一致，不额外减半。伤害补偿与固定积蓄取较大值，状态倍率再作用于有效积蓄。通用积蓄倍率只写在对应状态的名词卡中，例如“潮湿期间冻结积蓄翻倍”写在潮湿词条。技能描述列出自身的基础积累量与触发阶段，只有终击施加积蓄时应明确写“最终冰爆”。
 
 对异常目标的伤害加成和减免由具体技能决定，数值在 `SkillHitBalance` 配置，并写入对应技能说明。异常名词卡只描述状态效果与积蓄规则。
 

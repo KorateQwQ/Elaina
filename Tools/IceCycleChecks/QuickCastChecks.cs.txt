@@ -41,6 +41,7 @@ static partial class Checks
         ModContent.GetInstance<ShardbindProj>().Projectile.type = 2;
         AnimActionRegistry.Register(typeof(Action_IceCone));
         AnimActionRegistry.Register(typeof(Action_Shardbind));
+        AnimActionRegistry.Register(typeof(Action_NextPageCast));
         int token = 100, shots = 0, casts = 0;
         bool acceptStart = true;
         NPC delivered = null;
@@ -195,6 +196,18 @@ static partial class Checks
             Check(shard.Stack == stack && shard.CurrentCD == cd, blocked + ": no charge or cooldown change");
             Near(magic.MagicPoint, mana, blocked + ": no mana spent");
         }
+
+        Prepare();
+        skills.UnlockedSkill[nameof(NextPageSkill)] = Owned(new NextPageSkill());
+        player.AddBuff(ModContent.BuffType<NextPage>(), 1800);
+        GameMain.mouseRight = true; Step();
+        Check(IceConeTargetSystem.LockedTarget == target, "Next Page locks an unfrozen enemy");
+        GameMain.mouseRight = false; Step();
+        Check(actions.CurrentAnimAction is Action_NextPageCast && delivered == target, "Quick Shardbind skips the casting pose");
+        int beforeRelease = shots;
+        Step(); Step();
+        Check(!actions.HasAction && shots == beforeRelease + 1, "The detached spell fires once and immediately releases its caster");
+        player.ClearBuff(ModContent.BuffType<NextPage>());
 
         Prepare(); target.active = false; GameMain.mouseRight = true; Step();
         Check(Locked() == null && actions.IsActionHolding, "Empty aim does not interrupt ice");

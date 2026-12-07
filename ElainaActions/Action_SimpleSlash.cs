@@ -12,6 +12,7 @@ public class Action_SimpleSlash : ElainaAction
     private readonly SlashTrailActionNode slashTrail;
 
     internal Vector2 RaisedStarCenter(Player player) => slashTrail.GetSegmentEndPosition(player, 0);
+    internal void SetStarTint(Color? tint) => slashTrail.StarTint = tint;
 
     public override bool UseItemTime => true;
 

@@ -23,6 +23,7 @@ public class WindBlade : ElainaBasicProjectile
         Projectile.usesLocalNPCImmunity = true;
         Projectile.localNPCHitCooldown = 60;
         base.SetDefaults();
+        Projectile.DamageType = ModContent.GetInstance<KL.DamageSystem.ElementalDamageClass.WindDamage>();
     }
 
     public override void AI()

@@ -12,7 +12,7 @@ public sealed class SkillSyncPlayer : KLModPlayer
 {
     // 数组下标就是 RPC 位编号，新增技能只在末尾追加，避免改变现有状态的含义。
     // 护盾的负生命恢复保护需要各端执行；直接受击与耗魔仍只由受击方结算。
-    private static readonly Type[] SyncedSkills = [typeof(AshenWitchSkill), typeof(MagicBarrierSkill)];
+    private static readonly Type[] SyncedSkills = [typeof(AshenWitchSkill), typeof(MagicBarrierSkill), typeof(NextPageSkill)];
     private bool hasSentState;
     private int lastLearnedMask;
     private int lastEnabledMask;

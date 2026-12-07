@@ -15,32 +15,6 @@ namespace 伊蕾娜.ElainaModSkills.Skills.Fire;
 
 public class FireBurstSkill : ElainaSkill
 {
-    private bool quickCasting;
-
-    internal static bool TryGetEquipped(Player player, out FireBurstSkill skill)
-    {
-        var skills = player.GetModPlayer<ElainaSkillModPlayer>();
-        return skills.TryGetUnlockedModSkill(out skill) && skill.Skill != null
-            && skills.ActiveSkill.Contains(skill.Skill);
-    }
-
-    /// <summary>引导火焰射线时右键快速施放：打断射线，播放完整的炎爆施法动作。返回是否已开始施法动作。</summary>
-    internal bool TryQuickCast()
-    {
-        var actions = Player.GetModPlayer<ActionModPlayer>();
-        if (actions.CurrentAnimAction is not Action_FireLaser { CanQuickCast: true }
-            || !TryGetEquipped(Player, out var equipped) || !ReferenceEquals(equipped, this)
-            || !Player.GetModPlayer<ElainaAttributeModPlayer>().UniqueMagicEnabled)
-            return false;
-
-        int previousToken = actions.CurrentActionToken;
-        quickCasting = true;
-        Skill.UseSkill(Player.GetSource_Misc(nameof(FireBurstSkill)),
-            Player.GetModPlayer<ElainaSkillModPlayer>().Attributes);
-        quickCasting = false;
-        return actions.CurrentActionToken != previousToken;
-    }
-
     public override Type[] PrerequisiteSkills => [typeof(FireLaserSkill)];
     public override SkillUnlockCondition UnlockCondition { get; set; } = new CompositeSkillUnlockCondition(
         StudyBook<Spellbooks.FireBookII>(DefaultUnlockCost), RequireStageMastery<FireLaserSkill>(KL.Utils.KLGameStateManager.TheTwins));
@@ -80,8 +54,7 @@ public class FireBurstSkill : ElainaSkill
             GetStrikeDamage(nextLevel).ToString(), "")];
 
     public override bool CanUseSkill() => Player.whoAmI == Main.myPlayer && Stack > 0
-        && (!Player.GetModPlayer<ActionModPlayer>().HasAction
-            || quickCasting && Player.GetModPlayer<ActionModPlayer>().CurrentAnimAction is Action_FireLaser { CanQuickCast: true })
+        && !Player.GetModPlayer<ActionModPlayer>().HasAction
         && base.CanUseSkill();
 
     public override void DeserializeData(TagCompound tag)
@@ -118,11 +91,10 @@ public class FireBurstSkill : ElainaSkill
             domain.SetSingleTargetStrikeRate(singleTargetStrikesPerSecond);
         }
 
-        // 领域在施法动作的爆燃帧生成，中心为那一刻玩家所在的位置。快速施放同样播放完整动作，并打断正在引导的射线。
-        AnimAction animAction = new Action_FireBurst(StrikeDamage(balance), ConfigureDomain, quickCasting);
+        AnimAction animAction = new Action_FireBurst(StrikeDamage(balance), ConfigureDomain);
 
         float startRotation = (Main.MouseWorld - Player.MountedCenter).ToRotation() * Player.gravDir;
-        if (!Player.GetModPlayer<ActionModPlayer>().StartAction(animAction, interruptCurrentAction: quickCasting, rotation: startRotation))
+        if (!Player.GetModPlayer<ActionModPlayer>().StartAction(animAction, interruptCurrentAction: false, rotation: startRotation))
             return false;
         Player.GetModPlayer<ElainaAttributeModPlayer>().ConsumeMagicPoint(MagicPointCost);
         return base.OnCast(source);

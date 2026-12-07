@@ -12,6 +12,8 @@ using ReLogic.Content;
 using ReLogic.Graphics;
 using SilkyUIFramework;
 using SilkyUIFramework.Graphics2D;
+using SilkyUIFramework.Helper;
+using Terraria.UI.Chat;
 using Terraria.GameContent;
 using Terraria;
 using Terraria.ModLoader;
@@ -747,8 +749,9 @@ internal sealed class ConstellationDrawing
     {
         const float pad = 18, rule = pad + 30, bodyTop = rule + 12;
         string name = term.Name(), tag = term.Category?.Invoke() ?? LocalizeUI("TermTag");
+        bool serifTitle = FontManager.NotoSerifSC.Value.AreCharactersSupported(name);
         // Widen for long names so the type tag never overlaps them.
-        float width = Math.Max(272, pad * 2 + 25 + Measure(name, 17, 1, true) + 16 + Measure(tag, 9, 2));
+        float width = Math.Max(272, pad * 2 + 25 + Measure(name, 17, 1, serifTitle) + 16 + Measure(tag, 9, 2));
         var stats = term.Stats?.Invoke() ?? [];
         var body = new ConstellationRichText(term.Description(), width - pad * 2, 12, 21, DetailText, this);
         float statTop = bodyTop + body.Height + 10;
@@ -764,7 +767,7 @@ internal sealed class ConstellationDrawing
         foreach (var corner in new[] { new Vector2(l, t), new Vector2(r, t), new Vector2(r, b), new Vector2(l, b) })
             CrossStar(corner, new Vector2(7 * .976f, 7), Lavender * .8f, .28f);
         TermIcon(term, pad, pad + 2, 18);
-        Text(name, pad + 25, pad - 1, 17, term.Color, spacing: 1, serif: true);
+        Text(name, pad + 25, pad - 1, 17, term.Color, spacing: 1, serif: serifTitle);
         Text(tag, width - pad, pad + 5, 9, Muted2, 1, 2);
         Dots(pad, rule, width - pad, rule, DotColor);
         var bodyOrigin = Origin;
@@ -780,7 +783,12 @@ internal sealed class ConstellationDrawing
                 var (label, value, unit) = stats[i];
                 float x = pad + i * (column + 18);
                 if (i > 0) Dots(pad + column, y + 2, pad + column, y + 40, DotColor);
-                Text(label, x, y, 10, Muted2, spacing: 2);
+                float labelX = x;
+                foreach (var span in new List<TextSnippet>().Parse(label, Muted2))
+                {
+                    Text(span.Text, labelX, y, 10, span.Color, spacing: 2);
+                    labelX += Measure(span.Text, 10, 2) + 2;
+                }
                 LatinText(value, x, y + 16, 22, Ink);
                 float unitLeft = x + LatinWidth(value, 22) + 4;
                 if (unit.All(c => c is >= ' ' and <= '~')) LatinText(unit, unitLeft, y + 26.5f, 11, Muted, spacing: .5f);

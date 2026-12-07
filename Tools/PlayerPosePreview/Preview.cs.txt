@@ -15,7 +15,8 @@ using 伊蕾娜.ElainaModAlchemy.UI;
 using Host = Terraria.Main;
 
 using var game = new PosePreview(args[0], args[1], args[2]);
-game.Run();
+game.RunOneFrame();
+if (!game.Exported) throw new InvalidOperationException("角色预览未完成。");
 
 sealed partial class PosePreview : Game
 {
@@ -27,12 +28,20 @@ sealed partial class PosePreview : Game
     Texture2D head, reading, pixel;
     Player player;
     bool done;
+    public bool Exported => done;
     public PosePreview(string repo, string output, string tml)
     {
         this.repo = repo; this.output = output;
         Content.RootDirectory = Path.GetFullPath(Path.Combine(tml, "../Terraria/Content"));
         _ = new GraphicsDeviceManager(this) { PreferredBackBufferWidth = 320, PreferredBackBufferHeight = 180, GraphicsProfile = GraphicsProfile.HiDef };
         SDL.SDL_HideWindow(Window.Handle); IsFixedTimeStep = false;
+        CheckHidden();
+    }
+    void CheckHidden()
+    {
+        var flags = (SDL.SDL_WindowFlags)SDL.SDL_GetWindowFlags(Window.Handle);
+        if (!flags.HasFlag(SDL.SDL_WindowFlags.SDL_WINDOW_HIDDEN) || flags.HasFlag(SDL.SDL_WindowFlags.SDL_WINDOW_SHOWN))
+            throw new InvalidOperationException($"角色预览窗口意外显示 {flags}");
     }
     static Asset<Texture2D> Asset(Texture2D texture)
     {
@@ -47,6 +56,7 @@ sealed partial class PosePreview : Game
     }
     protected override void LoadContent()
     {
+        CheckHidden();
         Terraria.Program.SavePath = Path.GetTempPath();
         var mod = new FixtureMod();
         foreach (var mp in new ModPlayer[] { new global::伊蕾娜.ElainaModplayer(), new AlchemyBrewingPlayer(), new ImproveGameFixture.TranslucentInvisPotion() })
@@ -63,7 +73,8 @@ sealed partial class PosePreview : Game
     }
     protected override void Draw(GameTime time)
     {
-        if (done) return; done = true;
+        if (done) return;
+        CheckHidden();
         using var batch = new SpriteBatch(GraphicsDevice);
         foreach (float scale in new[] { 4f, 1.25f })
         {
@@ -126,6 +137,9 @@ sealed partial class PosePreview : Game
         Console.WriteLine("Native sole alignment and special-pose guards passed. " + output);
         CheckAppearance(batch);
         CheckImproveGame(batch);
+        CheckRunningAttack(batch);
+        CheckHidden();
+        done = true;
         Exit();
     }
 }
