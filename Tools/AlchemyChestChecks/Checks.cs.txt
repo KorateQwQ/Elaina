@@ -470,7 +470,8 @@ static class Checks
         var reader = Player.GetModPlayer<SpellPageReader>();
         reader.Initialize();
         for (int slot = 0; slot < Player.inventory.Length; slot++) Player.inventory[slot].TurnToAir();
-        var laser = new FireLaserSkill(); var tornado = new FireTornadoSkill();
+        var laser = new FireLaserSkill();
+        var tornado = Skill.NewSkill(typeof(FireTornadoSkill), Mod).ModSkill;
         skills.SkillPoint = 100;
         Check(!StageGateUnlockCondition.AllReachable(laser.UnlockCondition, skills, laser)
             && !StageGateUnlockCondition.AllReachable(tornado.UnlockCondition, skills, tornado),
@@ -567,10 +568,16 @@ static class Checks
         Player.inventory[0] = new Item(ModContent.ItemType<FireBookIII>());
         reader.PostUpdate();
         var bookUpgrade = ObserveOn(playerTracker);
-        Check(bookUpgrade.Count == 3
-            && EventIds(bookUpgrade).ToHashSet().SetEquals([typeof(FireLaserSkill).FullName!, typeof(FireBurstSkill).FullName!, typeof(FireTornadoSkill).FullName!])
+        Check(bookUpgrade.Count == 2
+            && EventIds(bookUpgrade).ToHashSet().SetEquals([typeof(FireLaserSkill).FullName!, typeof(FireBurstSkill).FullName!])
             && EventKinds(bookUpgrade).All(k => k == "Appeared"),
-            "Holding FireBookIII reveals all covered Fire skills in one discovery");
+            "FireBookIII reveals Fire Laser and Fire Burst while the wind branch is hidden");
+        Player.inventory[1] = new Item(ModContent.ItemType<WindBookII>());
+        reader.PostUpdate();
+        Check(EventIds(ObserveOn(playerTracker)).ToHashSet().SetEquals(
+            [typeof(WindSlashSkill).FullName!, typeof(WindTornadoSkill).FullName!, typeof(FireTornadoSkill).FullName!]),
+            "Discovering the wind branch reveals Fire Tornado with both prerequisite branches visible");
+        Player.inventory[1].TurnToAir();
 
         Player.inventory[0].TurnToAir();
         var savedBooks = new TagCompound(); reader.SaveData(savedBooks);
@@ -579,8 +586,8 @@ static class Checks
             && !tornado.UnlockCondition.CanUnlock(skills, tornado) && ObserveOn(playerTracker).Count == 0,
             "Discovery survives dropping and reloading without permitting study");
         Player.inventory[0] = new Item(ModContent.ItemType<FireBookIII>());
-        Check(ObserveOn(playerTracker).Count == 0 && tornado.UnlockCondition.CanUnlock(skills, tornado),
-            "Picking the book back up permits study without repeating discovery");
+        Check(ObserveOn(playerTracker).Count == 0 && !tornado.TryUnlockSkill(skills),
+            "Picking the book back up does not repeat discovery or bypass prerequisites");
         Player.inventory[0].TurnToAir();
 
         reader.Initialize();
@@ -600,8 +607,8 @@ static class Checks
         Player.inventory[0] = new Item(ModContent.ItemType<FireBookIII>());
         Check(StageGateUnlockCondition.AllReachable(laser.UnlockCondition, skills, laser)
             && StageGateUnlockCondition.AllReachable(tornado.UnlockCondition, skills, tornado)
-            && laser.UnlockCondition.CanUnlock(skills, laser) && tornado.UnlockCondition.CanUnlock(skills, tornado),
-            "High book reveals and permits basic and advanced study without bosses");
+            && laser.UnlockCondition.CanUnlock(skills, laser) && !tornado.TryUnlockSkill(skills),
+            "High book permits basic study but advanced study still needs its prerequisites");
         laser.UnlockCondition.Consume(skills, laser);
         Check(skills.SkillPoint == 80 && Player.inventory[0].type == ModContent.ItemType<FireBookIII>() && Player.inventory[0].stack == 1, "Study spends points and retains the actual book");
         Player.inventory[0] = new Item(ModContent.ItemType<WaterBookII>());
@@ -609,6 +616,7 @@ static class Checks
         var store = typeof(SkillBalanceSystem).GetField("store", All)!.GetValue(null)!;
         Call(store, "Apply", File.ReadAllText(SkillBalanceConfig.ResourcePath));
         foreach (var (advanced, basic, book, required) in new (ElainaSkill, Type, int, int)[] {
+            (new WindTornadoSkill(), typeof(WindSlashSkill), ModContent.ItemType<WindBookII>(), 10),
             (new WaterBallSkill(), typeof(WaterLaserSKill), ModContent.ItemType<WaterBookII>(), 13),
             (new FireBurstSkill(), typeof(FireLaserSkill), ModContent.ItemType<FireBookII>(), 21),
             (new ShardbindSkill(), typeof(IceConeSkill), ModContent.ItemType<IceBookII>(), 27) })
@@ -623,6 +631,37 @@ static class Checks
             Player.inventory[0].TurnToAir();
             Check(!advanced.UnlockCondition.CanUnlock(skills, advanced), "Mastery alone does not replace the book");
         }
+        var wind = Skill.NewSkill(typeof(WindTornadoSkill), Mod);
+        var ray = skills.UnlockedSkill[nameof(FireLaserSkill)];
+        Player.inventory[0] = new Item(ModContent.ItemType<FireBookIII>());
+        ray.Level = 27;
+        Check(tornado.PrerequisiteSkills.ToHashSet().SetEquals([typeof(WindTornadoSkill), typeof(FireLaserSkill)])
+            && !tornado.TryUnlockSkill(skills), "Fire Laser 27 alone cannot unlock Fire Tornado");
+        skills.UnlockSkill(wind);
+        ray.Level = 26;
+        Check(!tornado.TryUnlockSkill(skills) && skills.SkillPoint == 80, "Wind Tornado and Fire Laser 26 cannot spend points");
+        ray.Level = 27;
+        Check(tornado.TryUnlockSkill(skills) && skills.SkillPoint == 60, "Wind Tornado 1 and Fire Laser 27 unlock Fire Tornado");
+
+        var oldVeil = new TagCompound
+        {
+            ["modSkillType"] = "伊蕾娜.ElainaModSkills.Skills.Ice.FrostVeilSkill",
+            ["modSkillData"] = new TagCompound { ["SkillSlot"] = 2, ["Level"] = 3, ["paidStudyPoints"] = 60 }
+        };
+        var oldTornado = Skill.NewSkill(typeof(FireTornadoSkill), Mod);
+        oldTornado.Level = 2;
+        oldTornado.SkillSlot = 4;
+        var savedSkills = new List<TagCompound> { oldVeil, oldTornado.SerializeData() };
+        skills.LoadData(new TagCompound { ["SkillPoint"] = 5, ["UnlockSkill"] = savedSkills, ["SkillForSave"] = savedSkills });
+        Check(skills.SkillPoint == 65 && skills.UnlockedSkill.Count == 1 && skills.ActiveSkill[2] == null
+            && skills.ActiveSkill[4]?.Level == 2, "Retired equipped skill refunds once and existing Fire Tornado keeps its level and slot");
+        var migrated = new TagCompound();
+        skills.SaveData(migrated);
+        skills.LoadData(migrated);
+        Check(skills.SkillPoint == 65 && skills.ActiveSkill[4]?.Level == 2, "Reloading the migrated save does not repeat the refund");
+        oldVeil.GetCompound("modSkillData").Remove("paidStudyPoints");
+        skills.LoadData(new TagCompound { ["SkillPoint"] = 12, ["UnlockSkill"] = new List<TagCompound> { oldVeil } });
+        Check(skills.SkillPoint == 72 && skills.UnlockedSkill.Count == 0, "Pre-ledger save refunds the historical 20 points per learned level");
         Skill.RegisterSkill.Clear();
     }
 

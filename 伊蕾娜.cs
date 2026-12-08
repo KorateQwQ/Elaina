@@ -276,8 +276,7 @@ namespace 伊蕾娜
             小动物状态,
             妮可名单,
             RecallPortal,
-            FrostVeil,
-            Experience,
+            Experience = 12, // 11 为已移除的霜幕消息，保留后续消息编号。
             DollGarden,
             PurificationDew,
             PurificationDewMap,
@@ -336,9 +335,6 @@ namespace 伊蕾娜
                     break;
                 case MessageType.Experience:
                     System.Experience.ExperienceNetwork.HandlePacket(reader, playernumber);
-                    break;
-                case MessageType.FrostVeil:
-                    ElainaModSkills.Skills.Ice.FrostVeilSystem.HandlePacket(reader, whoAmI, playernumber);
                     break;
                 case MessageType.RecallPortal:
                     ElainaModSkills.Skills.Recall.RecallPortalSystem.HandlePacket(reader, whoAmI, playernumber);

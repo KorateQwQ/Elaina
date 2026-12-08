@@ -83,6 +83,19 @@ public class ElainaSkillModPlayer : KLSkillModPlayer
     public override void LoadData(TagCompound tag)
     {
         base.LoadData(tag);
+        // 已装备的技能也会写入技能栏列表，两份记录只退还一次。
+        foreach (string list in new[] { "UnlockSkill", "SkillForSave" })
+        {
+            foreach (var saved in tag.GetList<TagCompound>(list))
+            {
+                if (saved.GetString("modSkillType") != "伊蕾娜.ElainaModSkills.Skills.Ice.FrostVeilSkill") continue;
+                var data = saved.GetCompound("modSkillData");
+                // 更早的存档没有投入记录。霜幕当时首次研习与每次升级均为 20 点。
+                long refund = data.TryGet("paidStudyPoints", out int paid) ? paid : 20L * data.GetInt("Level");
+                SkillPoint = (int)global::System.Math.Clamp(SkillPoint + global::System.Math.Max(0L, refund), 0, int.MaxValue);
+                return;
+            }
+        }
     }
 
     public override void ResetEffects()

@@ -219,9 +219,12 @@ public abstract partial class ElainaSkill : ModSkill
     {
         int RequiredLevel() => Math.Max(1, SkillBalanceSystem.Current.GetSkillLevelCap(
             SkillBalanceSystem.Current.Skills[typeof(TSkill).Name], KL.Utils.KLGameStateManager.GetLevelCap(bossStage)));
-        return SkillUnlockCondition.Custom((skills, _) => skills.UnlockedSkill.TryGetValue(typeof(TSkill).Name, out var owned)
-            && owned.Level >= RequiredLevel(), description: (_, _) => SkillLevelRevealHint<TSkill>(RequiredLevel()));
+        return RequireMastery<TSkill>(RequiredLevel);
     }
+
+    protected static SkillUnlockCondition RequireMastery<TSkill>(Func<int> requiredLevel) where TSkill : ElainaSkill =>
+        SkillUnlockCondition.Custom((skills, _) => skills.UnlockedSkill.TryGetValue(typeof(TSkill).Name, out var owned)
+            && owned.Level >= requiredLevel(), description: (_, _) => SkillLevelRevealHint<TSkill>(requiredLevel()));
 
     private static int CharacterLevel(KLSkillModPlayer skillPlayer) => skillPlayer?.Player.GetModPlayer<ElainaStatePlayer>().GetLevel() ?? 0;
     private static int CharacterLevelCap(KLSkillModPlayer skillPlayer) => skillPlayer?.Player.GetModPlayer<ElainaStatePlayer>().GetMaxLevel() ?? 0;

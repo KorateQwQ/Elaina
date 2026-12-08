@@ -479,8 +479,6 @@ const N = [
     desc: "操纵小人偶协同作战，人偶会模仿你最近释放的术式。" },
   { id: "fire",    name: "火焰射线", icon: "Skills/Fire/FireLaserSkill.png",             lv: 0,  max: 8,  x: 378, y: 441, kind: "术式", el: "fire", mp: 30, cd: 8,   state: "learn", glow: "rgba(255,140,90,.45)", cost: 40,
     desc: "放出灼热的火焰射线，每秒造成 <em>240</em> 点伤害并<em>点燃</em>目标。" },
-  { id: "veil",    name: "霜幕",     icon: "Skills/Ice/FrostVeilSkill.png",              lv: 0,  max: 5,  x: 474, y: 486, kind: "心得", el: "ice", mp: 0,  cd: 0,   parent: "cone", state: "learn", glow: "rgba(150,210,255,.45)", cost: 30,
-    desc: "受到伤害时有 <em>15%</em> 概率展开霜幕，减免本次伤害的 <em>40%</em>。" },
 ];
 const byId = id => N.find(n => n.id === id);
 let slots = ["cone", "heal", "laser", "shard", "ball", null, null, null];
@@ -1152,7 +1150,6 @@ const GROW = {
   heal:    [["回复生命", 80, 10], ["持续回复", 5, 1, "秒"]],
   doll:    [["人偶数量", 1, 1]],
   fire:    [["每秒伤害", 240, 15]],
-  veil:    [["触发概率", 15, 3, "%"], ["伤害减免", 40, 5, "%"]],
 };
 const growAt = (g, lv) => +(g[1] + (lv - 1) * g[2]).toFixed(2);
 // 轻量图标框：一根细线、一点星光，其余交给留白

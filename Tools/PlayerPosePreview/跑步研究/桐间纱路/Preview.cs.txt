@@ -1,0 +1,109 @@
+using Microsoft.Xna.Framework;
+using Microsoft.Xna.Framework.Graphics;
+using SDL2;
+
+using var preview = new RunningPreview(args[0], args[1]);
+preview.RunOneFrame();
+if (!preview.Exported) throw new InvalidOperationException("FNA 未导出跑步帧。");
+
+sealed class RunningPreview : Game
+{
+    private const int FrameWidth = 40;
+    private const int FrameHeight = 56;
+    private const int Slots = 13;
+    private readonly string assets;
+    private readonly string output;
+    private readonly List<Texture2D> layers = new();
+    private readonly Color[] expected = new Color[FrameWidth * FrameHeight * Slots];
+    private SpriteBatch batch;
+    public bool Exported { get; private set; }
+
+    public RunningPreview(string assets, string output)
+    {
+        this.assets = assets;
+        this.output = output;
+        _ = new GraphicsDeviceManager(this) { SynchronizeWithVerticalRetrace = false };
+        IsFixedTimeStep = false;
+        SDL.SDL_HideWindow(Window.Handle);
+        CheckHidden();
+    }
+
+    private void CheckHidden()
+    {
+        var flags = (SDL.SDL_WindowFlags)SDL.SDL_GetWindowFlags(Window.Handle);
+        if (!flags.HasFlag(SDL.SDL_WindowFlags.SDL_WINDOW_HIDDEN) || flags.HasFlag(SDL.SDL_WindowFlags.SDL_WINDOW_SHOWN))
+            throw new InvalidOperationException($"离线窗口意外显示，SDL 标志为 {flags}。");
+    }
+
+    private Texture2D LoadStrip(string path)
+    {
+        using var file = File.OpenRead(path);
+        var texture = Texture2D.FromStream(GraphicsDevice, file);
+        if (texture.Width != FrameWidth || texture.Height != FrameHeight * Slots)
+            throw new InvalidDataException($"帧条尺寸错误，文件为 {path}。");
+        return texture;
+    }
+
+    protected override void LoadContent()
+    {
+        CheckHidden();
+        batch = new SpriteBatch(GraphicsDevice);
+        using var merged = LoadStrip(Path.Combine(assets, "桐间纱路_07-19.png"));
+        merged.GetData(expected);
+        foreach (var path in Directory.GetFiles(Path.Combine(assets, "图层"), "*.png").Order(StringComparer.Ordinal))
+            layers.Add(LoadStrip(path));
+        if (layers.Count != 16) throw new InvalidDataException("跑步分层稿应有 16 层。");
+    }
+
+    protected override void Draw(GameTime time)
+    {
+        if (Exported) return;
+        CheckHidden();
+        Export(1);
+        Export(3);
+        Exported = true;
+        Console.WriteLine("FNA 已逐像素核对 13 格正向和水平镜像的 16 层叠合，原尺寸与 3× 最近邻均通过。");
+    }
+
+    private void Export(int zoom)
+    {
+        int width = FrameWidth * zoom, height = FrameHeight * zoom;
+        using var sheet = new RenderTarget2D(GraphicsDevice, Slots * width, 2 * height);
+        GraphicsDevice.SetRenderTarget(sheet);
+        GraphicsDevice.Clear(Color.Transparent);
+        batch.Begin(SpriteSortMode.Deferred, BlendState.AlphaBlend, SamplerState.PointClamp,
+            DepthStencilState.None, RasterizerState.CullNone);
+        for (int side = 0; side < 2; side++)
+        for (int slot = 0; slot < Slots; slot++)
+        {
+            CheckHidden();
+            var source = new Rectangle(0, slot * FrameHeight, FrameWidth, FrameHeight);
+            var destination = new Rectangle(slot * width, side * height, width, height);
+            var flip = side == 0 ? SpriteEffects.None : SpriteEffects.FlipHorizontally;
+            foreach (var layer in layers)
+                batch.Draw(layer, destination, source, Color.White, 0, Vector2.Zero, flip, 0);
+        }
+        batch.End();
+        GraphicsDevice.SetRenderTarget(null);
+        var actual = new Color[sheet.Width * sheet.Height];
+        sheet.GetData(actual);
+        for (int y = 0; y < sheet.Height; y++)
+        for (int x = 0; x < sheet.Width; x++)
+        {
+            int slot = x / width;
+            int px = (x % width) / zoom;
+            if (y >= height) px = FrameWidth - 1 - px;
+            int sourceY = slot * FrameHeight + (y % height) / zoom;
+            if (actual[y * sheet.Width + x] != expected[sourceY * FrameWidth + px])
+                throw new InvalidDataException($"FNA 合成与帧条不同，倍率 {zoom}，位置 ({x}, {y})。");
+        }
+        using var file = File.Create(Path.Combine(output, $"双向步态_{zoom}x.png"));
+        sheet.SaveAsPng(file, sheet.Width, sheet.Height);
+    }
+
+    protected override void UnloadContent()
+    {
+        foreach (var layer in layers) layer.Dispose();
+        batch.Dispose();
+    }
+}

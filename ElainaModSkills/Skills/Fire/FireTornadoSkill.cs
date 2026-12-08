@@ -4,6 +4,7 @@ using KL.SkillSystem.SilkyUI;
 using Terraria.DataStructures;
 using 伊蕾娜.ElainaActions;
 using 伊蕾娜.ElainaAttribute;
+using 伊蕾娜.ElainaModSkills.Skills.Wind;
 using 伊蕾娜.Localization;
 
 namespace 伊蕾娜.ElainaModSkills.Skills.Fire;
@@ -11,8 +12,10 @@ namespace 伊蕾娜.ElainaModSkills.Skills.Fire;
 [SkillUIInfo(State = 8, Pixels = 300)]
 public class FireTornadoSkill : ElainaSkill
 {
-    public override SkillUnlockCondition UnlockCondition { get; set; } =
-        StudyBook<Spellbooks.FireBookIII>(DefaultUnlockCost);
+    private static int RequiredFireLaserLevel => 27;
+    public override global::System.Type[] PrerequisiteSkills => [typeof(WindTornadoSkill), typeof(FireLaserSkill)];
+    public override SkillUnlockCondition UnlockCondition { get; set; } = new CompositeSkillUnlockCondition(
+        StudyBook<Spellbooks.FireBookIII>(DefaultUnlockCost), RequireMastery<FireLaserSkill>(() => RequiredFireLaserLevel));
 
     public override string ConstellationRevealHint => SpellbookRevealHint<Spellbooks.FireBookIII>();
 

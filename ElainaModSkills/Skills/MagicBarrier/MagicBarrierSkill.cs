@@ -132,14 +132,8 @@ public class MagicBarrierSkill : ElainaSkill
         {
             if (CanProcessLocalDamage())
             {
-                modifiers.ModifyHurtInfo += ResolveDirectHit;
+                modifiers.ModifyHurtInfo += ResolveMagicBarrierHit;
             }
-        }
-
-        private void ResolveDirectHit(ref Player.HurtInfo info)
-        {
-            ResolveMagicBarrierHit(ref info);
-            Player.GetModPlayer<Skills.Ice.FrostVeilPlayer>().ResolveDirectHit(ref info);
         }
 
         private void ResolveMagicBarrierHit(ref Player.HurtInfo info)

@@ -8,8 +8,10 @@ namespace 伊蕾娜.ElainaModSkills.Skills.Wind;
 [SkillUIInfo(State = 8, Pixels = 500)]
 public class WindTornadoSkill : ElainaSkill
 {
-    public override SkillUnlockCondition UnlockCondition { get; set; } =
-        StudyBook<Spellbooks.WindBookII>(DefaultUnlockCost);
+    private static int RequiredWindSlashLevel => 10;
+    public override global::System.Type[] PrerequisiteSkills => [typeof(WindSlashSkill)];
+    public override SkillUnlockCondition UnlockCondition { get; set; } = new CompositeSkillUnlockCondition(
+        StudyBook<Spellbooks.WindBookII>(DefaultUnlockCost), RequireMastery<WindSlashSkill>(() => RequiredWindSlashLevel));
 
     public override string ConstellationRevealHint => SpellbookRevealHint<Spellbooks.WindBookII>();
 
