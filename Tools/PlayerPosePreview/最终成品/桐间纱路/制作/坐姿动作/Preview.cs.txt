@@ -1,0 +1,110 @@
+using Microsoft.Xna.Framework;
+using Microsoft.Xna.Framework.Graphics;
+using SDL2;
+
+using var preview = new PosePreview(args[0], args[1]);
+preview.RunOneFrame();
+if (!preview.Exported) throw new InvalidOperationException("动作对照导出失败。");
+
+sealed class PosePreview : Game
+{
+    private const int W = 40, H = 56;
+    private readonly string assets, output;
+    private readonly List<(Texture2D[] Parts, Color[] Expected, Rectangle Frame)> poses = new();
+    private SpriteBatch batch;
+    public bool Exported { get; private set; }
+
+    public PosePreview(string assets, string output)
+    {
+        this.assets = assets;
+        this.output = output;
+        _ = new GraphicsDeviceManager(this) { SynchronizeWithVerticalRetrace = false };
+        IsFixedTimeStep = false;
+        SDL.SDL_HideWindow(Window.Handle);
+        CheckHidden();
+    }
+
+    private void CheckHidden()
+    {
+        var flags = (SDL.SDL_WindowFlags)SDL.SDL_GetWindowFlags(Window.Handle);
+        if (!flags.HasFlag(SDL.SDL_WindowFlags.SDL_WINDOW_HIDDEN) || flags.HasFlag(SDL.SDL_WindowFlags.SDL_WINDOW_SHOWN))
+            throw new InvalidOperationException($"离线预览窗口意外显示，SDL 标志为 {flags}。");
+    }
+
+    private Texture2D LoadPng(string path)
+    {
+        using var stream = File.OpenRead(path);
+        return Texture2D.FromStream(GraphicsDevice, stream);
+    }
+
+    private void AddPose(string folder, string mergedName, int row)
+    {
+        string folderPath = Path.Combine(assets, folder);
+        using var merged = LoadPng(Path.Combine(folderPath, mergedName));
+        var rect = new Rectangle(0, H * row, W, H);
+        var pixels = new Color[W * H];
+        merged.GetData(0, rect, pixels, 0, pixels.Length);
+        var parts = Directory.GetFiles(Path.Combine(folderPath, "图层"), "*.png").Order(StringComparer.Ordinal).Select(LoadPng).ToArray();
+        if (parts.Length != 16 || parts.Any(t => t.Width != W || t.Height != merged.Height))
+            throw new InvalidDataException($"{folder} 图层数量或原始尺寸不匹配。");
+        poses.Add((parts, pixels, rect));
+    }
+
+    protected override void LoadContent()
+    {
+        CheckHidden();
+        batch = new SpriteBatch(GraphicsDevice);
+        AddPose("立绘", "桐间纱路.png", 0);
+        AddPose("跑步", "桐间纱路_07-19.png", 11 - 7);
+        AddPose("坐姿动作", "桐间纱路_向右坐姿.png", 0);
+    }
+
+    protected override void Draw(GameTime gameTime)
+    {
+        CheckHidden();
+        if (Exported) return;
+        foreach (int zoom in new[] { 1, 4 }) Export(zoom);
+        Exported = true;
+        Console.WriteLine("FNA 站、跑、坐在两个朝向、1× 与 4× 的逐像素回读通过。");
+    }
+
+    private void Export(int zoom)
+    {
+        int width = W * zoom, height = H * zoom;
+        using var target = new RenderTarget2D(GraphicsDevice, width * poses.Count, 2 * height);
+        GraphicsDevice.SetRenderTarget(target);
+        GraphicsDevice.Clear(Color.Transparent);
+        batch.Begin(SpriteSortMode.Deferred, BlendState.AlphaBlend, SamplerState.PointClamp, DepthStencilState.None, RasterizerState.CullNone);
+        for (int row = 0; row < 2; row++)
+        for (int column = 0; column < poses.Count; column++)
+        {
+            CheckHidden();
+            var pose = poses[column];
+            var dest = new Rectangle(column * width, row * height, width, height);
+            var flip = row == 0 ? SpriteEffects.None : SpriteEffects.FlipHorizontally;
+            foreach (var layer in pose.Parts)
+                batch.Draw(layer, dest, pose.Frame, Color.White, 0, Vector2.Zero, flip, 0);
+        }
+        batch.End();
+        GraphicsDevice.SetRenderTarget(null);
+        var actual = new Color[target.Width * target.Height];
+        target.GetData(actual);
+        for (int y = 0; y < target.Height; y++)
+        for (int x = 0; x < target.Width; x++)
+        {
+            int px = x % width / zoom, py = y % height / zoom;
+            if (y >= height) px = W - 1 - px;
+            if (actual[y * target.Width + x] != poses[x / width].Expected[py * W + px])
+                throw new InvalidDataException($"{zoom}× 的 ({x}, {y}) 与该动作合成图不符。");
+        }
+        using var file = File.Create(Path.Combine(output, $"站跑坐双向_{zoom}x.png"));
+        target.SaveAsPng(file, target.Width, target.Height);
+    }
+
+    protected override void UnloadContent()
+    {
+        foreach (var pose in poses)
+        foreach (var part in pose.Parts) part.Dispose();
+        batch.Dispose();
+    }
+}
