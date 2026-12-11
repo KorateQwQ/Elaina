@@ -2,25 +2,34 @@ using Microsoft.Xna.Framework;
 using Microsoft.Xna.Framework.Graphics;
 using SDL2;
 
-using var preview = new RunningPreview(args[0], args[1]);
+using var preview = new StripPreview(args[0], args[1], int.Parse(args[2]), args[3], int.Parse(args[4]), int.Parse(args[5]));
 preview.RunOneFrame();
-if (!preview.Exported) throw new InvalidOperationException("FNA 未导出跑步帧。");
+if (!preview.Exported) throw new InvalidOperationException("FNA 未导出动作帧。");
 
-sealed class RunningPreview : Game
+sealed class StripPreview : Game
 {
-    private const int FrameWidth = 40;
-    private const int FrameHeight = 56;
-    private const int Slots = 13;
-    private readonly string assets;
+    private readonly int frameWidth;
+    private readonly int frameHeight;
+    private readonly int slots;
+    private readonly string stripPath;
+    private readonly string reviewName;
     private readonly string output;
     private readonly List<Texture2D> layers = new();
-    private readonly Color[] expected = new Color[FrameWidth * FrameHeight * Slots];
+    private readonly Color[] expected;
     private SpriteBatch batch;
     public bool Exported { get; private set; }
 
-    public RunningPreview(string assets, string output)
+    public StripPreview(string stripPath, string output, int slots, string reviewName, int frameWidth, int frameHeight)
     {
-        this.assets = assets;
+        ArgumentOutOfRangeException.ThrowIfNegativeOrZero(slots);
+        ArgumentOutOfRangeException.ThrowIfNegativeOrZero(frameWidth);
+        ArgumentOutOfRangeException.ThrowIfNegativeOrZero(frameHeight);
+        this.frameWidth = frameWidth;
+        this.frameHeight = frameHeight;
+        this.slots = slots;
+        this.stripPath = stripPath;
+        this.reviewName = reviewName;
+        expected = new Color[frameWidth * frameHeight * slots];
         this.output = output;
         _ = new GraphicsDeviceManager(this) { SynchronizeWithVerticalRetrace = false };
         IsFixedTimeStep = false;
@@ -39,7 +48,7 @@ sealed class RunningPreview : Game
     {
         using var file = File.OpenRead(path);
         var texture = Texture2D.FromStream(GraphicsDevice, file);
-        if (texture.Width != FrameWidth || texture.Height != FrameHeight * Slots)
+        if (texture.Width != frameWidth || texture.Height != frameHeight * slots)
             throw new InvalidDataException($"帧条尺寸错误，文件为 {path}。");
         return texture;
     }
@@ -48,11 +57,11 @@ sealed class RunningPreview : Game
     {
         CheckHidden();
         batch = new SpriteBatch(GraphicsDevice);
-        using var merged = LoadStrip(Path.Combine(assets, "桐间纱路_07-19.png"));
+        using var merged = LoadStrip(stripPath);
         merged.GetData(expected);
-        foreach (var path in Directory.GetFiles(Path.Combine(assets, "图层"), "*.png").Order(StringComparer.Ordinal))
+        foreach (var path in Directory.GetFiles(Path.Combine(Path.GetDirectoryName(stripPath)!, "图层"), "*.png").Order(StringComparer.Ordinal))
             layers.Add(LoadStrip(path));
-        if (layers.Count != 16) throw new InvalidDataException("跑步分层稿应有 16 层。");
+        if (layers.Count != 16) throw new InvalidDataException("纱路动作分层稿应有 16 层。");
     }
 
     protected override void Draw(GameTime time)
@@ -62,22 +71,22 @@ sealed class RunningPreview : Game
         Export(1);
         Export(3);
         Exported = true;
-        Console.WriteLine("FNA 已逐像素核对 13 格正向和水平镜像的 16 层叠合，原尺寸与 3× 最近邻均通过。");
+        Console.WriteLine($"FNA 已逐像素核对 {slots} 格 {frameWidth}×{frameHeight} 正向和水平镜像的 16 层叠合，原尺寸与 3× 最近邻均通过。");
     }
 
     private void Export(int zoom)
     {
-        int width = FrameWidth * zoom, height = FrameHeight * zoom;
-        using var sheet = new RenderTarget2D(GraphicsDevice, Slots * width, 2 * height);
+        int width = frameWidth * zoom, height = frameHeight * zoom;
+        using var sheet = new RenderTarget2D(GraphicsDevice, slots * width, 2 * height);
         GraphicsDevice.SetRenderTarget(sheet);
         GraphicsDevice.Clear(Color.Transparent);
         batch.Begin(SpriteSortMode.Deferred, BlendState.AlphaBlend, SamplerState.PointClamp,
             DepthStencilState.None, RasterizerState.CullNone);
         for (int side = 0; side < 2; side++)
-        for (int slot = 0; slot < Slots; slot++)
+        for (int slot = 0; slot < slots; slot++)
         {
             CheckHidden();
-            var source = new Rectangle(0, slot * FrameHeight, FrameWidth, FrameHeight);
+            var source = new Rectangle(0, slot * frameHeight, frameWidth, frameHeight);
             var destination = new Rectangle(slot * width, side * height, width, height);
             var flip = side == 0 ? SpriteEffects.None : SpriteEffects.FlipHorizontally;
             foreach (var layer in layers)
@@ -92,12 +101,12 @@ sealed class RunningPreview : Game
         {
             int slot = x / width;
             int px = (x % width) / zoom;
-            if (y >= height) px = FrameWidth - 1 - px;
-            int sourceY = slot * FrameHeight + (y % height) / zoom;
-            if (actual[y * sheet.Width + x] != expected[sourceY * FrameWidth + px])
+            if (y >= height) px = frameWidth - 1 - px;
+            int sourceY = slot * frameHeight + (y % height) / zoom;
+            if (actual[y * sheet.Width + x] != expected[sourceY * frameWidth + px])
                 throw new InvalidDataException($"FNA 合成与帧条不同，倍率 {zoom}，位置 ({x}, {y})。");
         }
-        using var file = File.Create(Path.Combine(output, $"双向步态_{zoom}x.png"));
+        using var file = File.Create(Path.Combine(output, $"{reviewName}_{zoom}x.png"));
         sheet.SaveAsPng(file, sheet.Width, sheet.Height);
     }
 

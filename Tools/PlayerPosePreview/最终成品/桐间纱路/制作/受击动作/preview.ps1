@@ -1,0 +1,6 @@
+param([string]$Tml)
+$ErrorActionPreference = 'Stop'
+$character = (Resolve-Path -LiteralPath (Join-Path $PSScriptRoot '../..')).Path
+$preview = Join-Path $character '../../跑步研究/桐间纱路/preview.ps1'
+$strip = Join-Path $character '受击动作/桐间纱路_受击帧条.png'
+& $preview -Tml $Tml -FrameStrip $strip -Frames 4 -OutputName 'syaro-hurt' -ReviewName '站姿与受击双向'

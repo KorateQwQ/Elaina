@@ -497,7 +497,7 @@ def atlas(frames):
     return out
 
 def ora(path,names,sheets,merged):
-    root=ET.Element('image',w='40',h=str(merged.height),version='0.0.3');st=ET.SubElement(root,'stack')
+    root=ET.Element('image',w=str(merged.width),h=str(merged.height),version='0.0.3');st=ET.SubElement(root,'stack')
     with ZipFile(path,'w') as z:
         z.writestr('mimetype','image/openraster')
         for i in reversed(range(len(names))):
