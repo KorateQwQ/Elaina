@@ -18,7 +18,9 @@
 powershell.exe -NoProfile -ExecutionPolicy Bypass -File Tools/MagicMissileHitPreview/run.ps1
 ```
 
-输出在 `.vissandbox/magic-missile-hit/out`。以下列表对应 `MISSILE_LEGACY_HITS=1` 的全量命中特效比较：
+输出在 `.vissandbox/magic-missile-hit/out`。`flight-zoom.png` 的三行依次为同一发飞弹在 1×、1.5×、2× 相机缩放下的原生画面。该场景从正式源码提取 `DrawManagedTrail` 和 `DrawMagicMissile`，固定飞行时刻与轨迹，同时绘制弹头和拖尾。另在关闭 Bloom 的画面中分别测量弹尖和后方拖尾的截面亮度，检查两者都随相机线性放大。
+
+设置 `MISSILE_LEGACY_HITS=1` 还会输出以下命中特效比较图。
 
 - `day-compare.png` / `night-compare.png`：三行依次是旧版、普通命中、第五击花印爆发，列为命中后第 1/2/3/5/8/12/20/35/55 帧和连发第 12 帧。连发每 3 帧一发；花印行为 4 发普通命中加第 5 发爆发。
 - `day-hit.gif` / `night-hit.gif`：单发命中（80 帧），`*-burst.gif`：连发（60 帧）。泳道并排，每帧 20 ms，接近游戏速度。
@@ -48,7 +50,7 @@ powershell.exe -NoProfile -ExecutionPolicy Bypass -File Tools/MagicMissileHitPre
 
 打包后的 tModLoader 会把 PNG 转为 rawimg（`ImageIO.ToRaw`），`RawImgReader` 原样上传、不预乘，只把 alpha 为 0 的像素清零。本预览的 `Png()` 按此加载。早期版本曾在加载时再乘一次 alpha，比游戏偏暗。
 
-场景只是色块，不模拟光照、实际碰撞、完整飞弹头部、镜头缩放和其他图层，最终效果以游戏内为准。新增的拖尾场景直接链接正式 `MagicMissileTrailVisuals`，并使用 KL `VertexDraw.xnb`、`LightTrail.png` 和同一 Bloom 管线；普通命中和花印爆发直接链接正式 `MagicMissileHitVisuals`。
+场景用色块背景和固定轨迹。拖尾直接链接正式 `MagicMissileTrailVisuals`，加载 `MagicMissileTrail.xnb`、KL 的 `LightTrail.png` 和同一 Bloom 管线。普通命中和花印爆发直接链接正式 `MagicMissileHitVisuals`。实际碰撞、光照与其他图层的遮挡由游戏内验证。
 
 ## 拖尾消亡回归
 
@@ -56,7 +58,7 @@ powershell.exe -NoProfile -ExecutionPolicy Bypass -File Tools/MagicMissileHitPre
 
 拖尾整体按 `1 - age` 连续收细，横向纹理坐标同步压缩，因此亮芯也随截面变窄。颜色、HDR、alpha 和轴向 UV 不随消亡淡出；Bloom 随发光截面变小自然减弱。
 
-飞行和消亡使用同一绘制器。正常飞行按 KL 原有逐点法线、6→2 半宽、颜色、UV 和三角形顺序绘制，并明确传入 `GameViewMatrix.TransformationMatrix.M11` 作为旧有线宽缩放。消亡后沿原网格两侧边插值细分至约 1.5 px，首帧不改变外轮廓，随后由 `MagicMissileTrail.fx` 只收缩横截面。顶点数组复用。持续 22 个游戏更新，暂停沿用 TrailManager 行为，不在绘制回调累积时间。
+飞行和消亡共用世界坐标下的截面。飞行时的半宽按 6→2 世界像素插值，和中心线一起经 `Main.Transform` 投影。若先给半宽乘 `TransformationMatrix.M11`，2× 相机下的拖尾就会达到 1× 时的四倍宽。消亡后沿原网格两侧边插值细分至约 1.5 世界像素，第一帧对齐飞行轮廓，随后由 `MagicMissileTrail.fx` 收细截面。
 
 撞墙时原版在 `OnTileCollide` 之后才按“沿墙滑动”的修正速度移动再 `Kill`，消亡位置会沿墙偏出一截，末段拐成 L 形。`OnTileCollide` 用 `MagicMissileTrailVisuals.WallContact` 按被挡住轴的行进比例沿入射方向找回接触点，拖尾终点、命中特效位置与角度都用它（撞墙后的速度可能已归零，不能再取 `velocity.ToRotation()`）。旧版曾在 `FinishPath` 里“拉直头部”，但取的是前进方向，把头部几段放到了接触点前方，形成穿出弹幕的长直线，已删除。
 
@@ -64,7 +66,7 @@ powershell.exe -NoProfile -ExecutionPolicy Bypass -File Tools/MagicMissileHitPre
 
 普通命中补 9 帧的小反向爆点与 6 帧中心柔光；第五击在真实接触位置单独补这一小组效果，避免大型敌人中心与消亡位置错开时又露出断口。全部复用已有正式贴图，没有运行时生成固定纹理。
 
-`run.ps1` 运行 `TrailChecks.cs.txt`：检查末段连接、原快照不变、320 px 上限、重复点、出生即消亡边界及生命周期接线；几何检查颜色/HDR/alpha/UV 始终不变、中心线不动，以及 1×/2× 下飞行宽度与原 KL 算法一致。跟随检查覆盖正常速度、零速、弯曲路径、材质弧长推进和重复绘制稳定。
+`run.ps1` 运行 `TrailChecks.cs.txt`，检查末段连接、原始快照、320 px 上限、重复点、出生即消亡边界及生命周期接线。几何回归检查世界半宽、消亡首帧的头部边缘和后续收细时的中心线、颜色与 UV。跟随检查覆盖正常速度、零速、弯曲路径、材质弧长推进和重复绘制稳定。
 
 源码编译（不打包、不要求退出正在运行的游戏）：
 

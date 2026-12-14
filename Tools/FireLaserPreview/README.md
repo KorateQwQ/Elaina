@@ -6,6 +6,8 @@
 
 调参入口：`FireLaserBeamVisual.OpeningWidth`（入场曲线）、`ReleaseTicks` / `ReleaseShrink`（退场）、`ReleaseSparks`（散逸粒子），持续态贴图、颜色及宽度在 `Draw` 中。
 
+相机缩放回归使用正式的多重飞弹生成器拖尾回调、火焰射线持续与退场绘制。在 1×、1.5× 和 2× 下关闭 Bloom，测量同一段世界截面的发光宽度。`camera-*.png` 保存各倍率原生帧。两阶段共用世界半宽及端点透明度，退场首帧与持续态按相同 UV 采样。
+
 退场细调集中在 `FireLaserBeamVisual` 文件顶部，修改这些 C# 参数即可，无需再次修改 FX：
 
 - `ReleaseLineShrinkTicks`：线体收缩和断裂的时长，越小越快。

@@ -11,7 +11,7 @@ namespace Terraria
     public static class Main
     {
         public static bool dedServ, gameMenu, drawingPlayerChat, ingameOptionsWindow, inFancyUI, editSign, editChest;
-        public static bool mapFullscreen;
+        public static bool mapFullscreen, blockInput;
         public static bool hasFocus = true;
         public static bool mouseLeft, mouseRight, playerInventory, hideUI;
         public static Microsoft.Xna.Framework.Input.KeyboardState keyState, oldKeyState;
@@ -25,7 +25,7 @@ namespace Terraria
     }
     public sealed class Player
     {
-        public bool active = true, dead, mouseInterface;
+        public bool active = true, dead, mouseInterface, controlHook, controlThrow;
         public int whoAmI;
         public string name = "Target";
         public int statLife = 100, statLifeMax2 = 100;
@@ -172,7 +172,12 @@ namespace 伊蕾娜.Items { public sealed class ElainaWand { } }
 namespace 伊蕾娜.Config { }
 namespace 伊蕾娜.ElainaModSkills
 {
-    public static class KeyBind { public static ModKeybind OpenSkillWheel = new(); }
+    public static class KeyBind
+    {
+        public static ModKeybind OpenSkillWheel = new();
+        public static ModKeybind SwitchPreviousSkill = new() { Keys = ["Q"] };
+        public static ModKeybind SwitchNextSkill = new() { Keys = ["E"] };
+    }
     public static class ElainaSkillManager
     {
         public static float WheelScale = 1;
@@ -184,7 +189,7 @@ namespace 伊蕾娜.ElainaModSkills
         public static int CurrentSkillIndex;
         public static SkillBar ElainaSkillBar;
     }
-    public sealed class SkillBar { public void UpdateSkillBar() { } }
+    public sealed class SkillBar { public int Updates; public void UpdateSkillBar() => Updates++; }
     public sealed class ElainaSealedSkill { public bool IsSealed; public float SealDeniedAge; }
 }
 namespace 伊蕾娜.ElainaModSkills.ElainaSkillUI.ConstellationSkillPanel

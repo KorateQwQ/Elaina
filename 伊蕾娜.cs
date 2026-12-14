@@ -45,8 +45,6 @@ namespace 伊蕾娜
             //On.Terraria.Main.CalculateDamageNPCsTake += Main_NewDamage;
             //Terraria.On_Player.itemcheck
             //Terraria.On_NPC.strikenpc += Main_NewStrikeNpc;
-            //On_PlayerDrawLayers.DrawSittingLegs += Elaina_sittinglegs;
-            On_PlayerDrawLayers.DrawSittingLegs += Elaina_sittinglegs2;
             Terraria.Graphics.Effects.On_FilterManager.EndCapture += FilterManager_EndCapture;//原版绘制场景的最后部分——滤镜。在这里运用render保证不会与原版冲突
             Main.OnResolutionChanged += Main_OnResolutionChanged;
             On_NPC.Transform += Elaina_NewTransform;
@@ -56,33 +54,11 @@ namespace 伊蕾娜
             EquipLoader.AddEquipTexture(this, "伊蕾娜/Items/Armors/新版身体/Elaina2head", EquipType.Head, null, "Elaina2");
             //EquipLoader.AddEquipTexture(this, "伊蕾娜/Items/Armors/新版身体/ElainaUiHead", EquipType.Head, null, "ElainaUiHead");
             EquipLoader.AddEquipTexture(this, "伊蕾娜/Items/Armors/新版身体/Elaina2legs", EquipType.Legs, null, "Elaina2");
+            ElainaAppearanceSystem.RegisterOutfits(this);
             
             
             base.Load();
         }
-
-        private void Elaina_sittinglegs(Terraria.DataStructures.On_PlayerDrawLayers.orig_DrawSittingLegs orig, ref Terraria.DataStructures.PlayerDrawSet drawinfo, Texture2D textureToDraw, Color matchingColor, int shaderIndex, bool glowmask)
-        {
-            if (drawinfo.drawPlayer.GetModPlayer<ElainaModplayer>().Elaina)
-            {
-                drawinfo.drawPlayer.GetModPlayer<ElainaModplayer>().sittingmount = true;
-                drawinfo.drawPlayer.legFrame.Y = 336;
-                return;
-            }
-            //orig(ref drawinfo, textureToDraw, matchingColor, shaderIndex, glowmask);
-        }
-        
-        private void Elaina_sittinglegs2(On_PlayerDrawLayers.orig_DrawSittingLegs orig, ref PlayerDrawSet drawinfo, Texture2D textureToDraw, Color matchingColor, int shaderIndex, bool glowmask, EquipType? equipType)
-        {
-            if (drawinfo.drawPlayer.GetModPlayer<ElainaModplayer>().Elaina)
-            {
-                drawinfo.drawPlayer.GetModPlayer<ElainaModplayer>().sittingmount = true;
-                drawinfo.drawPlayer.legFrame.Y = 336;
-                return;
-            }
-            orig(ref drawinfo, textureToDraw, matchingColor, shaderIndex, glowmask, equipType);
-        }
-
 
         public static bool iftarget(NPC target, Player player)
         {

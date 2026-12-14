@@ -181,10 +181,9 @@ namespace 伊蕾娜.Projectiles.Flame
                         factor *= MathHelper.Lerp(3, 6, 火焰帧数 / 20f);
                         var color = new Color(180, 255, 255, 255);//Color.Lerp(Color.White,Color.Red , factor);//Projectile.GetFairyQueenWeaponsColor(0f)//从头部到尾部渐变颜色
                                                                   //var w = MathHelper.Lerp(1f, 0.05f, factor);//从头部到尾部越来越透明
-                        var trans = Main.GameViewMatrix != null ? Main.GameViewMatrix.TransformationMatrix : Matrix.Identity;
-
-                        bars.Add(new CustomVertexInfo(Projectile.Center + unit * i + normalDir * width * trans.M11, color, new Vector3(factor, 反转了, 1)));//最后一项纹理坐标.从左到右factor,从上顶点到下顶点1,0
-                        bars.Add(new CustomVertexInfo(Projectile.Center + unit * i + normalDir * -width * trans.M11, color, new Vector3(factor, 1 - 反转了, 1))); //(float)Math.Sqrt(factor)
+                        Vector2 offset = normalDir * width;
+                        bars.Add(new CustomVertexInfo(Projectile.Center + unit * i + offset, color, new Vector3(factor, 反转了, 1)));
+                        bars.Add(new CustomVertexInfo(Projectile.Center + unit * i - offset, color, new Vector3(factor, 1 - 反转了, 1)));
                     }
                     //开始绘制激光本体
                     /*Vector2 scale = new(1, 0.1f);

@@ -27,7 +27,7 @@ public class FireBurstSkill : ElainaSkill
     // 旧领域单体约每 1.92 秒落一道。能量定价后保留节奏，让调整系数直接改变伤害。
     private static double SoloStrikesPerSecond => .521;
 
-    private static int StrikeDamage(SkillBalanceResult balance) => balance.Entry.EnergyCost == 0
+    private static int StrikeDamage(SkillBalanceResult balance) => balance.Entry.EnergyBudget == 0
         ? balance.DamagePerHit
         : SkillBalanceConfig.ToHitDamage(balance.CastDamage / (FireBurstDomain.BaseTicks / 60d
             * SoloStrikesPerSecond * (1 + SkillHitBalance.FireBurstSingleTargetBonus)));
@@ -80,7 +80,7 @@ public class FireBurstSkill : ElainaSkill
         if (!TryGetConfiguredBalance(out SkillBalanceResult balance))
             return false;
         float singleMultiplier = (float)(1 + SkillHitBalance.FireBurstSingleTargetBonus);
-        float singleTargetStrikesPerSecond = balance.Entry.EnergyCost > 0 ? (float)SoloStrikesPerSecond
+        float singleTargetStrikesPerSecond = balance.Entry.EnergyBudget > 0 ? (float)SoloStrikesPerSecond
             : (float)(SingleTargetDpsRatio * SkillBalanceSystem.GetCharacterBaselineDps(balance.CharacterLevel)
                 / (balance.BaseCastDamage * singleMultiplier));
 

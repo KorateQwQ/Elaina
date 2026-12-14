@@ -10,12 +10,11 @@ sealed partial class PosePreview
 {
     void CheckRunningAttack(SpriteBatch batch)
     {
-        using var appearance = new ElainaAppearanceSystem.AppearanceScope(player, 1, 1, 1);
+        using var appearance = new PoseEquipmentScope(player, 1, 1, 1);
         var owner = player.GetModPlayer<global::伊蕾娜.ElainaModplayer>();
         owner.Elaina = true;
         owner.hat = true;
-        var armFix = new ArmDrawingFixer();
-        armFix.Load(null);
+        var armFix = StartPoseSystem();
         var back = ((Asset<Texture2D>)typeof(ElainaNewBodyLayer).GetField("ElainaBackHandTexture", Hidden)!.GetValue(null)!).Value;
         var front = ((Asset<Texture2D>)typeof(ElainaNewBodyLayer).GetField("ElainaFrontHandTexture", Hidden)!.GetValue(null)!).Value;
         var equipment = TextureAssets.ArmorBodyComposite[1].Value;

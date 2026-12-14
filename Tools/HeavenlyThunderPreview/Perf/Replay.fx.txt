@@ -1,0 +1,87 @@
+// Offline FNA replay. View and px are set per batch in Replay.cs; s0/s1 are noise and LightningDust.
+float2 view;
+float px;
+sampler2D fieldSampler : register(s0);
+sampler2D arcAtlas : register(s1);
+float fieldNoise(float2 p) { return tex2Dlod(fieldSampler,float4((p+.5)/256.,0,0)).r; }
+float sq(float x) { return x*x; }
+float peak(float x) { return exp2(-x*x); }
+
+struct Input {float2 corner:POSITION0; float4 rect:TEXCOORD0; float4 info:TEXCOORD1; float4 light:TEXCOORD2;};
+struct V {float4 pos:POSITION0; float2 q:TEXCOORD0; float4 a:TEXCOORD1; float4 b:TEXCOORD2; float4 c:TEXCOORD3;};
+float4 project(float2 xy) { return float4((xy/view*2.-1.)*float2(1,-1),0,1); }
+V Stroke(Input i) {
+    V o;
+    float2 axis=i.rect.zw-i.rect.xy;
+    float len=length(axis), pad=max(i.info.x,i.info.y)*5.+px*1.25;
+    float2 d=axis/max(.0001,len);
+    o.q=i.corner*float2(len*.5+pad,pad);
+    o.pos=project(i.rect.xy+axis*.5+d*o.q.x+float2(-d.y,d.x)*o.q.y);
+    o.q.x+=len*.5;
+    o.a=float4(len,i.rect.xy,d.x); o.b=i.info; o.c=i.light;
+    return o;
+}
+V Sprite(Input i) {
+    V o;
+    float2 d=float2(cos(i.info.x),sin(i.info.x));
+    o.q=i.corner*i.rect.zw;
+    o.pos=project(i.rect.xy+d*o.q.x+float2(-d.y,d.x)*o.q.y);
+    o.a=i.rect; o.b=i.info; o.c=i.light;
+    return o;
+}
+// Pixel shader bodies are generated from the current HTML, not frozen screenshots.
+float4 StrokePS(float2 q:TEXCOORD0,float4 a:TEXCOORD1,float4 b:TEXCOORD2,float4 c:TEXCOORD3):COLOR0 {
+    /* strokeProgram */
+}
+float4 SpritePS(float2 q:TEXCOORD0,float4 a:TEXCOORD1,float4 b:TEXCOORD2,float4 c:TEXCOORD3):COLOR0 {
+    /* spriteProgram */
+}
+technique Lines {pass P {VertexShader=compile vs_3_0 Stroke(); PixelShader=compile ps_3_0 StrokePS();}}
+technique Sprites {pass P {VertexShader=compile vs_3_0 Sprite(); PixelShader=compile ps_3_0 SpritePS();}}
+
+// Wide halos use the first branch of spriteProgram without evaluating the other sprite materials.
+float4 GlowPS(float2 q:TEXCOORD0,float4 a:TEXCOORD1,float4 b:TEXCOORD2,float4 c:TEXCOORD3):COLOR0 {
+    float r=length(q/a.zw);
+    float glow=max(0.,exp2(-6.5*r*r)-.011)*(1.-smoothstep(.82,1.,r));
+    return float4(c.rgb*glow*c.a,0.);
+}
+technique Glows {pass P {VertexShader=compile vs_3_0 Sprite(); PixelShader=compile ps_3_0 GlowPS();}}
+
+// Full-screen passes: s0 = previous level / energy. Final pass s1..4 = near, mid, far, scene.
+sampler2D midGlow : register(s2);
+sampler2D farGlow : register(s3);
+sampler2D scene : register(s4);
+float2 stepUV; // inverse source size before every reduction
+float4 strikeA, strikeB; // origin x, impact xy and illumination, both updated every frame
+float flash; // scene flash from the captured time sample
+float4 ReducePS(float2 uv:TEXCOORD0):COLOR0 {
+    float2 d=stepUV, e=d*float2(-1,1);
+    float3 s=tex2D(fieldSampler,uv).rgb*4.;
+    s+=tex2D(fieldSampler,uv+d).rgb+tex2D(fieldSampler,uv-d).rgb;
+    s+=tex2D(fieldSampler,uv+e).rgb+tex2D(fieldSampler,uv-e).rgb;
+    return float4(s*.125,1.);
+}
+float lightAt(float2 p,float4 k){
+    float dx=p.x-lerp(k.x,k.y,saturate(p.y/k.z));
+    return k.w*(.12*peak(dx/260.)+.34*peak((p.x-k.y)/203.)*peak((p.y-k.z)/108.));
+}
+float4 DayPS(float2 uv:TEXCOORD0):COLOR0 {
+    float3 halo=tex2D(arcAtlas,uv).rgb*.38+tex2D(midGlow,uv).rgb*.44+tex2D(farGlow,uv).rgb*.61;
+    halo/=1.+.39*halo;
+    float3 rgb=tex2D(fieldSampler,uv).rgb+halo*float3(.34,.66,1.);
+    rgb+=float3(.60,.83,1.)*(.36*flash+lightAt(uv*view,strikeA)+lightAt(uv*view,strikeB));
+    rgb=min(rgb,.69)+.31*(1.-exp(-max(rgb-.69,0.)*3.24));
+    float4 bg=tex2D(scene,uv);
+    return float4(bg.rgb+(1.-bg.rgb)*rgb,bg.a);
+}
+struct ScreenOut {float4 position:POSITION0; float2 uv:TEXCOORD0;};
+ScreenOut FullScreen(float2 corner:POSITION0){
+    ScreenOut o;
+    o.position=float4(corner*float2(1,-1),0,1);
+    o.uv=(corner+1.)*.5;
+    return o;
+}
+float4 CopyPS(float2 uv:TEXCOORD0):COLOR0 { return tex2D(fieldSampler,uv); }
+technique Reduce {pass P {VertexShader=compile vs_3_0 FullScreen(); PixelShader=compile ps_3_0 ReducePS();}}
+technique Day {pass P {VertexShader=compile vs_3_0 FullScreen(); PixelShader=compile ps_3_0 DayPS();}}
+technique Copy {pass P {VertexShader=compile vs_3_0 FullScreen(); PixelShader=compile ps_3_0 CopyPS();}}

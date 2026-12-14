@@ -46,9 +46,9 @@ public sealed class Action_FireLaser : ElainaAction
     }
 
     // 动作注册器与远端重建需要真正的无参构造函数。
-    public Action_FireLaser() : this(0, 0f, 10) { }
+    public Action_FireLaser() : this(0, 0f, 10, 1f) { }
 
-    public Action_FireLaser(int damage, float manaPerPulse, int intervalFrames, FireLaserSkill skill = null)
+    public Action_FireLaser(int damage, float manaPerPulse, int intervalFrames, float singleMultiplier, FireLaserSkill skill = null)
         : base(ChannelStartFrame + RecoveryFrames + 1)
     {
         castingSkill = skill;
@@ -60,7 +60,7 @@ public sealed class Action_FireLaser : ElainaAction
                 if (projectile.ModProjectile is FireLaser fireLaser)
                 {
                     beam = fireLaser;
-                    fireLaser.BindAction(actionToken, manaPerPulse, intervalFrames);
+                    fireLaser.BindAction(actionToken, manaPerPulse, intervalFrames, singleMultiplier);
                 }
             }));
     }

@@ -2,6 +2,7 @@ using System.Diagnostics;
 using System.Reflection;
 using KL.SkillSystem;
 using SilkyUIFramework;
+using Terraria.GameInput;
 using 伊蕾娜.ElainaModSkills;
 using 伊蕾娜.ElainaModSkills.ElainaSkillUI;
 using 伊蕾娜.ElainaModSkills.ElainaSkillUI.ConstellationSkillPanel;
@@ -31,6 +32,74 @@ internal static class TimingChecks
         ElainaSkillWheel.HandleInput(new() { Current = true, JustPressed = true });
         Require(wheel.Enabled && wheel.IsInteractable, "press opens the production wheel");
         return wheel;
+    }
+
+    private static void CheckSwitchKeys()
+    {
+        var input = new SkillWheelInput();
+        var player = Terraria.Main.LocalPlayer;
+        player.mouseInterface = false;
+        var profile = PlayerInput.CurrentProfile = new();
+        var keys = profile.InputModes[InputMode.Keyboard] = new();
+        keys.KeyStatus["Grapple"] = ["E"];
+        keys.KeyStatus["Throw"] = ["Q"];
+        var previous = KeyBind.SwitchPreviousSkill;
+        var next = KeyBind.SwitchNextSkill;
+        var doll = new 伊蕾娜.ElainaModSkills.Skills.DollControl.DollControlSkill();
+        var bar = ElainaSkillModPlayer.ElainaSkillBar = new();
+        ElainaSkillModPlayer.GetActiveSkill = [null, new(), null, new() { ModSkill = doll }, new() { Stack = 0 }, null, new(), null];
+        ElainaSkillModPlayer.CurrentSkillIndex = 1;
+        int Press(ModKeybind key, bool justPressed = true)
+        {
+            key.Current = true;
+            key.JustPressed = justPressed;
+            input.ProcessTriggers(new());
+            key.Current = key.JustPressed = false;
+            return ElainaSkillModPlayer.CurrentSkillIndex;
+        }
+
+        player.controlHook = true;
+        Require(Press(next) == 4 && !player.controlHook && doll.Opens == 0 && bar.Updates == 1,
+            "next skips gaps and doll, allows cooldown and consumes overlapping grapple");
+        player.controlHook = true;
+        Require(Press(next, false) == 4 && !player.controlHook && bar.Updates == 1, "holding does not repeat or grapple");
+        Require(Press(next) == 6 && Press(next) == 1, "next wraps once");
+        player.controlThrow = true;
+        Require(Press(previous) == 6 && !player.controlThrow && Press(previous) == 4 && Press(previous) == 1,
+            "previous wraps, skips gaps and doll and consumes shared throw");
+        ElainaSkillModPlayer.CurrentSkillIndex = -1;
+        Require(Press(previous) == 6, "previous starts at last valid slot without a selection");
+        ElainaSkillModPlayer.CurrentSkillIndex = 99;
+        Require(Press(next) == 1, "next starts at first valid slot after loadout shrinks");
+        next.Keys = ["X"];
+        player.controlHook = true;
+        Require(Press(next) == 4 && player.controlHook, "a remapped shortcut preserves independent grapple input");
+        next.Keys = ["E"];
+        var wand = player.HeldItem.ModItem;
+        player.HeldItem.ModItem = null;
+        Require(Press(next) == 4 && player.controlHook, "non-wand input remains vanilla");
+        player.HeldItem.ModItem = wand;
+        previous.JustPressed = previous.Current = true;
+        Require(Press(next) == 4, "opposite directions cancel");
+        previous.JustPressed = previous.Current = false;
+        Terraria.Main.drawingPlayerChat = true;
+        Require(Press(next) == 4, "chat does not switch");
+        Terraria.Main.drawingPlayerChat = false;
+        ConstellationSkillPanel.PanelShown = true;
+        Require(Press(next) == 4, "the journal owns input while open");
+        ConstellationSkillPanel.PanelShown = false;
+        var wheel = Open();
+        KeyBind.OpenSkillWheel.Current = true;
+        Require(Press(next) == 0 && wheel.IsInteractable, "an open wheel keeps selection priority");
+        KeyBind.OpenSkillWheel.Current = false;
+        wheel.ExitTree();
+        ElainaSkillModPlayer.GetActiveSkill = [new(), null];
+        int updates = bar.Updates;
+        Require(Press(next) == 0 && Press(previous) == 0 && bar.Updates == updates, "one skill is a no-op");
+        ElainaSkillModPlayer.GetActiveSkill = [];
+        ElainaSkillModPlayer.CurrentSkillIndex = -1;
+        Require(Press(previous) == -1, "empty loadout is safe");
+        PlayerInput.CurrentProfile = null;
     }
 
     private static void Main()
@@ -110,6 +179,7 @@ internal static class TimingChecks
             "doll selection dispatches commands once and preserves attack spell");
         wheel.ExitTree();
 
+        CheckSwitchKeys();
         Console.WriteLine($"PASS: {checks} production skill-wheel timing/input checks (isolated game/SUI boundary).");
         DollTimingChecks.Run();
         HealingTimingChecks.Run();

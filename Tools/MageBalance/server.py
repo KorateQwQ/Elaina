@@ -176,8 +176,15 @@ def validate_payload(payload):
         if not isinstance(name, str) or not name.strip() or len(name.encode("utf-16-le")) // 2 > 64:
             raise ValueError("技能名称不能为空或超过 64 字符。")
         ids.add(key)
-        if "energyCost" in row:
-            number(row, "energyCost", 0, 8, True)
+        if "basicShotId" in row:
+            if not isinstance(row["basicShotId"], str) or row["basicShotId"] not in basic_ids:
+                raise ValueError("basicShotId 必须指向已有普攻。")
+            number(row, "shotMultiplier", 0, 5)
+        elif "shotMultiplier" in row:
+            raise ValueError("shotMultiplier 缺少 basicShotId。")
+        for field in ("energyCost", "energyBudget"):
+            if field in row:
+                number(row, field, 0, 8, True)
         if "energyEfficiency" in row:
             number(row, "energyEfficiency", 0, 200)
         number(row, "cost", 0, 10000)

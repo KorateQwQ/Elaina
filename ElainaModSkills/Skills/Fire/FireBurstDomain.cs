@@ -187,9 +187,8 @@ public sealed class FireBurstDomain : ModProjectile
         return MathHelper.Lerp(singleRate, 1f, progress);
     }
 
-    /// <summary>圈内可锁定的敌人；蠕虫等共享血量的体节只算主体。</summary>
-    private bool IsTarget(NPC npc) => npc.CanBeChasedBy(Projectile)
-        && (npc.realLife < 0 || npc.realLife == npc.whoAmI) && Contains(npc.Center);
+    /// <summary>圈内可锁定的每个体节分别参与轰击频率计算和轮流选敌，即使它们共享生命。</summary>
+    private bool IsTarget(NPC npc) => npc.CanBeChasedBy(Projectile) && Contains(npc.Center);
 
     private int CountTargets()
     {

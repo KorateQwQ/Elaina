@@ -449,9 +449,23 @@ internal static class SkillBalanceConfigForPreview
 }
 [SkillUIInfo(State = 6, Pixels = 600)] public class FireLaserSkill : 伊蕾娜.ElainaModSkills.ElainaSkill
 {
-    public FireLaserSkill() { MagicPointCost = 10f / 6f; }
+    private static class FireLaser
+    {
+        // LIVE_FIRE_CHARGE
+    }
+    private static SkillBalanceEntry Entry => SkillBalanceSystem.Entries[nameof(FireLaserSkill)];
+    public FireLaserSkill() { MagicPointCost = (float)Entry.ManaCost; }
+    private sealed record PreviewBalance(SkillBalanceEntry Entry, int CharacterLevel, int DamagePerHit);
+    private bool TryGetConfiguredBalance(out PreviewBalance balance)
+    {
+        int level = Math.Max(1, Level);
+        balance = new(Entry, SkillBalanceSystem.Config.GetSkillCharacterLevel(Entry, level), GetConfiguredDamage(level));
+        return true;
+    }
+    // LIVE_FIRE_COOLDOWN
+    // LIVE_FIRE_INTERVAL
     // LIVE_FIRE_DAMAGE_PREVIEW
-    protected override object[] SkillDescriptionArgs => [1f, 10f / 60f, SkillValueText.Damage(GetConfiguredDamage(Math.Max(1, Level)), SkillValueKind.Fire), 10f / 6f, 100f / 18f, 10f];
+    // LIVE_FIRE_DESCRIPTION
 }
 // Damage is a display fixture; fixed ice buildup follows the current production configuration.
 [SkillUIInfo(State = 7, Pixels = 500)] public class IceConeSkill : 伊蕾娜.ElainaModSkills.ElainaSkill { protected override object[] SkillDescriptionArgs => [伊蕾娜.Localization.SkillValueText.Damage(126, 伊蕾娜.Localization.SkillValueKind.Ice), 伊蕾娜.ElainaModSkills.SkillHitBalance.IceConeBuildup, (伊蕾娜.ElainaModSkills.SkillHitBalance.IceConeWetDamageMultiplier - 1f) * 100f]; }

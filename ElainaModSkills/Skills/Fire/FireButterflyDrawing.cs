@@ -54,6 +54,10 @@ internal sealed partial class FireButterflyDrawing : IDisposable
         => Draw(transform, center, orientation, size, flap, opacity, Vector3.One);
 
     internal void Draw(Matrix transform, Vector2 center, Matrix orientation, float size, float flap, float opacity, Vector3 emissionGain)
+        => DrawTinted(transform, center, orientation, size, flap, opacity, Ink * emissionGain, 1f);
+
+    internal void DrawTinted(Matrix transform, Vector2 center, Matrix orientation, float size, float flap, float opacity,
+        Vector3 ink, float widthScale)
     {
         if (opacity <= 0) return;
         int vertexCount = 0, indexCount = 0;
@@ -80,7 +84,7 @@ internal sealed partial class FireButterflyDrawing : IDisposable
                 indices[indexCount++] = n; indices[indexCount++] = (short)(n-1); indices[indexCount++] = (short)(n+1);
             }
         }
-        float radius = PenRadius * MathF.Sqrt(size / 16f);
+        float radius = PenRadius * MathF.Sqrt(size / 16f) * widthScale;
         for (int side = -1; side <= 1; side += 2)
         {
             Stroke(Outline, side, radius, true);
@@ -90,7 +94,7 @@ internal sealed partial class FireButterflyDrawing : IDisposable
         Stroke(Axis, 1, radius, false);
         effect.Projection = transform;
         effect.Alpha = opacity;
-        effect.DiffuseColor = Ink * emissionGain;
+        effect.DiffuseColor = ink;
         var device = effect.GraphicsDevice;
         device.BlendState = BlendState.AlphaBlend;
         device.SamplerStates[0] = SamplerState.LinearClamp;

@@ -1,0 +1,47 @@
+:root {
+  color-scheme: dark;
+  font: 15px/1.45 system-ui, "Microsoft YaHei", sans-serif;
+  background: #0e101b;
+  color: #f4eefb;
+  --pink: #ffb5d6;
+}
+body {
+  margin: 0;
+  padding: clamp(12px, 2.5vw, 36px);
+  min-height: 100svh;
+  box-sizing: border-box;
+  display: grid;
+  place-items: center;
+  background: radial-gradient(ellipse at 50% 36%, #25213a, transparent 70%);
+}
+main { width: min(100%, 1160px, max(600px, (100svh - 235px) * 1.8)); }
+.label { font-size: 18px; letter-spacing: .055em; }
+.label strong { font-weight: 550; }
+.film { box-shadow: 0 9px 32px #08071345; }
+.viz-controls, .btn { display: inline-flex; align-items: center; justify-content: center; gap: 7px; }
+.btn {
+  cursor: pointer;
+  font: inherit;
+  padding: 7px 14px;
+  border: 1px solid #ffffff12;
+  border-radius: 9px;
+  background: #292a3e;
+  color: #ebe9f4;
+  min-height: 38px;
+}
+.btn:hover { background: #393751; }
+.btn[aria-pressed="true"] { color: var(--pink); border-color: #ffb5d657; background: #462f45; }
+.btn-primary { background: var(--pink); color: #29182b; font-weight: 550; }
+.btn-primary:hover { background: #ffcee5; }
+.text-small { color: #c7bed5; font-size: 14px; }
+.tabular-nums { font-variant-numeric: tabular-nums; }
+.clock { font-size: 14px; color: #c7bed5; }
+.clock span { color: #fff1fa; font-weight: 550; }
+.form-range { display: block; width: 100%; height: 36px; accent-color: var(--pink); cursor: pointer; padding: 0; margin: 0; }
+@media (max-width: 500px) {
+  :root { font-size: 14px; }
+  .label { font-size: 16px; }
+  .btn { padding-inline: 9px; }
+  .viz-controls { gap: 5px; }
+}
+@media (pointer: coarse) { .btn, .form-range { min-height: 44px; } }

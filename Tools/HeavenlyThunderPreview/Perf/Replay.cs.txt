@@ -1,0 +1,201 @@
+using System;
+using System.Collections.Generic;
+using System.Diagnostics;
+using System.IO;
+using System.Linq;
+using System.Runtime.InteropServices;
+using System.Text.Json;
+using Microsoft.Xna.Framework;
+using Microsoft.Xna.Framework.Content;
+using Microsoft.Xna.Framework.Graphics;
+
+sealed partial class LookPreview
+{
+    [StructLayout(LayoutKind.Sequential)]
+    struct Instance { public Vector4 Rect, Info, Light; }
+
+    [StructLayout(LayoutKind.Sequential)]
+    struct Corner : IVertexType
+    {
+        public Vector2 Position;
+        public Instance Data;
+        static readonly VertexDeclaration Format = new(
+            new VertexElement(0, VertexElementFormat.Vector2, VertexElementUsage.Position, 0),
+            new VertexElement(8, VertexElementFormat.Vector4, VertexElementUsage.TextureCoordinate, 0),
+            new VertexElement(24, VertexElementFormat.Vector4, VertexElementUsage.TextureCoordinate, 1),
+            new VertexElement(40, VertexElementFormat.Vector4, VertexElementUsage.TextureCoordinate, 2));
+        public VertexDeclaration VertexDeclaration => Format;
+    }
+
+    enum Phase { Pair, Afterglow, Stagger, Empty, Tornado }
+    sealed record Sample(Phase Phase, int Frame, Instance[] Lines, Instance[] Sprites)
+    {
+        public float Flash;
+        public Vector4 StrikeA, StrikeB;
+        public List<double> Times { get; } = new();
+        public double Median => Times.Order().ElementAt(Times.Count / 2);
+    }
+
+    void BenchmarkThunder()
+    {
+        var frames = new List<Sample>();
+        using (var file = File.OpenRead(Path.Combine(output,"batches.bin")))
+        using (var input = new BinaryReader(file))
+        {
+            Instance[] Read(int count)
+            {
+                var values = new Instance[count];
+                file.ReadExactly(MemoryMarshal.AsBytes(values.AsSpan()));
+                return values;
+            }
+            while (file.Position < file.Length)
+            {
+                var phase = (Phase)input.ReadInt32(); int tick = input.ReadInt32();
+                int n = input.ReadInt32(), m = input.ReadInt32();
+                Vector4 Light()=>new(input.ReadSingle(),input.ReadSingle(),input.ReadSingle(),input.ReadSingle());
+                frames.Add(new Sample(phase,tick,Read(n),Read(m)) {
+                    Flash=input.ReadSingle(), StrikeA=Light(), StrikeB=Light()
+                });
+            }
+        }
+        int max = frames.Max(f=>Math.Max(f.Lines.Length,f.Sprites.Length));
+        if (max*4 > short.MaxValue) throw new InvalidDataException("Index buffer too small");
+        var vertices = new Corner[4*max]; var indices = new short[6*max];
+        for (int i=0;i<vertices.Length;i++) vertices[i].Position = new Vector2((i&1)*2-1, (i&2)-1);
+        int[] quad = [0,1,2,2,1,3];
+        for (int i=0;i<max;i++) for (int j=0;j<6;j++) indices[i*6+j]=(short)(i*4+quad[j]);
+        using var effects = new ContentManager(Services,Path.GetFullPath(Path.Combine(output,"../compiler/Content")));
+        var shader=effects.Load<Effect>("Replay");
+        using var field = new Texture2D(GraphicsDevice,256,256);
+        field.SetData(File.ReadAllBytes(Path.Combine(output,"noise.bin")).Select(b=>new Color(b,b,b,(byte)255)).ToArray());
+        using var arcs=Png("Tools/LightningStrikePreview/particles/LightningDust.png",elaina);
+        using var maximum = new BlendState { ColorBlendFunction=BlendFunction.Max,ColorSourceBlend=Blend.One,
+            ColorDestinationBlend=Blend.One, AlphaSourceBlend=Blend.Zero,AlphaDestinationBlend=Blend.One };
+        using var scene=new RenderTarget2D(GraphicsDevice,Width,Height,false,SurfaceFormat.Color,DepthFormat.None,0,RenderTargetUsage.PreserveContents);
+        void Submit(Instance[] data, string pass, BlendState blend)
+        {
+            // 展开和上传顶点均在计时内。两道雷共享各批次，不按段切换状态。
+            int n=0;
+            foreach(ref readonly var item in data.AsSpan())
+            {
+                if (pass!="Lines" && (item.Info.Y==0)!=(pass=="Glows"))continue;
+                for(int j=0;j<4;j++) vertices[4*n+j].Data=item;
+                n++;
+            }
+            if(n==0)return;
+            GraphicsDevice.BlendState=blend;
+            GraphicsDevice.DepthStencilState=DepthStencilState.None;
+            GraphicsDevice.RasterizerState=RasterizerState.CullNone;
+            GraphicsDevice.Textures[0]=field; GraphicsDevice.SamplerStates[0]=SamplerState.LinearWrap;
+            GraphicsDevice.Textures[1]=arcs; GraphicsDevice.SamplerStates[1]=SamplerState.LinearClamp;
+            shader.Parameters["view"].SetValue(new Vector2(1000f*Width/Height,1000));
+            shader.Parameters["px"].SetValue(1000f/Height);
+            shader.CurrentTechnique=shader.Techniques[pass]; shader.CurrentTechnique.Passes[0].Apply();
+            GraphicsDevice.DrawUserIndexedPrimitives(PrimitiveType.TriangleList,vertices,0,4*n,indices,0,2*n);
+        }
+
+        // 对应 HTML 的 createTargets、blurProgram 和白天合成。全分辨率雷道，双雷只做一次辉光。
+        int last=Math.Max(5,(int)Math.Round(Math.Log2(Height/31.0)));
+        var levels=Enumerable.Range(0,last+1).Select(i=>new RenderTarget2D(GraphicsDevice,Width>>i,Height>>i,
+            false,SurfaceFormat.HalfVector4,DepthFormat.None)).ToArray();
+        using var result=new RenderTarget2D(GraphicsDevice,Width,Height);
+        void Blit(Texture2D src,string pass)
+        {
+            GraphicsDevice.BlendState=BlendState.Opaque;
+            GraphicsDevice.Textures[0]=src;GraphicsDevice.SamplerStates[0]=SamplerState.LinearClamp;
+            shader.CurrentTechnique=shader.Techniques[pass];shader.CurrentTechnique.Passes[0].Apply();
+            GraphicsDevice.DrawUserIndexedPrimitives(PrimitiveType.TriangleList,vertices,0,4,indices,0,2);
+        }
+        void Lightning(Sample s)
+        {
+            GraphicsDevice.SetRenderTarget(levels[0]); GraphicsDevice.Clear(Color.Transparent);
+            Submit(s.Lines,"Lines",maximum);
+            Submit(s.Sprites,"Glows",BlendState.AlphaBlend); // PS 返回 alpha=0，RGB 相加
+            Submit(s.Sprites,"Sprites",BlendState.AlphaBlend);
+            for(int i=1;i<=last;i++)
+            {
+                shader.Parameters["stepUV"].SetValue(new Vector2(1f/levels[i-1].Width,1f/levels[i-1].Height));
+                GraphicsDevice.SetRenderTarget(levels[i]);
+                Blit(levels[i-1],"Reduce");
+            }
+            GraphicsDevice.SetRenderTarget(result);
+            for(int i=1;i<=4;i++) GraphicsDevice.SamplerStates[i]=SamplerState.LinearClamp;
+            GraphicsDevice.Textures[1]=levels[last-3];GraphicsDevice.Textures[2]=levels[last-2];
+            GraphicsDevice.Textures[3]=levels[last];GraphicsDevice.Textures[4]=scene;
+            shader.Parameters["view"].SetValue(new Vector2(1000f*Width/Height,1000));
+            shader.Parameters["strikeA"].SetValue(s.StrikeA);shader.Parameters["strikeB"].SetValue(s.StrikeB);
+            shader.Parameters["flash"].SetValue(s.Flash);
+            Blit(levels[0],"Day");
+            for(int i=1;i<=4;i++)GraphicsDevice.Textures[i]=null;
+            GraphicsDevice.SetRenderTarget(scene);
+            Blit(result,"Copy");
+        }
+
+        var look = new Look("current");
+        // 仅借用预览宿主预热到盛期的真实火星，不在计时区间分配目标、读取整图或重复生成粒子。
+        var fire = new Sample(Phase.Tornado,75,[],[]);
+        var empty = new Sample(Phase.Empty,0,[],[]);
+        RenderFrame(look,fire.Frame,false);
+        Console.WriteLine($"{Width}x{Height}, fire sparks={sparks.Count}, max quads/batch={max}");
+        var pixelRead=new Color[1];
+        void DrawOne(Sample sample)
+        {
+            AssertHidden();
+            GraphicsDevice.SetRenderTarget(scene);
+            GraphicsDevice.Clear(new Color(52,104,121));
+            if (sample.Phase==Phase.Tornado)
+            {
+                DrawLayer("BehindNPCsAndTiles","After",()=>DrawBack(look,sample.Frame));
+                DrawLayer("OverPlayers","Before",()=>DrawFront(look,sample.Frame));
+            }
+            else if (sample.Phase!=Phase.Empty) Lightning(sample);
+            GraphicsDevice.SetRenderTarget(null);
+        }
+        double Measure(Sample sample,int count)
+        {
+            long start=Stopwatch.GetTimestamp();
+            for(int i=0;i<count;i++)DrawOne(sample);
+            scene.GetData(0,new Rectangle(Width/2,Height/2,1,1),pixelRead,0,1);
+            return Stopwatch.GetElapsedTime(start).TotalMilliseconds/count;
+        }
+        // 扫完整个 60 Hz 时间轴，再对各段最慢候选交错复测，避免把系统调度尖峰当技能峰值。
+        var random=new Random(227);
+        Sample[] all=[..frames,fire,empty];
+        var probe=frames.Single(f=>f.Phase==Phase.Pair && f.Frame==3);
+        DrawOne(probe);
+        var check=new Color[Width*Height];scene.GetData(check);
+        int lit=check.Count(c=>c.R>245 && c.G>245 && c.B>245);
+        Console.WriteLine($"Check: {lit} bright pixels; sky={check[0]}");
+        if(lit<Width || lit>check.Length/4 || check[0].G<100)
+            throw new InvalidOperationException("缺少双雷核心或底色，不能计时");
+        for(int i=0;i<36;i++)Measure(i%2==0?fire:frames[i%frames.Count],1);
+        for(int pass=0;pass<7;pass++)
+        {
+            random.Shuffle(all);
+            foreach(var f in all)f.Times.Add(Measure(f,1));
+        }
+        var top=frames.GroupBy(f=>f.Phase).SelectMany(g=>g.OrderByDescending(f=>f.Median).Take(3)
+            .Append(g.MaxBy(f=>f.Lines.Length+f.Sprites.Length))).Distinct().Append(fire).Append(empty).ToArray();
+        foreach(var f in top)f.Times.Clear();
+        for(int pass=0;pass<21;pass++)
+        {
+            random.Shuffle(top);
+            foreach(var f in top)f.Times.Add(Measure(f,6));
+        }
+        var rows=top.OrderBy(f=>f.Phase).ThenByDescending(f=>f.Median).Select(f=>new {
+            phase=f.Phase.ToString(), frame=f.Frame, lines=f.Lines.Length, sprites=f.Sprites.Length,
+            median=f.Median, delta=f.Median-empty.Median, p95=f.Times.Order().ElementAt(19), samples=f.Times
+        }).ToArray();
+        foreach(var f in top.GroupBy(f=>f.Phase).Select(g=>g.MaxBy(f=>f.Median)))
+        {
+            Console.WriteLine($"{f.Phase} f{f.Frame}: {f.Lines.Length} + {f.Sprites.Length}, median {f.Median:F3}, net {f.Median-empty.Median:F3} ms");
+            DrawOne(f);
+            using var png=File.Create(Path.Combine(output,f.Phase+".png"));
+            scene.SaveAsPng(png,Width,Height);
+        }
+        File.WriteAllText(Path.Combine(output,"cost.json"),JsonSerializer.Serialize(new {
+            Width,Height, adapter=GraphicsAdapter.DefaultAdapter.Description, sparks=sparks.Count, rows
+        },new JsonSerializerOptions{WriteIndented=true}));
+        foreach(var level in levels)level.Dispose();
+    }
+}

@@ -134,7 +134,8 @@ internal sealed class PanelScene
         {
             _state.Select(scenario.StartsWith("fire-beam") ? nameof(FireLaserSkill)
                 : scenario.StartsWith("fire-burst") ? nameof(FireBurstSkill) : nameof(WindBladeSkill));
-            _state.Current.Skill.MaxCD = scenario.StartsWith("fire-burst") ? 60f : 1f;
+            _state.Current.Skill.MaxCD = scenario.StartsWith("fire-beam") ? FireLaserSkill.SkillCooldown
+                : scenario.StartsWith("fire-burst") ? 60f : 1f;
             _state.Current.Skill.MaxStack = 1;
             if (scenario == "fire-beam-growth" && !_state.Unlock()) throw new InvalidOperationException("Expected the beam to be learnable.");
         }

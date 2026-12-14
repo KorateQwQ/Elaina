@@ -159,9 +159,9 @@ namespace 伊蕾娜.Projectiles
                 var factor = i / (float)坐标组.Length; //(float)坐标组.Length;
                 var color = new Color(180, 255, 255, 255);//Color.Lerp(Color.White,Color.Red , factor);//Projectile.GetFairyQueenWeaponsColor(0f)//从头部到尾部渐变颜色
                 var w = MathHelper.Lerp(1f, 0.05f, factor);//从头部到尾部越来越透明
-                var trans = Main.GameViewMatrix != null ? Main.GameViewMatrix.TransformationMatrix : Matrix.Identity;
-                bars.Add(new CustomVertexInfo(坐标组[i] + normalDir * width * trans.M11, color, new Vector3(factor, 1, w)));//最后一项纹理坐标.从左到右factor,从上顶点到下顶点1,0
-                bars.Add(new CustomVertexInfo(坐标组[i] + normalDir * -width * trans.M11, color, new Vector3(factor, 0, w))); //(float)Math.Sqrt(factor)
+                Vector2 offset = normalDir * width;
+                bars.Add(new CustomVertexInfo(坐标组[i] + offset, color, new Vector3(factor, 1, w)));
+                bars.Add(new CustomVertexInfo(坐标组[i] - offset, color, new Vector3(factor, 0, w)));
             }
             //Main.NewText("123");
 

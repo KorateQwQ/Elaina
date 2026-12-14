@@ -38,7 +38,7 @@ public sealed class DollPlacementSystem : ModSystem
         On_Player.PlaceThing += PlaceThing;
         On_Player.PlaceThing_Tiles += PlaceTiles;
         On_Player.PlaceThing_Tiles_PlaceIt += PlaceIt;
-        On_Player.PlaceThing_Tiles_BlockPlacementForAssortedThings += Support;
+        On_Player.PlaceThing_Tiles_BlockPlacementForAssortedThings_bool_int += Support;
         On_Player.PlaceThing_Tiles_CheckWandUsability += WandUsability;
         On_SmartCursorHelper.SmartCursorLookup += SmartCursorLookup;
     }
@@ -48,7 +48,7 @@ public sealed class DollPlacementSystem : ModSystem
         On_Player.PlaceThing -= PlaceThing;
         On_Player.PlaceThing_Tiles -= PlaceTiles;
         On_Player.PlaceThing_Tiles_PlaceIt -= PlaceIt;
-        On_Player.PlaceThing_Tiles_BlockPlacementForAssortedThings -= Support;
+        On_Player.PlaceThing_Tiles_BlockPlacementForAssortedThings_bool_int -= Support;
         On_Player.PlaceThing_Tiles_CheckWandUsability -= WandUsability;
         On_SmartCursorHelper.SmartCursorLookup -= SmartCursorLookup;
         queueing = queued = Replaying = ReplayPlaced = false;
@@ -167,9 +167,10 @@ public sealed class DollPlacementSystem : ModSystem
     /// 远程登记与回放时补充原版的贴邻判定：平台、种植盆本身可以悬空；普通实心块贴着其他待放置的格子也算有支撑。
     /// 只在原版判定失败、目标格为空时放行；绳索、火把、种子等有专门规则的物块不受影响。
     /// </summary>
-    private static bool Support(On_Player.orig_PlaceThing_Tiles_BlockPlacementForAssortedThings orig, Player self, bool canPlace)
+    private static bool Support(On_Player.orig_PlaceThing_Tiles_BlockPlacementForAssortedThings_bool_int orig,
+        Player self, bool canPlace, int tileToCreate)
     {
-        bool result = orig(self, canPlace);
+        bool result = orig(self, canPlace, tileToCreate);
         if (result || !(queueing || Replaying) || self.whoAmI != Main.myPlayer) return result;
         int x = Player.tileTargetX, y = Player.tileTargetY;
         if (!WorldGen.InWorld(x, y, 2) || Main.tile[x, y].HasTile) return result;

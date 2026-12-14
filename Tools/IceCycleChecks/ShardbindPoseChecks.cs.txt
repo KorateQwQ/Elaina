@@ -42,8 +42,9 @@ static partial class Checks
             using var rpc = new Hook(typeof(KLNetModule).GetMethod("RPC")!,
                 (string type, int instance, string method, object[] parameters,
                     KLNetModule.NetSendType destination, int ignoreClient, int owner) => { });
+            int firstLaunch = ShardbindSequence.LaunchTick;
             int burst = ShardbindSequence.BurstTick;
-            int[] samples = [24, 29, 55, 65, 100, burst - 10, burst - 3, burst];
+            int[] samples = [12, 24, 55, firstLaunch - 10, firstLaunch - 5, firstLaunch - 3, firstLaunch, firstLaunch + 5, firstLaunch + 10];
             const int cell = 112, scale = 2;
             using var sheet = new RenderTarget2D(GraphicsDevice, samples.Length * cell * scale, 4 * cell * scale);
             GraphicsDevice.SetRenderTarget(sheet);
@@ -93,7 +94,9 @@ static partial class Checks
                 return (draw.DrawDataCache.Single(), trail, star, motion);
             }
 
+            var start = typeof(ActionModPlayer).GetMethod("StartActionLocal", All)!;
             var advance = typeof(ActionModPlayer).GetMethod("UpdateCurrentAction", All)!;
+            var windDue = typeof(IceCone3DUnit).GetProperty("WindDue", All)!;
             void DrawTrace(Vector2[] vertices, Vector2 offset, Color? tint = null)
             {
                 for (int i = 1; i < vertices.Length; i++)
@@ -107,73 +110,82 @@ static partial class Checks
             player.bodyFrame = referencePlayer.bodyFrame = new Rectangle(0, 0, 40, 56);
             foreach (int facing in new[] { 1, -1 })
             {
+                bool delayed = facing < 0;
                 player.direction = -facing;
                 referencePlayer.direction = facing;
                 reference.Update(referenceActions, 34, reference.GetProgress(34));
                 float originalImpact = referencePlayer.itemRotation;
                 var action = new Action_Shardbind();
                 int token = facing + 5;
-                typeof(ActionModPlayer).GetMethod("StartActionLocal", All)!.Invoke(actions,
-                    [action, true, facing == 1 ? 0f : MathHelper.Pi, token]);
+                start.Invoke(actions, [action, true, facing == 1 ? 0f : MathHelper.Pi, token]);
                 Check(player.direction == facing, "Turn toward cast target on startup");
+                Check(action.TotalFrame == firstLaunch + 11 && player.itemAnimation == action.TotalFrame && player.itemTime == action.TotalFrame,
+                    "Cast and item time cover startup, first launch and ten recovery frames");
                 var target = NpcFixture(0);
                 target.Center = player.MountedCenter + new Vector2(160 * facing, 0);
                 var source = Attach(new ShardbindProj());
+                var castToken = typeof(ShardbindProj).GetProperty("CastActionToken", All)!;
+                castToken.SetValue(source, token);
                 source.BindTarget(target, target.GetGlobalNPC<IceboundNPC>().SpawnSerial);
-                typeof(ShardbindProj).GetProperty("CastActionToken", All)!.SetValue(source, token);
-                int wall = 0, columns = 0, bursts = 0;
+                int columns = 0, hits = 0, bursts = 0;
                 float previousLength = 0f;
                 using var damage = new Hook(typeof(Projectile).GetMethod("Damage", Type.EmptyTypes)!,
                     (Projectile p) => {
-                        if (p.ai[1] != burst) return;
-                        bursts++;
-                        Near(player.itemRotation, originalImpact, "Original downstroke endpoint in final damage callback");
+                        if (p.ai[1] == burst) bursts++;
+                        else hits++;
                     });
-                while (actions.HasAction)
+                // 左向样本让弹幕停在定点前，直至动作结束。两组都以玩家动作帧作为检查基准。
+                GameMain.netMode = delayed ? NetmodeID.MultiplayerClient : NetmodeID.SinglePlayer;
+                for (int t = 0; t < action.TotalFrame; t++)
                 {
-                    Check(++wall < 420, "Cast finishes after recovery");
-                    // 等待定点时也要能跟随目标换边。水平重合时保留上一朝向。
-                    bool crossing = wall is >= 38 and <= 45 || facing < 0 && wall is >= 96 and <= 103;
+                    bool crossing = t is >= 37 and <= 44 || delayed && t is >= 69 and <= 71;
                     int expectedDirection = crossing ? -facing : facing;
-                    int elapsed = (int)source.Projectile.ai[1];
-                    if (elapsed is >= 48 and < 65 or >= 136 and < 156 || facing < 0 && wall is >= 160 and < 178)
-                        player.position += new Vector2(2 * facing, elapsed < 56 ? -1 : 0);
+                    if (delayed ? t is >= 25 and <= 30 : t is >= 49 and <= 65)
+                        player.position += new Vector2(2 * facing, t < 57 ? -1 : 0);
                     referencePlayer.position = player.position;
                     if (target.active)
-                        target.Center = player.MountedCenter + new Vector2(wall == 40 ? 0 : 160 * expectedDirection, 0);
-                    if (facing < 0 && wall == 213)
+                        target.Center = player.MountedCenter + new Vector2(t == 39 ? 0 : 160 * expectedDirection, 0);
+                    if (delayed && t == 78)
                     {
                         target.active = false;
                         target.Center = player.MountedCenter + new Vector2(-160 * facing, 0);
                     }
                     player.direction = -expectedDirection;
                     advance.Invoke(actions, null);
-                    if (!actions.HasAction || wall == 1) continue;
+                    Check(actions.CurrentAnimAction == action && !actions.IsActionHolding && actions.CurrentActionElapsedFrame == t + 1,
+                        "Cast advances one frame per update without waiting for the projectile");
+                    if (t == 0) continue;
                     // 与游戏一致：PostUpdatePlayers 在本帧弹幕 AI 之前采样一次。
                     sample.Invoke(action, null);
-                    // 左向样本故意让定点迟到超过整个正常动作时长。
-                    GameMain.netMode = facing < 0 && wall < 202 ? NetmodeID.MultiplayerClient : NetmodeID.SinglePlayer;
+                    var arm = player.compositeFrontArm;
                     source.AI();
+                    Check(player.compositeFrontArm.Equals(arm), "Projectile AI cannot rewrite the arm pose");
                     Check(player.direction == expectedDirection, "Cast follows target or last strike position despite opposing movement");
                     referencePlayer.direction = expectedDirection;
-                    int t = (int)source.Projectile.ai[1];
-                    int originalFrame = t < 25 ? t : t < burst - 9 ? 24 : Math.Min(44, 34 + t - burst);
+                    if (t == firstLaunch)
+                    {
+                        var units = (IEnumerable<KL.Drawing.VisualUnit>)typeof(ShardbindProj).GetField("units", All)!.GetValue(source)!;
+                        Check(units.OfType<IceCone3DUnit>().Count(c => (bool)windDue.GetValue(c)!) == (delayed ? 0 : 1),
+                            "Only the undelayed volley launches its first cone on the downstroke");
+                        Near(player.itemRotation, originalImpact, "Downstroke ends on schedule even with a delayed seal");
+                    }
+                    int originalFrame = t < 25 ? t : t < firstLaunch - 9 ? 24 : 34 + t - firstLaunch;
                     reference.Update(referenceActions, originalFrame, reference.GetProgress(originalFrame));
                     Check(player.compositeFrontArm.Equals(referencePlayer.compositeFrontArm), "Original arm angle and stretch");
                     var actual = Capture(action, actions, actions.CurrentActionFrame);
                     var original = Capture(reference, referenceActions, originalFrame);
                     Check(actual.Wand.Equals(original.Wand), "Original wand transform and grip");
                     Check(actual.Star == original.Star && actual.Star.HasValue, "Original star position and progress");
-                    if (t is >= 50 and <= 65 || t == 150 || facing < 0 && wall == 175)
+                    if (!delayed && t is >= 50 and <= 65)
                     {
                         Check(actual.Motion.Length >= 2 && actual.Motion[0] == actual.Star.Value.Item1,
-                            "Moving hold trail starts on the visible wand star, even while the seal is delayed");
+                            "Moving hold trail starts on the visible wand star");
                         Check((actual.Motion[0].X - actual.Motion[^1].X) * facing > 0, "Older world samples follow behind the moving wand");
                     }
-                    if (t == 100) Check(actual.Motion.Length >= 2 && actual.Motion.All(p => p == actual.Motion[0]),
+                    if (delayed && t == 65) Check(actual.Motion.Length >= 2 && actual.Motion.All(p => p == actual.Motion[0]),
                         "Stopping drains the entire movement trail");
                     if (t < 24 || originalFrame >= 29) Check(actual.Motion.Length == 0, "Only the original arc is drawn outside the hold and handoff");
-                    if (wall == 38 || wall == 46) Check(actual.Motion.Length < 2, "Turning starts a fresh trajectory");
+                    if (t == 37 || t == 45) Check(actual.Motion.Length < 2, "Turning starts a fresh trajectory");
                     if (t >= 29 && originalFrame < 29)
                         Check(actual.Trail.Length == 0, "Raised wand submits no lingering arc, including delayed seal");
                     else if (t <= 28 && t > 24)
@@ -202,7 +214,42 @@ static partial class Checks
                     columns++;
                 }
                 Check(columns == samples.Length, "Captured complete timeline");
-                Check(bursts == 1, "Checked one real final damage pulse");
+                advance.Invoke(actions, null);
+                Check(!actions.HasAction && !actions.IsActionHolding, "Cast releases after ten recovery frames in both cases");
+                Check(source.Projectile.ai[1] == (delayed ? ShardbindSequence.SealTick - 1 : firstLaunch + 10),
+                    "A missing seal only stalls the projectile");
+
+                // 反向接同类动作，旧控制器必须继续命中，但不能再接管玩家的手臂。
+                GameMain.netMode = NetmodeID.SinglePlayer;
+                var next = new Action_Shardbind();
+                Check((bool)start.Invoke(actions, [next, false, facing == 1 ? MathHelper.Pi : 0f, token + 10])!,
+                    "A follow-up starts without interrupting the cast even before a delayed volley");
+                if (delayed)
+                {
+                    // 在另一份控制器上结算定点，接招后才把旧动作的定点包送回客户端。
+                    var authority = Attach(new ShardbindProj());
+                    castToken.SetValue(authority, token);
+                    authority.Projectile.Center = source.Projectile.Center;
+                    authority.Projectile.ai[1] = source.Projectile.ai[1];
+                    authority.AI();
+                    using var packet = new MemoryStream();
+                    using (var writer = new BinaryWriter(packet, System.Text.Encoding.UTF8, true)) authority.SendExtraAI(writer);
+                    packet.Position = 0;
+                    GameMain.netMode = NetmodeID.MultiplayerClient;
+                    using var reader = new BinaryReader(packet);
+                    source.ReceiveExtraAI(reader);
+                }
+                for (int t = (int)source.Projectile.ai[1] + 1; t <= burst; t++)
+                {
+                    advance.Invoke(actions, null);
+                    float rotation = player.itemRotation;
+                    source.AI();
+                    Check(player.direction == -facing && player.itemRotation == rotation,
+                        "Old volley and burst leave the follow-up pose alone");
+                }
+                Check(hits == 15 && bursts == 1, "All fifteen impacts and the original final burst survive early recovery");
+                actions.InterruptCurrentAction();
+                GameMain.netMode = NetmodeID.SinglePlayer;
             }
             batch.End();
             GraphicsDevice.SetRenderTarget(null);

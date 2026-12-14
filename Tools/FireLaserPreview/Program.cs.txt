@@ -122,6 +122,7 @@ internal static class Pipeline
         source = source.Replace("namespace KL.Drawing;", "namespace KL.Drawing {") + "\n}";
         var laser = CSharpSyntaxTree.ParseText(File.ReadAllText(Path.Combine(root, "ElainaModSkills/Skills/Fire/FireLaser.cs"))).GetCompilationUnitRoot();
         var manager = CSharpSyntaxTree.ParseText(File.ReadAllText(Path.Combine(root, "Managers/DrawManager.cs"))).GetCompilationUnitRoot();
+        var spawner = Read(Path.Combine(root, "ElainaModSkills/Skills/MagicMissile/MagicMissleSpawner.cs"));
         source += """
             namespace KL.Drawing {
                 public static class TextureAssets { public static Asset<Texture2D> MagicPixel; }
@@ -167,6 +168,14 @@ internal static class Pipeline
             """ + Methods(manager, "FrameTime") + "}\n" + Methods(laser, "DrawVisual2", "DrawVisual", "DrawRibbons", "DrawLaser", "DrawMagicBall", "DrawMuzzleFlare") + """
                 }
                 public static class Scene {
+            """ + Methods(spawner, "DrawManagedTrail") + """
+                    public static void QueueGenerator(Vector2 origin, Vector2 direction, float length, int time) {
+                        var path = Enumerable.Range(0, 50).Select(i => origin + direction * (length * i / 49f)).ToArray();
+                        var texture = ModContent.Request<Texture2D>("KL/Effects/Tex/Trail/streak_026_4r").Value;
+                        LayerDrawRequestSystem.ClearFrame();
+                        LayerDrawRequestSystem.RequestBloom("Generator", FireLaserVisuals.Layer, LayerDrawRequestSystem.DrawTiming.Before,
+                            () => DrawManagedTrail((texture, time), path, 1f));
+                    }
                     public static FireReplay Laser = new();
                     public static bool ParticlesEnabled = true;
                     // Same request FireLaser.PreDraw submits: OverPlayers.Before with Bloom, callback FireLaser.DrawVisual2.
@@ -292,6 +301,7 @@ sealed class FireProbe : Game
             Exit(); return;
         }
         CheckShortRelease();
+        CheckCameraWidths();
         foreach (int tick in new[] { 0, 2, 5, 7, 10, 14, 18, 24 }) Render($"entry-{tick:D2}", tick, night: true);
         foreach (int age in new[] { 3, 10, 60 }) {
             var steady = Render($"join-active-{age}", age, night: true);
@@ -334,6 +344,33 @@ sealed class FireProbe : Game
         Exit();
     }
 
+    void CheckCameraWidths()
+    {
+        foreach (var (name, release, generator) in new[] {
+            ("generator", -1f, true), ("active", -1f, false), ("release-start", 0f, false), ("releasing", .25f, false) }) {
+            if (release > 0 && Environment.GetEnvironmentVariable("FIRE_RELEASE_VARIANT") == "1") continue;
+            float baseWidth = 0f;
+            foreach (float zoom in new[] { 1f, 1.5f, 2f }) {
+                var pixels = Render($"camera-{name}-{zoom:0.0}", 60, night: true, zoom: zoom,
+                    angle: 0f, bloom: false, release: release, sparks: false, generator: generator);
+                // 同一段世界截面位于光束中段，远离枪口、光束头及火花。排除暗色背景网格。
+                // 生成器用多股细丝贴图，覆盖较长的轴向区间以平均单股细丝的像素采样误差。
+                int halfSpan = (int)((generator ? 90 : 24) * zoom);
+                int centerX = Width / 2 - (generator ? (int)(120 * zoom) : 0);
+                int centerY = (int)(350 - 50 * zoom);
+                int lit = 0;
+                for (int x = centerX - halfSpan; x < centerX + halfSpan; x++)
+                    for (int y = centerY - 64; y <= centerY + 64; y++)
+                        if (pixels[y * Width + x].R > 80) lit++;
+                float width = lit / (2f * halfSpan);
+                if (zoom == 1f) baseWidth = width;
+                Console.WriteLine($"{name}, zoom {zoom}: {width:F2} lit pixels");
+                if (baseWidth < 2f || Math.Abs(width - baseWidth * zoom) > 1.25f)
+                    throw new InvalidOperationException($"Beam width {width:F2} at {zoom}x, expected {baseWidth * zoom:F2}");
+            }
+        }
+    }
+
     void CheckShortRelease()
     {
         var visual = pipeline.GetType("伊蕾娜.ElainaModSkills.Skills.Fire.FireLaserBeamVisual");
@@ -372,7 +409,7 @@ sealed class FireProbe : Game
     }
 
     Color[] Render(string name, int ticks, bool night = false, float zoom = 1, bool zoomAtOrigin = false,
-        float angle = .12f, float length = 940, bool bloom = true, float release = -1f, bool sparks = true)
+        float angle = .12f, float length = 940, bool bloom = true, float release = -1f, bool sparks = true, bool generator = false)
     {
         using var target = new RenderTarget2D(GraphicsDevice, Width, Height, false, SurfaceFormat.Color, DepthFormat.None);
         GraphicsDevice.SetRenderTarget(target);
@@ -399,7 +436,8 @@ sealed class FireProbe : Game
         batch.End();
         Vector2 direction = new(MathF.Cos(angle), MathF.Sin(angle));
         Set(scene, "ParticlesEnabled", sparks);
-        scene.GetMethod("Queue").Invoke(null, [origin + camera, direction, length, ticks, release]);
+        if (generator) scene.GetMethod("QueueGenerator").Invoke(null, [origin + camera, direction, length, ticks]);
+        else scene.GetMethod("Queue").Invoke(null, [origin + camera, direction, length, ticks, release]);
         draw.GetMethod("Run").Invoke(renderer, [1f, 5, bloom]);
         var pixels = new Color[Width * Height];
         target.GetData(pixels);

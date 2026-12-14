@@ -29,6 +29,13 @@ sealed partial class PosePreview : Game
     Player player;
     bool done;
     public bool Exported => done;
+    static PlayerPoseSystem StartPoseSystem()
+    {
+        var system = new PlayerPoseSystem();
+        system.Load();
+        PlayerPoseSystem.RegisterArmProfile(1, PlayerPoseProfile.Default);
+        return system;
+    }
     public PosePreview(string repo, string output, string tml)
     {
         this.repo = repo; this.output = output;
@@ -59,7 +66,7 @@ sealed partial class PosePreview : Game
         CheckHidden();
         Terraria.Program.SavePath = Path.GetTempPath();
         var mod = new FixtureMod();
-        foreach (var mp in new ModPlayer[] { new global::伊蕾娜.ElainaModplayer(), new AlchemyBrewingPlayer(), new ImproveGameFixture.TranslucentInvisPotion() })
+        foreach (var mp in new ModPlayer[] { new global::伊蕾娜.ElainaModplayer(), new ElainaOutfitPlayer(), new AlchemyBrewingPlayer(), new ImproveGameFixture.TranslucentInvisPotion(), new DeathPosePlayer() })
         { ((ILoadable)mp).Load(mod); ContentInstance.Register(mp); }
         typeof(PlayerLoader).GetMethod("ResizeArrays", Hidden)!.Invoke(null, null);
         player = new Player { active = true, whoAmI = 0, direction = 1, gravDir = 1, legs = 1, wearsRobe = true };
@@ -76,6 +83,19 @@ sealed partial class PosePreview : Game
         if (done) return;
         CheckHidden();
         using var batch = new SpriteBatch(GraphicsDevice);
+#if DEATH_GAME
+        PrepareAppearanceFixture();
+        CheckDeathPoses(batch);
+#elif SYARO_GAME
+        PrepareAppearanceFixture();
+        CheckOutfitInGameLayers(batch, syaro: true);
+#elif SWIMSUIT_GAME
+        PrepareAppearanceFixture();
+        CheckOutfitInGameLayers(batch, syaro: false);
+#elif SWIMSUIT_SEAT
+        PrepareAppearanceFixture();
+        CheckSwimsuitSeat(batch);
+#else
         foreach (float scale in new[] { 4f, 1.25f })
         {
             using var target = new RenderTarget2D(GraphicsDevice, (int)(300 * scale), (int)(92 * scale));
@@ -138,6 +158,7 @@ sealed partial class PosePreview : Game
         CheckAppearance(batch);
         CheckImproveGame(batch);
         CheckRunningAttack(batch);
+#endif
         CheckHidden();
         done = true;
         Exit();

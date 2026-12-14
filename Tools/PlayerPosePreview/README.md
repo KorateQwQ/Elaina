@@ -8,6 +8,27 @@
 - 做跑步循环，见[跑步动画注意事项](跑步动画注意事项.md)。其中有换衣摆后的髋膝定位、交步时追踪同一只脚，以及侧发、领带的分段回摆。
 - 查看已确认的画稿，见[天童爱丽丝成品](最终成品/天童爱丽丝/)和[艾莉丝跑步定稿](跑步研究/艾莉丝/README.md)。
 
+## 死亡击飞回归
+
+`pwsh -File Tools/PlayerPosePreview/run.ps1 -Dissolve` 运行死亡回归并在 `.vissandbox/death-pose-preview/dissolve/` 输出正式绘制帧、缩放对照与 `dissolve.gif`，不改写跟随镜头图解。左侧为平地戴帽常服，右侧为高空反向常服。另有泳装和 108 格高空场景。第 118、119 帧对比原始身体像素，第 120 帧检查消融，后续检查暂停重绘、粉蝶存续、清场与中途复活。正式死亡特效调参见 [DeathDissolve](../../System/DeathDissolve.cs) 和 [蝶群路线](../../System/DeathDissolve.Wings.cs)。
+
+[常服碰撞箱](图解/死亡动画碰撞箱/常服.png) · [泳装碰撞箱](图解/死亡动画碰撞箱/泳装.png) · [镜头跟随动图](图解/死亡动画碰撞箱/镜头跟随.gif)
+
+青框是当前姿势与地形碰撞的矩形，标注为宽 × 高，黄点是镜头跟随的腰点。每格对应游戏中的一块砖。图解使用默认配置，常服朝右、泳装朝左，方便核对镜像偏移。游戏内不绘制辅助标记。
+
+```powershell
+python -B -X utf8 Tools/PlayerPosePreview/bake_death.py --check
+pwsh -File Tools/PlayerPosePreview/run.ps1 -Death
+```
+
+原稿更新后去掉 `--check`，从[常服](最终成品/伊蕾娜/制作/受击场景/README.md)和[泳装](最终成品/伊蕾娜（泳装）/制作/受击场景/README.md)的图层合成 `Items/Armors/新版身体/Death.png`、`Items/Armors/Swimsuit/Death.png`。两张图均为朝右的 64×512 透明帧条，八格腰点一致。[KL 通用动作与碰撞箱](../../../KL/Drawing/PlayerPoses/README.md#死亡击飞)负责运动，伊蕾娜侧选择衣装并处理帽子。扫帚由原版死亡流程解除，死亡动画不再绘制。纱路测试时装尚无同规格的八帧条，当前与未穿泳装时一样使用伊蕾娜常服死亡动作。
+
+`-Death` 自动检查资源并重建上方三张图。[PlayerDeathPose](../../../KL/Drawing/PlayerPoses/PlayerDeathPose.cs) 的默认矩形或贴图更新后重新运行即可。隐藏 FNA 宿主将实际相机下的画面和同帧的 `TopLeft`、`Size`、腰点写到 `.vissandbox/death-pose-preview/` 的 `follow-*.png` 与 `follow.json`，由 [death_review.py](death_review.py) 标注。直腿图选后仰转平的一帧，动图保留过渡过程。
+
+同一输出目录保留固定镜头对照。`death.gif` 上排为平地死亡、下排为骑扫帚时在空中死亡，左列常服、右列泳装。`death.png` 对照两套衣装从空中落地的完整八帧，`0-00.png` 等保留每 tick 的原生画面。平地可能在第三张下落帧前触地，落腿与侧躺从实际触地时刻算起。
+
+[回归代码](DeathPoseChecks.cs.txt) 调用安装版的 `PlayerLoader.PreKill/Kill`、`Player.UpdateDead`、`Main.DoDraw_UpdateCameraPosition` 和 `LegacyPlayerRenderer.DrawPlayers`。检查两格宽竖井、平台边缘、斜坡、半砖、墙、低顶、双向逐像素首帧、穿戴快照和配置往返。相机检查覆盖本地跟随、远端隔离、暂停重绘、缩放、震屏、世界边界、复活、幽灵与离线清理。隐藏宿主提供白光、角色身份与坐骑编号，模拟确认死亡及卸坐骑，不调用会写真实存档的完整 `KillMe`。实机仍需核对本地与远端从受击到复活的连续效果。
+
 ## 移动攻击回归
 
 在模组源码根目录运行 `pwsh -File Tools/PlayerPosePreview/run.ps1`。打开 `.vissandbox/player-pose-preview/running-attack.png`，从上到下依次为向右空手跑、向右单手攻击、向左空手跑、向左单手攻击。每列对应同一个跑步帧，纵向比较同朝向的两行即可核对裙摆下的腿和身后的手。
@@ -57,3 +78,44 @@
 天童爱丽丝最终成品分为[立绘](最终成品/天童爱丽丝/立绘/)和[跑步](最终成品/天童爱丽丝/跑步/)。两处的 `图层/` 都可按文件名前缀从小到大叠合。跑步每层是一张 40×728 透明帧条，从上到下每 56 像素一帧，对应 07–19。
 
 艾莉丝（无斗篷）的[向右站姿立绘](最终成品/艾莉丝（无斗篷）/立绘/)包含 40×56 透明 PNG、可编辑 ORA、十张同原点图层和分层图。[向右空手跑步](最终成品/艾莉丝（无斗篷）/跑步/)包含透明帧条、分层稿、逐帧 PNG 和 90 毫秒每帧的循环动图。两位角色的跑步重建命令分别见[天童爱丽丝审稿记录](跑步研究/爱丽丝五帧审稿/README.md)和[艾莉丝审稿记录](跑步研究/艾莉丝/README.md)。
+
+### 伊蕾娜（泳装）跑步
+
+向右空手跑步沿用泳装站姿的 16 层和装备图 07–19 的帧序。两条大腿从裙口往下逐渐收向膝弯。第 14 帧回摆腿在第 45–47 像素行依次为 6、5、4 格宽，裸足按原画落点着地。[第 14 帧腿形对照](跑步研究/伊蕾娜（泳装）/14_腿形对照.png)
+
+第 07、09、12、13 帧的腿脚可按同一原点对照原画。图中从上到下依次为普通装原画、上一版裸腿、本版裸腿和泳装合成。[四帧腿脚对照](跑步研究/伊蕾娜（泳装）/腿脚逐帧核对.png)
+
+罩衫的布褶先从腰侧起伏，再传到后方衣角。身体有 8 个不同姿势，衣摆按全部 13 个播放时隙连续绘制。[修改前后同步动图](跑步研究/伊蕾娜（泳装）/泳装跑步_前后对照.gif) · [新版循环动图](最终成品/伊蕾娜（泳装）/跑步/伊蕾娜_泳装跑步.gif) · [分层稿](最终成品/伊蕾娜（泳装）/跑步/伊蕾娜_泳装_07-19.ora)
+
+从模组根目录重建美术成品，并用现有 FNA 帧条预览器检查两个朝向。
+
+```powershell
+python -X utf8 'Tools/PlayerPosePreview/跑步研究/伊蕾娜（泳装）/run.py'
+pwsh -File 'Tools/PlayerPosePreview/跑步研究/桐间纱路/preview.ps1' -FrameStrip 'Tools/PlayerPosePreview/最终成品/伊蕾娜（泳装）/跑步/伊蕾娜_泳装_07-19.png' -OutputName 'swimsuit-run'
+```
+
+### 泳装接入游戏与换装修订
+
+`伊蕾娜的泳装` 使用时装饰品栏，也支持开启显示的普通饰品栏。立绘、跑步和坐姿以 `最终成品/伊蕾娜（泳装）` 中的分层 PNG 为编辑源。修改后从模组根目录执行：
+
+```powershell
+python -X utf8 Tools/PlayerPosePreview/bake_swimsuit.py
+pwsh -File Tools/PlayerPosePreview/run.ps1 -Swimsuit
+```
+
+烘焙器按遮挡顺序输出 `Items/Armors/Swimsuit/` 下的正式 PNG。`Pose.png` 的五列依次是后发衣摆与腿、远臂、躯干、近臂、肩带。第 0 行为站姿，第 5 行为空中姿势，第 6 行为坐姿，第 7–19 行对应原游戏步态。举杖时由 `Arms.png` 的装备帧接管对应手臂。`Head.png` 用于全身，`Portrait.png` 含头像单独需要的后发与发结，透明的 `Legs.png` 占用原版腿部装备层。`bake_swimsuit.py --check` 可逐像素比较正式资源与重新合成的画稿。
+
+`-Swimsuit` 用正式贴图、tML 排好的角色图层和原步态代码绘制。结果在 `.vissandbox/swimsuit-game-preview/`。`swimsuit-steps.png` 首列站立，随后是 13 个步态，最后三列为飞行上升、普通下落和落地站立。上下两组朝向内依次是空手、单手施法、双手施法、普通物品动作和无使用动画的持物姿势。`swimsuit-seats.png` 展示扫帚和酒吧凳的左右坐姿，三行依次为空手、单手和双手施法。`-SwimsuitSeat` 仍用于单独查看坐姿美术图层。
+
+泳装和纱路沿用常服 `Elaina2legs.png` 的空中腿位置。将各自第 8 行的双腿和腿饰向左移 3 像素、向上移 1 像素，与站姿的其他图层合成第 5 行。新角色需按自己的裙口和腿根校准。两套时装的 `*-steps.png` 都检查双向腿层来源、锚点和手臂归属。空手站跑逐像素对照全身定稿，空中逐像素对照平移后的脚部，落地再对照站姿。
+
+### 桐间纱路测试时装
+
+纱路与泳装共用 [KL 基础动作接口](../../../KL/Drawing/PlayerPoses/README.md)。纱路从[站姿](最终成品/桐间纱路/立绘/)、[跑步](最终成品/桐间纱路/跑步/)和[内八坐姿](最终成品/桐间纱路/坐姿动作/内八/)读取原画。坐姿的两只空闲手取膝前的画稿，施法时分侧换成自己的泡袖和腕饰。正重力时人物坐高向下校准 2 像素，坐裙下沿贴合扫帚和凳面。
+
+```powershell
+python -X utf8 Tools/PlayerPosePreview/bake_syaro.py
+pwsh -File Tools/PlayerPosePreview/run.ps1 -Syaro
+```
+
+`syaro-steps.png` 和 `syaro-seats.png` 位于 `.vissandbox/syaro-game-preview/`。脚本对照两侧的 13 帧步态与内八坐姿，并读取实际复合臂的中心、旋转和装备绘制位置。另用不同的前后手偏移验证分侧覆写。装备时装的实机查看方式与泳装相同，织布机用 10 个丝绸制作。

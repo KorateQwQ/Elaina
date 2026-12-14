@@ -28,9 +28,9 @@ public class FireBurstProj : ElainaBasicProjectile
     private Action drawCircle;
     private Action drawRearRings;
     private Action drawFrontRings;
-    // 命中前捕获身份；同一次炎爆对同一主体（蠕虫等）只提交一次点燃积蓄。
-    // 仅拥有端使用：只命中一个敌人时的伤害倍率（相对弹幕的群体伤害）。
+    // 每道火柱首次命中敌人时判断单体补偿，后续进入火柱的敌人不再触发。
     private float singleMultiplier = 1f;
+    private bool hasHitEnemy;
     private int targetGeneration;
 
     internal void BindTarget(NPC target)
@@ -418,16 +418,6 @@ public class FireBurstProj : ElainaBasicProjectile
         EndBeginDraw();
     }
 
-    /// <summary>火柱当前覆盖的敌人数（多体节敌人按主体计一个，含正被命中的目标）。</summary>
-    private int CountEnemiesInPillar(NPC target)
-    {
-        HashSet<int> bodies = [target.realLife >= 0 ? target.realLife : target.whoAmI];
-        foreach (NPC npc in Main.ActiveNPCs)
-            if (npc.CanBeChasedBy(Projectile) && Colliding(Projectile.Hitbox, npc.Hitbox) == true)
-                bodies.Add(npc.realLife >= 0 ? npc.realLife : npc.whoAmI);
-        return bodies.Count;
-    }
-
     public override bool? Colliding(Rectangle projHitbox, Rectangle targetHitbox)
     {
         return GamePlayStatic.AABBvLineCollision(targetHitbox,Projectile.Center,Projectile.Center+new Vector2(0,-600),250);
@@ -437,10 +427,11 @@ public class FireBurstProj : ElainaBasicProjectile
     {
         if (ElementalStatusRules.IsFrozenOrFrostFractured(target))
             modifiers.SourceDamage *= SkillHitBalance.FireBurstFrostDamageMultiplier;
-        if (Projectile.owner == Main.myPlayer)
+        if (!hasHitEnemy && singleMultiplier > 1f && HasAuthority() && FireHitRules.IsEnemy(target))
         {
-            float multiplier = CountEnemiesInPillar(target) <= 1 ? singleMultiplier : 1f;
-            modifiers.SourceDamage *= multiplier;
+            hasHitEnemy = true;
+            if (FireHitRules.IsOnlyTarget(this, target))
+                modifiers.SourceDamage *= singleMultiplier;
         }
         base.ModifyHitNPC(target, ref modifiers);
     }

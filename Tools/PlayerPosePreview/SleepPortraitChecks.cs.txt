@@ -76,7 +76,7 @@ sealed partial class PosePreview
                     List<DrawData> data;
                     if (row == 0)
                     {
-                        using var appearance = new ElainaAppearanceSystem.AppearanceScope(player, 1, 1, 1);
+                        using var appearance = new PoseEquipmentScope(player, 1, 1, 1);
                         data = DrawHeadTree(true);
                         Check(data.Any(d => d.texture == sleepTexture), "Old head-child traversal reproduces the whole sleeping sprite");
                     }
@@ -106,13 +106,12 @@ sealed partial class PosePreview
                 Check(!headOnly && p.bodyFrame == sleepingFrame, "Shared world renderer preserves the sleeping equipment frame");
             typeof(ElainaAppearanceSystem).GetMethod("DrawPlayerInternal", Hidden)!.Invoke(null,
                 new object[] { worldRender, null, null, player, player.position, 0f, Vector2.Zero, 0f, 1f, 1f, false });
-            On_LegacyPlayerRenderer.orig_DrawPlayerInternal fail = (_, _, _, _, _, _, _, _, _, _) => throw new InvalidOperationException("sleep fixture");
-            try
+            ExpectFixtureFailure(error =>
             {
+                On_LegacyPlayerRenderer.orig_DrawPlayerInternal fail = (_, _, _, _, _, _, _, _, _, _) => throw error;
                 typeof(ElainaAppearanceSystem).GetMethod("DrawPlayerInternal", Hidden)!.Invoke(null,
                     new object[] { fail, null, null, player, player.position, 0f, Vector2.Zero, 0f, 1f, 1f, true });
-            }
-            catch (System.Reflection.TargetInvocationException e) when (e.InnerException is InvalidOperationException) { }
+            });
             Check(player.bodyFrame == sleepingFrame, "Failed portrait restores the sleeping frame");
             owner.Elaina = false;
             On_LegacyPlayerRenderer.orig_DrawPlayerInternal other = (_, _, p, _, _, _, _, _, _, _) =>

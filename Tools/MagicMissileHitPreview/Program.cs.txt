@@ -28,7 +28,7 @@ internal static class Program
     }
 
     // 与 Tools/BloomBackbufferPreview 相同：从 KL 源码中取出 Bloom 管线并编译，Run 可指定目标层
-    internal static Assembly CompilePipeline(string kl)
+    internal static Assembly CompilePipeline(string kl, string elaina)
     {
         CompilationUnitSyntax Read(string path) => CSharpSyntaxTree.ParseText(File.ReadAllText(Path.Combine(kl, path))).GetCompilationUnitRoot();
         string Methods(CompilationUnitSyntax tree, params string[] names) => string.Join("\n", tree.DescendantNodes()
@@ -46,6 +46,7 @@ internal static class Program
             using Microsoft.Xna.Framework;
             using Microsoft.Xna.Framework.Graphics;
             using static KL.Drawing.DrawHelper;
+            using 伊蕾娜.ElainaModSkills.Skills.MagicMissile;
             namespace KL.Drawing {
             public class ModSystem {}
             public sealed class DeviceContext { public GraphicsDevice GraphicsDevice; }
@@ -54,6 +55,8 @@ internal static class Program
                 public static DeviceContext instance, graphics;
                 public static SpriteBatch spriteBatch;
                 public static int screenWidth, screenHeight;
+                public static Vector2 screenPosition;
+                public static Matrix Transform => GameViewMatrix.TransformationMatrix;
                 public static SamplerState DefaultSamplerState = SamplerState.LinearClamp;
                 public static ViewContext GameViewMatrix = new();
             }
@@ -78,7 +81,8 @@ internal static class Program
         source += effects.DescendantNodes().OfType<EnumDeclarationSyntax>().Single(e => e.Identifier.Text == "ReColorState").ToFullString();
         source += """
             public partial class DrawHelper {
-                public static Effect bloom, reColor;
+                public static Effect bloom, reColor, radialDissolve;
+                public static Texture2D PerLinNoiseX;
                 public static BlendState ReverseBS = BlendState.AlphaBlend, AlphaBlendNormal = BlendState.AlphaBlend;
                 public static void DrawInScreen(Texture2D texture, Vector2? position = null, Color? color = null,
                     Vector2? scale = null, float rotation = 0, SpriteEffects spriteEffects = SpriteEffects.None) {
@@ -86,15 +90,40 @@ internal static class Program
                         new Vector2(texture.Width, texture.Height) / 2, scale ?? Vector2.One, spriteEffects, 0);
                 }
             """;
-        source += Methods(effects, "GaussianBlur", "GaussianBlurTwice", "DrawUnderflowColorEffect", "DrawOverflowColorEffect", "ReColorEffect");
+        source += Methods(effects, "GaussianBlur", "GaussianBlurTwice", "DrawUnderflowColorEffect", "DrawOverflowColorEffect", "ReColorEffect", "RadialDissolve");
+        source += Read("Drawing/DrawHelper.Assets.cs").DescendantNodes().OfType<StructDeclarationSyntax>().Single(s => s.Identifier.Text == "TextureInfo").ToFullString();
+        source += Methods(drawing, "DrawInWorld");
         source += drawing.DescendantNodes().OfType<MethodDeclarationSyntax>().Single(m => m.Identifier.Text == "GetBlendState").WithoutLeadingTrivia().ToFullString();
         source += drawing.DescendantNodes().OfType<MethodDeclarationSyntax>().Single(m => m.Identifier.Text == "EndBeginDraw"
             && m.ParameterList.Parameters[0].Type.ToString() == "int").ToFullString();
-        source += "}}\n";
+        source += "}\npublic static class FlightExtensions {" + Methods(Read("Utils/EffectExtentions.cs"), "SetValue", "SetTexture", "Apply")
+            + Methods(Read("Utils/TextureExtentions.cs"), "GetRec", "Origin") + """
+                public static Vector2 Size(this Texture2D t) => new(t.Width, t.Height);
+                public static Vector2 RotatedBy(this Vector2 v, float rotation) => Vector2.Transform(v, Matrix.CreateRotationZ(rotation));
+            }
+            public class FlightProbe {
+                public static Texture2D trail, headStamp, headNoise, headClip, innerNoise, waterRipple, dissolveNoise;
+                public static Effect trailEffect;
+                (Vector2 Center, float rotation) Projectile;
+                const float scale = 1f;
+                const int VisualTime = 36;
+                public void Draw(Vector2[] points, Matrix camera) {
+                    var previous = Main.GameViewMatrix.TransformationMatrix;
+                    Main.GameViewMatrix.TransformationMatrix = camera;
+                    Projectile = (points[0], MathF.PI);
+                    var visual = new MagicMissileTrailVisuals(400) { TextureOffset = 1f - VisualTime % 120 / 30f };
+                    DrawManagedTrail(visual, points, 1f);
+                    DrawVisual();
+                    Main.GameViewMatrix.TransformationMatrix = previous;
+                }
+            """;
+        source += Methods(Read(Path.Combine(elaina, "ElainaModSkills/Skills/MagicMissile/MagicMissile.cs")),
+            "DrawManagedTrail", "BeginTrailBatch", "DrawVisual", "DrawMagicMissile") + "}}\n";
         source += File.ReadAllText(Path.Combine(kl, "Drawing/LayerDrawRequestSystem.cs"));
         source = source.Replace("namespace KL.Drawing;", "namespace KL.Drawing {") + "\n}";
         var references = ((string)AppContext.GetData("TRUSTED_PLATFORM_ASSEMBLIES")).Split(Path.PathSeparator)
-            .Append(typeof(GraphicsDevice).Assembly.Location).Distinct().Select(p => MetadataReference.CreateFromFile(p));
+            .Append(typeof(GraphicsDevice).Assembly.Location).Append(typeof(MagicMissileTrailVisuals).Assembly.Location)
+            .Distinct().Select(p => MetadataReference.CreateFromFile(p));
         var compilation = CSharpCompilation.Create("BloomPipelineLook", [CSharpSyntaxTree.ParseText(source)], references,
             new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary));
         using var bytes = new MemoryStream();
@@ -133,6 +162,7 @@ sealed class HitPreview : Game
     object renderer;
     Type main, draw, queue;
     MethodInfo run, request, forBloom;
+    Action<Vector2[], Matrix> drawFlight;
     bool done;
     int state = -1;
 
@@ -142,7 +172,7 @@ sealed class HitPreview : Game
         this.output = output;
         this.elaina = elaina;
         this.terrariaImages = terrariaImages;
-        pipeline = Program.CompilePipeline(kl);
+        pipeline = Program.CompilePipeline(kl, elaina);
         _ = new GraphicsDeviceManager(this) { PreferredBackBufferWidth = Width, PreferredBackBufferHeight = Height,
             GraphicsProfile = GraphicsProfile.HiDef, SynchronizeWithVerticalRetrace = false };
         IsFixedTimeStep = false;
@@ -179,6 +209,18 @@ sealed class HitPreview : Game
         TrailChecks.RunGeometry();
         headStamp = Png("Effects/Tex/Sparkle/T_Vfx_Stamp_HitSword_22.PNG");
         headNoise = Png("Effects/Tex/Noise/5.png");
+        Set(helper, "radialDissolve", effects.Load<Effect>("RadialDissolve"));
+        Set(helper, "PerLinNoiseX", Png("Effects/Tex/PerlinX.png"));
+        var flight = pipeline.GetType("KL.Drawing.FlightProbe");
+        Set(flight, "trailEffect", trailEffect);
+        Set(flight, "trail", trailTexture);
+        Set(flight, "headStamp", headStamp);
+        Set(flight, "headNoise", headNoise);
+        Set(flight, "headClip", Png("Effects/Tex/射灯_alpha.png"));
+        Set(flight, "dissolveNoise", Png("Effects/Tex/Noise/1.png"));
+        Set(flight, "innerNoise", Png("Effects/Tex/Noise/Eff_Noise_11.png"));
+        Set(flight, "waterRipple", Png("Effects/Tex/水波.png"));
+        drawFlight = flight.GetMethod("Draw").CreateDelegate<Action<Vector2[], Matrix>>(Activator.CreateInstance(flight));
         renderer = Activator.CreateInstance(draw);
         run = draw.GetMethod("Run");
         forBloom = draw.GetMethod("GetBlendStateForBloom");
@@ -227,6 +269,7 @@ sealed class HitPreview : Game
 
     void Execute()
     {
+        CheckFlightZoom();
         if (Environment.GetEnvironmentVariable("MISSILE_LEGACY_HITS") != "1") {
             RenderSmoothRelease();
             return;
@@ -274,6 +317,57 @@ sealed class HitPreview : Game
         }
     }
 
+    void CheckFlightZoom()
+    {
+        const int left = 64, rowHeight = 96, cropWidth = 736;
+        float[] zooms = [1f, 1.5f, 2f];
+        var crop = new Rectangle(0, 0, cropWidth, rowHeight * zooms.Length);
+        var cameraPosition = new Vector2(1234, 567);
+        var pivot = new Vector2(Width / 2, Height / 2);
+        var points = Enumerable.Range(0, 24).Select(i => cameraPosition + pivot + Vector2.UnitX * (320f * i / 23)).ToArray();
+        Set(main, "screenPosition", cameraPosition);
+        Set(draw, "CanUseRender", true);
+        using var scene = new RenderTarget2D(GraphicsDevice, Width, Height, false, SurfaceFormat.Color, DepthFormat.None,
+            0, RenderTargetUsage.PreserveContents);
+        var pixels = new Color[crop.Width * crop.Height];
+        foreach (bool bloom in new[] { true, false }) {
+            GraphicsDevice.SetRenderTarget(scene);
+            GraphicsDevice.Clear(bloom ? new Color(62, 155, 151) : Color.Black);
+            Enqueue(() => {
+                for (int row = 0; row < zooms.Length; row++) {
+                    float zoom = zooms[row];
+                    var camera = Matrix.CreateTranslation(-pivot.X, -pivot.Y, 0) * Matrix.CreateScale(zoom, zoom, 1)
+                        * Matrix.CreateTranslation(left, (row + .5f) * rowHeight, 0);
+                    drawFlight(points, camera);
+                }
+            });
+            run.Invoke(renderer, [1f, 3, bloom, 3]);
+            GraphicsDevice.SetRenderTarget(null);
+            scene.GetData(0, crop, pixels, 0, pixels.Length);
+            if (bloom) SavePng(Path.Combine(output, "flight-zoom.png"), pixels, crop.Width, crop.Height);
+        }
+        Set(main, "screenPosition", Vector2.Zero);
+
+        // 分别取只含弹尖和只含拖尾的世界区间，关闭 Bloom 后按红通道积分可见宽度。
+        foreach (var (part, start, end) in new[] { ("body", -8, 0), ("trail", 152, 184) }) {
+            var widths = new float[zooms.Length];
+            for (int row = 0; row < zooms.Length; row++) {
+                float zoom = zooms[row];
+                int x0 = left + (int)(start * zoom), x1 = left + (int)(end * zoom);
+                int red = 0;
+                for (int y = row * rowHeight; y < (row + 1) * rowHeight; y++)
+                    for (int x = x0; x < x1; x++) red += pixels[y * cropWidth + x].R;
+                widths[row] = red / (255f * (x1 - x0));
+            }
+            Console.WriteLine($"Flight {part} red coverage at 1/1.5/2x (px): {string.Join(", ", widths.Select(w => w.ToString("F2")))}");
+            for (int row = 0; row < zooms.Length; row++) {
+                float expected = widths[0] * zooms[row];
+                if (widths[0] < .5f || Math.Abs(widths[row] - expected) > expected * .12f)
+                    throw new InvalidOperationException($"Flight {part} coverage at {zooms[row]}x: {widths[row]:F2} px, expected {expected:F2}.");
+            }
+        }
+    }
+
     void RenderSmoothRelease()
     {
         var trails = Enumerable.Range(0, Lanes).Select(i => new Hit(i == 2 ? "burst" : "hit",
@@ -292,10 +386,11 @@ sealed class HitPreview : Game
         }
         var pixels = RenderWidthStudy(true, 2f, bloom: false);
         var glowing = RenderWidthStudy(true, 2f);
-        // 飞行样条从 x=720 延伸到 x=80。沿尾段采样亮芯之外的光晕。
+        // 在无 Bloom 截面外的第一个背景像素验光晕，采样位置随实际线宽变化。
         foreach (int x in new[] { 150, 170, 205, 240, 285, 350 }) {
-            int pixel = 55 * Width + x;
-            if (glowing[pixel].R - pixels[pixel].R < 2)
+            int y = 45;
+            while (y < 75 && pixels[y * Width + x].R != pixels[0].R) y++;
+            if (y == 45 || y == 75 || glowing[y * Width + x].R - pixels[y * Width + x].R < 2)
                 throw new InvalidOperationException($"Missing flight-trail halo at x={x}");
         }
         SavePng(Path.Combine(output, "smooth-continuity-check.png"), pixels);
@@ -334,7 +429,7 @@ sealed class HitPreview : Game
                 batch.End();
                 visual.Draw(GraphicsDevice, trailEffect, trailTexture, path, 1 - Math.Max(0, age),
                     Matrix.CreateScale(zoom) * Matrix.CreateTranslation(column * 780 + 720, row * 75 + 45, 0),
-                    (BlendState)forBloom.Invoke(null, [BlendState.NonPremultiplied]), zoom);
+                    (BlendState)forBloom.Invoke(null, [BlendState.NonPremultiplied]));
                 batch.Begin(SpriteSortMode.Immediate, BlendState.AlphaBlend, SamplerState.LinearClamp,
                     DepthStencilState.None, RasterizerState.CullNone);
             }
@@ -598,13 +693,13 @@ sealed class HitPreview : Game
     #endregion
 
 
-    void SavePng(string path, Color[] image)
+    void SavePng(string path, Color[] image, int width = Width, int height = Height)
     {
         for (int i = 0; i < image.Length; i++)
             image[i].A = 255;
-        using var texture = new Texture2D(GraphicsDevice, Width, Height);
+        using var texture = new Texture2D(GraphicsDevice, width, height);
         texture.SetData(image);
         using var stream = File.Create(path);
-        texture.SaveAsPng(stream, Width, Height);
+        texture.SaveAsPng(stream, width, height);
     }
 }

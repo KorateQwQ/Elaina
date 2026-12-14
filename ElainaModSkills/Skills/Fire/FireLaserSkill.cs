@@ -15,6 +15,8 @@ public class FireLaserSkill : ElainaSkill
     public const float SkillCooldown = 0.3f;
     private bool channelActive;
 
+    private static int IntervalFrames(SkillBalanceEntry entry) => Math.Max(1, (int)Math.Round(entry.BaseCooldown * 60));
+
     public override SkillUnlockCondition UnlockCondition { get; set; } =
         StudyBook<Spellbooks.FireBookI>(DefaultUnlockCost);
 
@@ -31,17 +33,19 @@ public class FireLaserSkill : ElainaSkill
     {
         get
         {
-            int intervalFrames = SkillBalanceSystem.TryGetSkill(BalanceId, out var entry)
-                ? Math.Max(1, (int)Math.Round(entry.BaseCooldown * 60)) : 10;
+            bool configured = TryGetConfiguredBalance(out var balance);
+            int intervalFrames = configured ? IntervalFrames(balance.Entry) : 10;
+            float singleMultiplier = configured
+                ? SkillHitBalance.FireLaserSingleTargetMultiplier(balance.Entry, balance.CharacterLevel) : 1f;
             return
             [
                 FireLaser.ChargeTicks / 60f,
                 intervalFrames / 60f,
-                SkillValueText.Damage(GetConfiguredDamage(), SkillValueKind.Fire),
+                SkillValueText.Damage(balance?.DamagePerHit ?? 0, SkillValueKind.Fire),
                 MagicPointCost,
-
                 SkillHitBalance.FireLaserBuildup,
-                (SkillHitBalance.FireLaserFrostDamageMultiplier - 1f) * 100f
+                (SkillHitBalance.FireLaserFrostDamageMultiplier - 1f) * 100f,
+                (singleMultiplier - 1f) * 100f
             ];
         }
     }
@@ -70,10 +74,11 @@ public class FireLaserSkill : ElainaSkill
             return false;
 
         // 配置的攻击周期用于伤害与耗魔；技能冷却由通用施放流程独立计时。
-        int intervalFrames = Math.Max(1, (int)Math.Round(balance.Entry.BaseCooldown * 60));
+        int intervalFrames = IntervalFrames(balance.Entry);
+        float singleMultiplier = SkillHitBalance.FireLaserSingleTargetMultiplier(balance.Entry, balance.CharacterLevel);
         float rotation = (Main.MouseWorld - Player.MountedCenter).ToRotation() * Player.gravDir;
         if (!Player.GetModPlayer<ActionModPlayer>().StartAction(
-                new Action_FireLaser(balance.DamagePerHit, (float)balance.Entry.ManaCost, intervalFrames, this),
+                new Action_FireLaser(balance.DamagePerHit, (float)balance.Entry.ManaCost, intervalFrames, singleMultiplier, this),
                 interruptCurrentAction: false, rotation: rotation))
             return false;
 

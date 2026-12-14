@@ -1,0 +1,156 @@
+using System;
+using System.Diagnostics;
+using System.IO;
+using System.Numerics;
+using System.Text.Json;
+using static System.MathF;
+
+// 与网页同样的递归层数、细丝、分叉和沿地长电流。只计 CPU 路径，不计特效粒子或地形碰撞。
+// 两份独立的工作区在生成后保留，模拟一次施法最多两道雷，不预生成整场演示。
+sealed class Paths
+{
+    struct Point { public Vector2 P, Wobble; public float S, T, Width; }
+    readonly Point[] points=new Point[2600];
+    readonly (int First,int Last)[] strips=new (int,int)[100];
+    readonly (Vector2 From,Vector2 To,float W0,float W1,float S)[] segments=new (Vector2,Vector2,float,float,float)[2600];
+    int used, count;
+    uint state;
+    static float Size => 1.85f;
+    float R(float a=0,float b=1)
+    {
+        state=unchecked(state*1664525u+1013904223u);
+        return a+(b-a)*(float)(state/4294967296.0);
+    }
+    void Add(Vector2 p)=>points[used++]=new Point{P=p};
+    void Divide(Vector2 a,Vector2 b,int depth,float amp)
+    {
+        if(depth==0){Add(b);return;}
+        var d=b-a;
+        var mid=a+d*R(.32f,.68f)+new Vector2(-d.Y,d.X)*R(-amp,amp);
+        Divide(a,mid,depth-1,amp*.94f); Divide(mid,b,depth-1,amp*.94f);
+    }
+    void Trace(int first,float width,float tail)
+    {
+        float s=0, phase=R(0,Tau);
+        for(int i=first+1;i<used;i++)points[i].S=s+=Vector2.Distance(points[i-1].P,points[i].P);
+        for(int i=first;i<used;i++)
+        {
+            ref var p=ref points[i];
+            p.T=p.S/s;
+            p.Width=width*(.91f+.18f*Sin(p.S*.051f+phase)+.13f*Sin(p.S*.13f)+R(-.13f,.12f))*(1+(tail-1)*p.T);
+            // pathLight 的正弦系数只和路径有关，在生成帧算一次。
+            p.Wobble=Sin(PI*p.T)*new Vector2(Sin(p.S*.086f+phase),Cos(p.S*.15f+phase));
+        }
+        R(1,250);
+        strips[count++]=(first,used-1);
+    }
+    void Make(uint seed,Vector2 end,float slant)
+    {
+        state=seed; count=used=0; R(-19,24);
+        var start=new Vector2(end.X+slant,-60);
+        Add(start); Divide(start,end,3,.17f);
+        Span<Point> spine=stackalloc Point[9]; points.AsSpan(0,9).CopyTo(spine);
+        used=1;
+        for(int i=1;i<spine.Length;i++)
+        {
+            var a=spine[i-1].P;var b=spine[i].P;var d=b-a;
+            float sign=R()<.5f?1:-1;
+            var tip=a+new Vector2(d.X*.51f-d.Y*sign*R(.04f,.23f),d.Y*.56f);
+            var bend=tip+new Vector2(d.Y*sign*R(.09f,.35f),d.Y*R(-.13f,.17f));
+            Divide(a,tip,3,.145f);Divide(tip,bend,2,.15f);Divide(bend,b,3,.16f);
+        }
+        int main=used;
+        float s=Size,rootSize=Sqrt(s),lean=-slant/(end.Y+60);
+        Trace(0,1.4f*s+1.26f*s*s,1);R(.03f,.48f);
+        for(int j=0;j<2;j++)
+        {
+            int first=used;float phase=R(0,Tau);
+            for(int i=0;i<main;i++)
+            {
+                var p=points[i];
+                float offset=(Sin(p.S*.034f+phase)*12+Sin(p.S*.115f)*3+R(-3,3)+(j==0?-9:9))*s;
+                Add(p.P+new Vector2(offset,R(-6,6))*Sin(PI*p.T));
+            }
+            Trace(first,R(.48f,.85f)*rootSize,.38f);
+        }
+        int branches=(int)(R(6,10)+s*3);
+        for(int i=0;i<branches;i++)
+        {
+            var root=points[(int)((.075f+.84f*(i+R())/branches)*(main-1))].P;
+            float side=R()<.5f?-1:1, run=R(64,232)*rootSize*(i%4==0?1.43f:.83f);
+            float h=Min(run*R(.32f,1.36f),(end.Y-root.Y)*.88f);
+            int first=used;
+            Add(root); Divide(root,root+new Vector2(h*lean+run*side,h),5,.265f);
+            float w=R(.57f,1.25f)*rootSize*(i%4==0?1.6f:1);
+            Trace(first,w,.026f);
+            for(int j=0;j<run/124;j++)
+            {
+                var from=points[first+(int)R(7,30)].P;
+                float length=R(.21f,.54f)*run;
+                var tip=new Vector2(from.X+length*R(-.32f,.9f)*side,Min(end.Y-22,from.Y+length*R(.35f,1.1f)));
+                int sub=used;Add(from);Divide(from,tip,4,.285f);Trace(sub,w*.52f,0);
+            }
+        }
+        int currents=(int)(7+s*5);
+        for(int i=0;i<currents;i++)
+        {
+            float a=(i+R())*Tau/currents;R(.095f,.24f);
+            var tip=new Vector2(Cos(a),Sin(a))*(R(152,348)*s*(.96f+.19f*Sin(a)));
+            float lift=R(2,22)*s;
+            int first=used;Add(Vector2.Zero);Divide(Vector2.Zero,tip,4,.244f);
+            for(int j=first;j<used;j++)
+            {
+                ref var p=ref points[j].P;
+                p.Y=p.Y*(p.Y>0?.024f:.117f)-(lift+R(-7,8)*s)*Sin(PI*(j-first)/16);p+=end;
+            }
+            R(0,.046f);R(.33f,.63f);Trace(first,R(.95f,2.18f)*rootSize,.19f);
+        }
+    }
+    // 用全部雷道同时可见的负载算每帧端点，没有把已消散的分支提前剔除。
+    void Update(int tick)
+    {
+        float shake=Sin(tick*2.07f)*Size, width=1+.37f*Cos(tick*.4f);
+        int n=0;
+        for(int j=0;j<count;j++)
+        {
+            var (first,last)=strips[j];
+            Vector2 a=points[first].P;
+            float offset=shake*(j==0?.79f:j<3?3.2f:1.34f);
+            for(int i=first+1;i<=last;i++)
+            {
+                ref var p=ref points[i];
+                Vector2 b=p.P+p.Wobble*offset;
+                segments[n++]=(a,b,points[i-1].Width*width,p.Width*width,points[i-1].S);
+                a=b;
+            }
+        }
+    }
+    public static void Main()
+    {
+        var a=new Paths();var b=new Paths();
+        void Create(int i){a.Make((uint)i+134,new(660,840),178);b.Make((uint)i+683,new(1225,776),-152);}
+        void UpdateBoth(int i){a.Update(i);b.Update(i);}
+        Create(0);
+        int segments=a.used-a.count+b.used-b.count;
+        if(segments!=3248)throw new InvalidOperationException($"两道雷的线段数与网页种子不符：{segments}");
+        object Measure(string label,Action<int> job)
+        {
+            for(int i=0;i<1500;i++)job(i);
+            var times=new double[10000];
+            long bytes=GC.GetAllocatedBytesForCurrentThread();
+            for(int i=0;i<times.Length;i++)
+            {
+                long start=Stopwatch.GetTimestamp(); job(i);
+                times[i]=(Stopwatch.GetTimestamp()-start)*1000d/Stopwatch.Frequency;
+            }
+            bytes=GC.GetAllocatedBytesForCurrentThread()-bytes;
+            Array.Sort(times);
+            Console.WriteLine($"{label}: median={times[5000]:F4} ms, p95={times[9500]:F4}, p99={times[9900]:F4}, bytes={bytes}");
+            return new {label,median=times[5000],p95=times[9500],p99=times[9900],bytes};
+        }
+        var build=Measure("create-pair",Create);
+        Create(0);
+        var step=Measure("update-pair",UpdateBoth);
+        File.WriteAllText("paths.json",JsonSerializer.Serialize(new {segments,build,step}));
+    }
+}

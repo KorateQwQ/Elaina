@@ -11,6 +11,9 @@ public sealed class MagicMissileTrailVisuals
     public const int FadeTicks = 22;
     private static Vector4 TrailHeadColor => new(2.6f, 1.28f, 2.25f, 1f);
     private static Vector4 TrailTailColor => new(2.1f, 1.06f, 1.85f, 0f);
+    private static float HeadHalfWidth => 6f;
+    private static float TailHalfWidth => 2f;
+    private static float WorldHalfWidth(float u) => MathHelper.Lerp(HeadHalfWidth, TailHalfWidth, u);
     private TrailVertex[] vertices = Array.Empty<TrailVertex>();
     private readonly Vector2 noiseOffset;
     private readonly int headFrame;
@@ -94,9 +97,8 @@ public sealed class MagicMissileTrailVisuals
         return points.ToArray();
     }
 
-    /// <summary>
-    /// <summary>沿原路径追尾，连续收细截面。</summary>
-    internal int BuildGeometry(Vector2[] points, float remaining, float viewWidthScale)
+    /// <summary>中心线和截面半宽均使用世界坐标，提交顶点时统一应用相机变换。</summary>
+    internal int BuildGeometry(Vector2[] points, float remaining)
     {
         if (points.Length < 2 || remaining <= 0) return 0;
         int subdivisions = 0;
@@ -123,8 +125,8 @@ public sealed class MagicMissileTrailVisuals
                 ? Math.Clamp((visibleLength - distance) / segmentLength, 0f, 1f) : 1f;
             bool clipped = false;
             // 插值旧网格的两侧边，而非重算法线；增加采样不会改变未收缩时的轮廓。
-            Vector2 offsetA = Offset(points, i, viewWidthScale);
-            Vector2 offsetB = Offset(points, i + 1, viewWidthScale);
+            Vector2 offsetA = Offset(points, i);
+            Vector2 offsetB = Offset(points, i + 1);
             for (int j = 0; j <= steps; j++)
             {
                 float t = j / (float)steps;
@@ -139,7 +141,7 @@ public sealed class MagicMissileTrailVisuals
                 if (Expiring)
                 {
                     float materialU = PathUAtDistance(points, distance + segmentLength * t + advance);
-                    offset *= MathHelper.Lerp(6f, 2f, materialU) / MathHelper.Lerp(6f, 2f, u);
+                    offset *= WorldHalfWidth(materialU) / WorldHalfWidth(u);
                     u = materialU;
                 }
                 // 末端的 UV 保持原有采样位置；覆盖度沿完整轨迹降至零。
@@ -178,19 +180,19 @@ public sealed class MagicMissileTrailVisuals
     private TrailVertex previousTop, previousBottom;
     internal ReadOnlySpan<TrailVertex> Geometry(int count) => vertices.AsSpan(0, count);
 
-    private static Vector2 Offset(Vector2[] points, int i, float viewWidthScale)
+    private static Vector2 Offset(Vector2[] points, int i)
     {
         Vector2 delta = i < points.Length - 1 ? points[i] - points[i + 1] : points[i - 1] - points[i];
         float length = delta.Length();
         Vector2 normal = length > .001f ? new Vector2(-delta.Y, delta.X) / length : Vector2.UnitY;
-        return normal * MathHelper.Lerp(6, 2, i / (float)points.Length) * viewWidthScale;
+        return normal * WorldHalfWidth(i / (float)points.Length);
     }
 
     /// <summary>调用方结束 SpriteBatch 并恢复批次。</summary>
     public void Draw(GraphicsDevice device, Effect effect, Texture2D texture, Vector2[] points,
-        float remaining, Matrix transform, BlendState blend, float viewWidthScale = 1f)
+        float remaining, Matrix transform, BlendState blend)
     {
-        int count = BuildGeometry(points, remaining, viewWidthScale);
+        int count = BuildGeometry(points, remaining);
         if (count == 0) return;
         device.BlendState = blend;
         device.DepthStencilState = DepthStencilState.Default;

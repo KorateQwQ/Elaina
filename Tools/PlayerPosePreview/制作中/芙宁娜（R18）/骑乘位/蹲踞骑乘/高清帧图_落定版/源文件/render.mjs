@@ -8,9 +8,6 @@ import {frames} from './motion.mjs';
 const sharp=createRequire(import.meta.url)('sharp');
 const root=fileURLToPath(new URL('./',import.meta.url));
 const hash=data=>createHash('sha256').update(data).digest('hex');
-const output=resolve(process.argv[2]);
-const png=join(output,'逐帧'),keys=join(output,'关键帧');
-for(const dir of [png,keys])mkdirSync(dir,{recursive:true});
 async function read(name,expected){
   const {data,info}=await sharp(join(root,'画稿',name+'.png')).ensureAlpha().raw().toBuffer({resolveWithObject:true});
   if(info.width!==W||info.height!==H||hash(data)!==expected)throw Error('画稿不符，须重测轮廓 '+name);
@@ -71,9 +68,10 @@ function contact(out,q){
     }
   }
 }
-function draw(q){
-  const out=Buffer.from(P.front),crown=P.crown;
-  contact(out,q);
+function draw(q,{expression,pressure,foreground=contact}){
+  const out=Buffer.from(P.front),crown=expression?expression(P.crown,q,paint):P.crown;
+  foreground(out,q,P,paint);
+  const deform=pressure?.(P,q,out);
   const theta=q.angle*Math.PI/180,sn=Math.sin(theta),cs=Math.cos(theta);
   const pitch=q.pitch,scale=1+.019*pitch;
   for(let y=0;y<H;y++){
@@ -125,20 +123,29 @@ function draw(q){
         paint(P.body,coreX,warpY,out,j);continue;
       }
       if(armDist>-2.5&&coreY<1051){
+        // 先在主体坐标内调整轮廓，前臂仍由下面独立的一层覆盖。
+        let u=coreX,v=coreY;
+        if(deform&&coreY>800&&dist>60){
+          [u,v]=deform(x,coreX,coreY,armDist);
+        }
         // 留住遮挡边缘的方块硬度，原有纹理只随上层移动。
         if(x>=422&&x<=509&&coreY>=1007&&coreY<=1024){
           const p=4*(Math.round(coreY)*W+Math.round(coreX));
           if(P.body[p+3]>=235)out.writeUInt32LE(P.body.readUInt32LE(p),j);
           else paint(P.body,coreX,coreY,out,j);
-        }else paint(P.body,coreX,coreY,out,j);
+        }else paint(P.body,u,v,out,j);
         // 落点两边压实，保留单层边线。中央硬边始终由原来的遮挡稿盖住。
-        if(q.press>0&&coreY>968){
-          const depth=P.hem[bound(Math.round(coreX),0,W-1)]-coreY;
+        if(q.press>0&&v>968){
+          const depth=P.hem[bound(Math.round(u),0,W-1)]-v;
           const weight=q.press*ramp(1,8,armDist)*ramp(-2,1,depth)*(1-ramp(1,28,depth))*ramp(36,78,dist);
           if(weight>0){
             out[j]=Math.round(out[j]*(1-weight*.12));
             out[j+1]=Math.round(out[j+1]*(1-weight*.18));
             out[j+2]=Math.round(out[j+2]*(1-weight*.16));
+          }
+          if(deform&&depth<0&&depth>-8){
+            const shadow=q.press*ramp(72,112,dist)*ramp(8,40,armDist)*ramp(-8,-1,depth);
+            for(let k=0;k<3;k++)out[j+k]=Math.round(out[j+k]*(1-.18*shadow));
           }
         }
       }
@@ -150,17 +157,21 @@ function draw(q){
   }
   return out;
 }
-const partial=process.argv.includes('--keys');
-for(const q of frames){
-  if(partial&&!q.key)continue;
-  const pixels=draw(q);
-  q.rgba=hash(pixels);
-  const file=join(png,q.file);
-  await sharp(pixels,{raw:{width:W,height:H,channels:4}}).png({compressionLevel:5,adaptiveFiltering:true}).toFile(file);
-  if(q.key)copyFileSync(file,join(keys,q.key+'.png'));
+export async function render(output,poses,{partial=false,once=26,...layers}={}){
+  const png=join(output,'逐帧'),keys=join(output,'关键帧');
+  for(const dir of [png,keys])mkdirSync(dir,{recursive:true});
+  for(const q of poses){
+    if(partial&&!q.key)continue;
+    const pixels=draw(q,layers);
+    q.rgba=hash(pixels);
+    const file=join(png,q.file);
+    await sharp(pixels,{raw:{width:W,height:H,channels:4}}).png({compressionLevel:5,adaptiveFiltering:true}).toFile(file);
+    if(q.key)copyFileSync(file,join(keys,q.key+'.png'));
+  }
+  if(!partial){
+    const timeline={width:W,height:H,once,frameCount:poses.length,durationMs:poses.at(-1).startMs+poses.at(-1).ms,frames:poses};
+    writeFileSync(join(png,'frames.json'),JSON.stringify(timeline,null,2));
+  }
+  console.log('渲染完成',partial?'关键帧':poses.length+' 帧');
 }
-if(!partial){
-  const timeline={width:W,height:H,once:26,frameCount:frames.length,durationMs:frames.at(-1).startMs+frames.at(-1).ms,frames};
-  writeFileSync(join(png,'frames.json'),JSON.stringify(timeline,null,2));
-}
-console.log('渲染完成',partial?'关键帧':frames.length+' 帧');
+if(import.meta.main)await render(resolve(process.argv[2]),frames,{partial:process.argv.includes('--keys')});

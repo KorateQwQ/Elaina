@@ -1,0 +1,192 @@
+using Microsoft.Xna.Framework.Graphics;
+using Terraria.DataStructures;
+using Terraria.GameContent;
+using Terraria.GameContent.Drawing;
+using Terraria.ID;
+using 伊蕾娜.ElainaActions;
+using 伊蕾娜.Items.Armors.新版身体;
+using 伊蕾娜.System;
+
+sealed partial class PosePreview
+{
+    const int SeatCellWidth = 100, SeatCellHeight = 68;
+
+    static void DrawSeatedParts(ref PlayerDrawSet draw, string[] order, Dictionary<string, Texture2D> textures)
+    {
+        var (position, rotation, effects) = LayeredPlayerPose.FrameTransform(draw, seated: true);
+        foreach (string name in order) {
+            switch (name) {
+                case "@远臂": PlayerDrawLayers.DrawPlayer_12_SkinComposite_BackArmShirt(ref draw); break;
+                case "@头部": PlayerDrawLayers.Head.DrawWithTransformationAndChildren(ref draw); break;
+                case "@近臂": PlayerDrawLayers.ArmOverItem.DrawWithTransformationAndChildren(ref draw); break;
+                default:
+                    var texture = textures[name];
+                    draw.DrawDataCache.Add(new DrawData(texture, position, null, draw.colorArmorBody, rotation,
+                        texture.Size() * .5f, 1f, effects) { shader = draw.cBody });
+                    break;
+            }
+        }
+    }
+
+    void CheckSwimsuitSeat(SpriteBatch batch)
+    {
+        using var appearance = new PoseEquipmentScope(player, 1, 1, 1);
+        var folder = Path.Combine(repo, "Tools/PlayerPosePreview/最终成品/伊蕾娜（泳装）/坐姿");
+        var order = File.ReadAllLines(Path.Combine(folder, "绘制顺序.txt"));
+        var textures = order.Where(name => !name.StartsWith('@')).ToDictionary(name => name,
+            name => Load(Path.Combine(folder, "图层", name)));
+        var partNames = textures.ToDictionary(pair => pair.Value, pair => pair.Key);
+        using var arms = Load(Path.Combine(output, "swimsuit-test-arms"));
+        using var headSheet = Load(Path.Combine(output, "swimsuit-test-head"));
+        using var broom = Load("Mounts/扫帚_Back");
+        var definition = new SeatPreviewBroom();
+        definition.MountData.backTexture = Asset(broom);
+        definition.SetStaticDefaults();
+        // 独立宿主为这个模组坐骑预留一个槽，朝向规则取模组坐骑的默认值 false。
+        Array.Resize(ref MountID.Sets.FacePlayersVelocity, MountID.Count + 1);
+        var stool = new Item(ItemID.BarStool);
+        Check(stool.createTile == TileID.Chairs, "酒吧凳物块类型");
+        var stoolAtlas = Content.Load<Texture2D>($"Images/Tiles_{stool.createTile}");
+        // 离线世界没有 GlobalTile。给原版 tile drawing 提供内容加载后的空钩子表。
+        var spriteHooks = typeof(TileLoader).GetField("HookSetSpriteEffects", Hidden)!;
+        spriteHooks.SetValue(null, Array.CreateInstance(spriteHooks.FieldType.GetElementType()!, 0));
+        var tiles = new TileDrawing(null);
+        TextureAssets.ArmorBodyComposite[1] = Asset(arms);
+        TextureAssets.ArmorHead[1] = Asset(headSheet);
+        player.GetModPlayer<global::伊蕾娜.ElainaModplayer>().Elaina = true;
+        var armFix = StartPoseSystem();
+
+        const int zoom = 3;
+        using var target = new RenderTarget2D(GraphicsDevice, SeatCellWidth * 4 * zoom, SeatCellHeight * 3 * zoom);
+        GraphicsDevice.SetRenderTarget(target);
+        GraphicsDevice.Clear(new Color(94, 111, 120));
+        batch.Begin(SpriteSortMode.Deferred, BlendState.AlphaBlend, SamplerState.PointClamp, DepthStencilState.None,
+            RasterizerState.CullNone, null, Matrix.CreateScale(zoom));
+        foreach (bool mounted in new[] { true, false })
+        foreach (int direction in new[] { 1, -1 })
+        {
+            Vector2 idleAnchor = default;
+            DrawData idleFront = default, idleBack = default;
+            for (int pose = 0; pose < 3; pose++)
+            {
+                CheckHidden();
+                bool attack = pose != 0;
+                player.sitting = default;
+                player.mount = new Mount();
+                player.direction = direction;
+                player.velocity = Vector2.Zero;
+                player.headPosition = player.bodyPosition = player.legPosition = Vector2.Zero;
+                var tilePos = new Point(24, 24);
+                if (mounted) {
+                    player.mount._data = definition.MountData;
+                    player.mount._type = MountID.Count;
+                    player.mount._active = true;
+                    player.Bottom = tilePos.ToWorldCoordinates(8, 32);
+                }
+                else PlaceStool(stool, tilePos);
+                var column = (mounted ? 0 : 2) + (direction > 0 ? 0 : 1);
+                var panel = new Vector2(SeatCellWidth * column, SeatCellHeight * pose);
+                // 相机围绕同一个世界落点取景。坐骑与家具各用游戏自己的坐标变换。
+                Main.screenPosition = tilePos.ToWorldCoordinates(8, 32) - new Vector2(50, 56) - panel;
+                player.itemAnimation = attack ? 8 : 0;
+                player.legFrame = new Rectangle(0, 6 * 56, 40, 56);
+                player.bodyFrame = new Rectangle(0, attack ? 3 * 56 : 0, 40, 56);
+                player.SetCompositeArmFront(attack, Player.CompositeArmStretchAmount.Full, -direction * 1.9f);
+                player.SetCompositeArmBack(pose == 2, Player.CompositeArmStretchAmount.Full, -direction * 1.2f);
+                var draw = Prepare();
+                alignment.ModifyDrawInfo(ref draw);
+                if (mounted) PlayerDrawLayers.DrawPlayer_02_MountBehindPlayer(ref draw);
+                else AddStool(draw.DrawDataCache, tiles, stoolAtlas, tilePos);
+                var support = draw.DrawDataCache.ToArray();
+                Check(draw.DrawDataCache.Any(d => d.texture == broom) == mounted, "扫帚背层");
+                DrawSeatedParts(ref draw, order, textures);
+                var parts = draw.DrawDataCache;
+                var rear = parts.Single(d => d.texture == arms && d.sourceRect == draw.compBackArmFrame);
+                var front = parts.Single(d => d.texture == arms && d.sourceRect == draw.compFrontArmFrame);
+                string Identify(DrawData d) {
+                    if (d.texture == headSheet) return "@头部";
+                    if (d.texture == arms && d.sourceRect == draw.compBackArmFrame) return "@远臂";
+                    if (d.texture == arms && d.sourceRect == draw.compFrontArmFrame) return "@近臂";
+                    return partNames.GetValueOrDefault(d.texture);
+                }
+                var submitted = parts.Skip(support.Length).Select(Identify).Where(name => name != null).ToArray();
+                Check(submitted.SequenceEqual(order), "每个坐姿部件、头和两臂按清单各绘制一次");
+                var painted = parts.Where(d => partNames.ContainsKey(d.texture)).ToArray();
+                var thigh = painted.Single(d => partNames[d.texture].StartsWith("04 "));
+                var torso = painted.Single(d => partNames[d.texture].StartsWith("08 "));
+                Check(parts.IndexOf(thigh) < parts.IndexOf(rear) && parts.IndexOf(rear) < parts.IndexOf(torso), "远臂在腿前、躯干后");
+                Check(painted.All(d => d.position == thigh.position && d.origin == new Vector2(20, 28) &&
+                    d.effect.HasFlag(SpriteEffects.FlipHorizontally) == (direction < 0)), "部件画布同原点、同朝向");
+                var corner = (thigh.position - thigh.origin).ToPoint();
+                int supported = 0;
+                for (int x = 18; x <= 20; x++) {
+                    var belowHip = corner + new Point(direction > 0 ? x : 39 - x, 44);
+                    Check(OpaqueAt(thigh, belowHip - new Point(0, 1)) && !painted.Any(d => OpaqueAt(d, belowHip)), "近腿坐骨下缘");
+                    if (support.Any(part => OpaqueAt(part, belowHip))) supported++;
+                }
+                Check(supported >= 2, $"{(mounted ? "扫帚" : "酒吧凳")}朝向 {direction} 的座面与坐骨间有空隙");
+                if (pose == 0) { idleAnchor = thigh.position - panel; idleFront = front; idleBack = rear; }
+                else {
+                    Check(thigh.position - panel == idleAnchor, "攻击时坐姿原点一致");
+                    Check(front.sourceRect != idleFront.sourceRect && front.rotation != idleFront.rotation, "通用前臂进入施法帧");
+                    Check((rear.rotation != idleBack.rotation) == (pose == 2), "后手按单手或双手施法选帧");
+                }
+                foreach (var arm in new[] { front, rear }) {
+                    var px = new Color[40 * 56];
+                    arms.GetData(0, arm.sourceRect, px, 0, px.Length);
+                    Check(px.Any(c => c.A != 0), "选中通用臂的泳装袖与手掌");
+                }
+                foreach (var part in parts) part.Draw(batch);
+            }
+        }
+        batch.End();
+        GraphicsDevice.SetRenderTarget(null);
+        using var file = File.Create(Path.Combine(output, "swimsuit-seat.png"));
+        target.SaveAsPng(file, target.Width, target.Height);
+        armFix.Unload();
+        foreach (var texture in textures.Values) texture.Dispose();
+        Console.WriteLine($"泳装坐姿的 {textures.Count} 个独立部件与通用头、臂通过扫帚和酒吧凳双向三种姿势的层序及坐点检查。");
+    }
+
+    void PlaceStool(Item stool, Point top)
+    {
+        for (int row = 0; row < 2; row++) {
+            var tile = Main.tile[top.X, top.Y + row];
+            tile.ResetToType((ushort)stool.createTile);
+            tile.TileFrameX = (short)(player.direction > 0 ? 18 : 0);
+            tile.TileFrameY = (short)(stool.placeStyle * 40 + row * 18);
+        }
+        bool canSit = PlayerSittingHelper.GetSittingTargetInfo(player, top.X, top.Y, out int facing,
+            out var bottom, out var offset, out var details);
+        Check(canSit && facing == player.direction, "原版酒吧凳坐点");
+        player.Bottom = bottom;
+        player.sitting.isSitting = true;
+        player.sitting.offsetForSeat = offset;
+        player.sitting.details = details;
+    }
+
+    // 本场景为整数坐标、1 倍、零旋转。按实际 DrawData 的裁帧和镜像读取接触像素。
+    static bool OpaqueAt(DrawData part, Point screen)
+    {
+        var frame = part.sourceRect ?? part.texture.Bounds;
+        var local = screen - (part.position - part.origin).ToPoint();
+        if (local.X < 0 || local.X >= frame.Width || local.Y < 0 || local.Y >= frame.Height) return false;
+        int x = part.effect.HasFlag(SpriteEffects.FlipHorizontally) ? frame.Width - 1 - local.X : local.X;
+        var pixel = new Color[1];
+        part.texture.GetData(0, new Rectangle(frame.X + x, frame.Y + local.Y, 1, 1), pixel, 0, 1);
+        return pixel[0].A > 0;
+    }
+
+    static void AddStool(List<DrawData> parts, TileDrawing tiles, Texture2D atlas, Point top)
+    {
+        for (int y = top.Y; y < top.Y + 2; y++) {
+            var tile = Main.tile[top.X, y];
+            short frameX = tile.TileFrameX, frameY = tile.TileFrameY;
+            tiles.GetTileDrawData(top.X, y, tile, tile.TileType, ref frameX, ref frameY, out int width, out int height,
+                out int offset, out _, out int addX, out int addY, out var flip, out _, out _, out _);
+            var rect = new Rectangle(frameX + addX, frameY + addY, width, height);
+            parts.Add(new DrawData(atlas, new Vector2(top.X * 16, y * 16 + offset) - Main.screenPosition, rect,
+                Color.White, 0, Vector2.Zero, 1, flip));
+        }
+    }
+}

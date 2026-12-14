@@ -8,8 +8,14 @@
 <style>
 :root{color-scheme:dark; font:14px/1.4 system-ui,"Microsoft YaHei UI",sans-serif; color:#f1f8ff; background:#050912}
 *{box-sizing:border-box}
-body{margin:0; overflow:hidden; user-select:none}
-canvas{display:block; width:100vw; height:100dvh; touch-action:manipulation}
+body{margin:0; overflow:hidden; user-select:none; display:grid; place-items:center; height:100dvh}
+#stage{position:relative; isolation:isolate; width:100vw; height:100dvh}
+#stage.world{width:min(100vw,100dvh * var(--aspect)); height:auto; aspect-ratio:var(--aspect)}
+canvas,#forest{position:absolute; inset:0; display:block; width:100%; height:100%; touch-action:manipulation}
+#forest{display:none}
+.world:not(.black) #forest{display:block}
+/* 滤色只增加原图各通道的亮度，蓝光不会给白天天空和太阳套上暗色边。 */
+.world:not(.black) canvas{mix-blend-mode:screen; mask-image:var(--visibility); mask-size:100% 100%}
 body:not(.show) canvas{cursor:none}
 nav{position:fixed; bottom:max(4vh,env(safe-area-inset-bottom)); left:50%; transform:translate(-50%,8px);
     width:min(780px,94vw); display:flex; align-items:center; padding:9px 14px; gap:5px; border-radius:17px;
@@ -40,7 +46,10 @@ pre:empty{display:none}
 </style>
 </head>
 <body>
-<canvas id="sky" aria-label="天雷特效预览"></canvas>
+<div id="stage">
+  <img id="forest" alt="" src="forest-day.webp">
+  <canvas id="sky" aria-label="天雷特效预览"></canvas>
+</div>
 <nav aria-label="播放控制">
   <button id="play" title="暂停（空格）"><svg viewBox="0 0 24 24"><path d="M5 4h5v16H5zm9 0h5v16h-5z"/></svg></button>
   <button id="restart" title="重播本轮（R）"><svg viewBox="0 0 24 24"><path d="M4 10a8.5 8.5 0 1 1 1.6 7M4 4v6h6"/></svg></button>
@@ -49,6 +58,7 @@ pre:empty{display:none}
   <output><span id="now">0.00</span> / <span id="end"></span></output>
   <button id="rate" title="切换倍速（S）">1×</button>
   <button id="dim" title="减弱闪光和震动（M）" aria-pressed="false"><svg viewBox="0 0 24 24"><path d="M13.5 2 4 14h6.5l-1 8L20 9.5h-7.5z"/></svg></button>
+  <button id="world" title="泰拉瑞亚白天森林（W）" aria-pressed="true"><svg viewBox="0 0 24 24"><circle cx="7" cy="6" r="3"/><path d="m2 20 6-9 3 4 5-9 6 14Z"/></svg></button>
   <button id="black" title="纯黑背景（B）" aria-pressed="false"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="8.5"/><path fill="currentColor" stroke="none" d="M12 3.5a8.5 8.5 0 0 0 0 17z"/></svg></button>
   <button id="fullscreen" title="全屏（F）"><svg viewBox="0 0 24 24"><path d="M4 9V4h5m6 0h5v5m0 6v5h-5M9 20H4v-5"/></svg></button>
 </nav>
@@ -79,8 +89,60 @@ function randomStream(seed) {
 const H=1000, GROUND=756, CAST_Y=448, FIRST=1.55, LAST=8.2, DURATION=10;
 const BURST=.70, SPREAD=.048, SEAL=44;
 const EMIT_UNTIL=BURST-.30, GATHER_END=BURST-.05;
+const SPARK_SPEED=.5, SPARK_GRAVITY=1280;
 let W, fit, pixel, time=0, seed=crypto.getRandomValues(new Uint32Array(1))[0];
 let reduced=matchMedia('(prefers-reduced-motion: reduce)').matches, black=false;
+
+// 新截图的草坡和水线，坐标为原图像素。起手星核仍位于骑扫帚的角色头顶。
+const forest=$('forest'), stage=$('stage');
+const surface=[
+    [0,2190],[440,2026],[532,2026],[601,2000],[636,1964],[701,1958],[761,1920],
+    [800,1886],[853,1834],[946,1834],[970,1804],[1000,1789],[1040,1736],[1241,1736],
+    [1268,1704],[1460,1704],[1495,1672],[1620,1672],[1657,1639],[2155,1639],
+    [2195,1607],[2291,1607],[2323,1576],[2360,1576],[2390,1544],[2441,1544],
+    [2489,1576],[2512,1576],[2562,1530],[2594,1513],[2646,1481],[2695,1464],[3822,1464]
+];
+function groundAt(x) {
+    const u=clamp(x/W)*forest.naturalWidth;
+    let lo=0,hi=surface.length-1;
+    while(hi-lo>1){
+        const mid=(lo+hi)>>1;
+        if(surface[mid][0]<u)lo=mid;else hi=mid;
+    }
+    const [x0,y0]=surface[lo], [x1,y1]=surface[hi];
+    return lerp(y0,y1,(u-x0)/(x1-x0))*H/forest.naturalHeight;
+}
+function prepareForest() {
+    if(forest.naturalWidth!==3822||forest.naturalHeight!==2028)throw new Error('森林截图与地形坐标不匹配');
+    stage.style.setProperty('--aspect',forest.naturalWidth/forest.naturalHeight);
+    // 截图留在 WebGL 画布下方，双击本地 HTML 也能用。只遮掉特效层，不重绘 HUD。
+    const mask=document.createElement('canvas');
+    mask.width=forest.naturalWidth; mask.height=forest.naturalHeight;
+    const ctx=mask.getContext('2d');
+    ctx.fillRect(0,0,mask.width,mask.height);
+    ctx.globalCompositeOperation='destination-out';
+    ctx.filter='blur(32px)';
+    ctx.beginPath();
+    for(const [x,y] of surface)ctx.lineTo(x,y+76);
+    ctx.lineTo(mask.width,mask.height+200); ctx.lineTo(0,mask.height+200); ctx.fill();
+    ctx.filter='blur(2px)';
+    for(let i=0;i<10;i++) {
+        ctx.beginPath();
+        ctx.roundRect(...(i?[57+85*i,45,79,80,14]:[30,35,106,106,19]));ctx.fill();
+    }
+    for(let i=0;i<9;i++)ctx.fillRect(54+76*i,147,66,66);
+    ctx.beginPath();
+    ctx.moveTo(3095,18);ctx.lineTo(3185,112);ctx.lineTo(3095,209);ctx.lineTo(3004,112);ctx.fill();
+    for(const box of [ // 物品名、资源、小地图、技能栏及两侧把手
+        [346,-8,245,40],[3044,191,102,35],[3152,-14,672,28],[3209,18,592,99],[3234,119,266,38],
+        [3239,165,499,500],[3527,638,159,47],[2585,1786,985,153],
+        [-16,933,61,194],[3776,933,62,194],[3690,1219,59,60]
+    ])ctx.fillRect(...box);
+    ctx.filter='blur(6px)';
+    for(const [i,w] of [211,374,130,177,251,349,346,284,281,258,155,175,236].entries())
+        ctx.fillRect(3267,696+i*40.7,w,43);
+    stage.style.setProperty('--visibility',`url(${mask.toDataURL()})`);
+}
 
 // 线性半精度发光层保留暗部辉光，多道电弧交叠后再做高光压缩。
 const header = `#version 300 es
@@ -258,7 +320,7 @@ const sceneProgram=program(fullScreen,`
 in vec2 uv;
 uniform sampler2D energy, nearGlow, midGlow, farGlow;
 uniform float storm, flash, wind, horizon, starLight, dim;
-uniform bool black;
+uniform bool black, forestDay;
 uniform int count;
 uniform vec4 strikes[12]; // 雷源 x，落点 xy，云层照度
 out vec4 frag;
@@ -364,16 +426,26 @@ vec3 backdrop(vec2 p) {
 }
 void main(){
     vec2 p=vec2(uv.x,1.-uv.y)*view-shake;
-    vec3 bg=black?vec3(0.):backdrop(p);
+    vec3 bg=black||forestDay?vec3(0.):backdrop(p);
     float v=length((uv-.5)*vec2(1.,.94));
     bg*=1.-.54*smoothstep(.26,.79,v);
     vec3 direct=texture(energy,uv).rgb;
     vec3 halo=texture(nearGlow,uv).rgb*.38+texture(midGlow,uv).rgb*.44+texture(farGlow,uv).rgb*.61;
     halo /= 1.+.39*halo;
     vec3 rgb=bg+(direct+halo*vec3(.34,.66,1.))*dim;
+    if(forestDay){
+        // 雷光只在落点附近照亮环境；不把风暴的压暗、暗角和噪点套在游戏截图上。
+        float light=0.;
+        for(int i=0;i<count;i++){
+            vec4 k=strikes[i];
+            float dx=p.x-mix(k.x,k.y,clamp(p.y/k.z,0.,1.));
+            light+=k.w*(.12*peak(dx/260.)+.34*peak((p.x-k.y)/203.)*peak((p.y-k.z)/108.));
+        }
+        rgb+=vec3(.60,.83,1.)*(.36*flash+light);
+    }
     // 只压缩接近白色的高光，暗处保留深蓝层次。
     rgb=min(rgb,vec3(.69))+.31*(1.-exp(-max(rgb-.69,0.)*3.24));
-    if(!black) rgb+=(noise(floor(gl_FragCoord.xy))-.5)*.009;
+    if(!black&&!forestDay) rgb+=(noise(floor(gl_FragCoord.xy))-.5)*.009;
     frag=vec4(rgb,1.);
 }`);
 
@@ -498,6 +570,7 @@ function composite(storm,flash,cast,count) {
     gl.uniform1f(u.starLight,cast);
     gl.uniform1f(u.dim,reduced?.75:1);
     gl.uniform1i(u.black,black);
+    gl.uniform1i(u.forestDay,world&&!black);
     gl.uniform1i(u.count,count);
     gl.uniform4fv(u.strikes,lights);
     gl.drawArrays(gl.TRIANGLES,0,3);
@@ -529,6 +602,10 @@ function trace(path,rng,width,tail=1) {
         p.t=p.s/distance;
         const texture=.91+.18*sin(p.s*.051+phase)+.13*sin(p.s*.13)+rng(-.13,.12);
         p.w=width*texture*lerp(1,tail,p.t);
+        // 方向和两端的衰减只由路径决定，逐帧只乘当前振幅。
+        const envelope=sin(Math.PI*p.t);
+        p.shakeX=envelope*sin(p.s*.086+phase);
+        p.shakeY=envelope*cos(p.s*.15+phase);
     }
     return {points,field:rng(1,250),phase};
 }
@@ -579,7 +656,7 @@ function makeSpikes(rng) {
                 const offset=j===0?0:(j%2?1:-1)*(.072+j*.039)*rng(.74,1.24);
                 const tilt=max(.13,dir+offset);
                 spikes.push({dx:side*cos(tilt),dy:-sin(tilt),length:reach*(j?rng(.52,.89):1),
-                    width:rng(12,23)*(j?.63:1),delay:rng(0,.016),life:rng(.117,.195),
+                    width:rng(12,23)*(j?.63:1),delay:rng(0,.016),life:rng(.19,.27),
                     slant:rng(-.58,.58),light:rng(.76,1.31)});
             }
         }
@@ -587,8 +664,13 @@ function makeSpikes(rng) {
     return spikes;
 }
 function makeStrike(at,u,slant,size,id) {
-    const rng=randomStream(id), x=u*W, y=GROUND+17*(size-1)+rng(-19,24);
-    const scale=size*fit, source=pt(x+slant*fit,-60), target=pt(x,y);
+    // 左侧山坡在屏幕外才触底；只把这段落点往坡上收，不改每轮的随机序列和时刻。
+    const rng=randomStream(id), x=(world?u+.5*max(0,.32-u):u)*W;
+    const flatY=GROUND+17*(size-1)+rng(-19,24);
+    const y=world?groundAt(x):flatY;
+    // 避开快捷栏与小地图上方的雷源，让主干从可见天空进入画面。
+    const origin=x+slant*fit;
+    const scale=size*fit, source=pt(world?max(.26*W,min(.76*W,origin)):origin,-60), target=pt(x,y);
     const main=trace(channel(rng,source,target,fit),rng,1.4*scale+1.26*scale*scale);
     const forks=[], filaments=[], currents=[], arcs=[], sparks=[], fragments=[];
     const lean=(target.x-source.x)/(target.y-source.y);
@@ -631,7 +713,8 @@ function makeStrike(at,u,slant,size,id) {
         const lift=rng(2,22)*scale;
         const path=jagged(pt(0,0),tip,4,.244,rng).map((p,j)=>{
             const t=j/16, z=p.y*(p.y>0?.24:.117);
-            return pt(x+p.x, y+z-(lift+rng(-7,8)*scale)*sin(Math.PI*t));
+            const height=world?groundAt(x+p.x)+min(z,z*.1):y+z;
+            return pt(x+p.x, height-(lift+rng(-7,8)*scale)*sin(Math.PI*t));
         });
         const delay=rng(0,.046), life=rng(.33,.63), width=rng(.95,2.18)*sqrt(scale);
         currents.push({...trace(path,rng,width,.19),delay,speed,life});
@@ -646,7 +729,7 @@ function makeStrike(at,u,slant,size,id) {
     const front=makeFront(rng), spikes=makeSpikes(rng);
     for(let i=0;i<34+28*size;i++) {
         const ray=i%4===0;
-        const a=rng(-Math.PI+.075,-.075), v=(ray?rng(1690,2580):rng(584,1690))*scale;
+        const a=rng(-Math.PI+.075,-.075), v=(ray?rng(1690,2580):rng(584,1690))*scale*SPARK_SPEED;
         sparks.push({vx:v*cos(a),vy:v*sin(a)*rng(.71,1),life:ray?rng(.19,.31):rng(.22,.47),
             delay:rng(.002,ray?.031:.078),size:(ray?rng(1.13,1.72):rng(.51,1.07))*sqrt(scale),
             phase:rng(0,TAU),ray});
@@ -659,7 +742,7 @@ function makeStrike(at,u,slant,size,id) {
             vx:(side<0?-1:1)*(46+abs(side)*142)*scale,vy:rng(-83,72)*scale,
             size:rng(.56,1.34)*sqrt(scale),phase:rng(0,TAU),glint:i%10===0});
     }
-    return {at,x,y,source,size,scale,main,forks,filaments,currents,arcs,front,spikes,sparks,fragments,hue,
+    return {at,u,x,y,source,size,scale,main,forks,filaments,currents,arcs,front,spikes,sparks,fragments,hue,
             phase:rng(0,TAU),echo:rng(.08,.145),fall:rng(.039,.075)};
 }
 
@@ -679,7 +762,7 @@ function roll() {
         const group=rng()<.27+progress*.33?2:1;
         for(let i=0;i<group;i++) {
             let u=rng(.10,.9);
-            if(abs(strikes.at(-1).x/W-u)<.21) u=u<.5?u+.42:u-.42;
+            if(abs(strikes.at(-1).u-u)<.21) u=u<.5?u+.42:u-.42;
             strike(t,u,rng(-486,486),i===1?rng(.49,.96):rng(.68,1.43));
             if(i+1<group)t+=rng(.048,.13);
         }
@@ -730,8 +813,7 @@ function pathLight(path,head,tail,width,power,erosion,hue,white,wobble,tipScale=
     const pts=path.points;
     let a=pts[0],ax=a.x,ay=a.y;
     for(let i=1;i<pts.length && a.t<head;i++) {
-        const b=pts[i], offset=sin(Math.PI*b.t)*wobble;
-        const bx=b.x+offset*sin(b.s*.086+path.phase), by=b.y+offset*cos(b.s*.15+path.phase);
+        const b=pts[i], bx=b.x+wobble*b.shakeX, by=b.y+wobble*b.shakeY;
         if(b.t>tail) {
             const p=clamp((tail-a.t)/(b.t-a.t)), q=clamp((head-a.t)/(b.t-a.t));
             const endX=lerp(ax,bx,q),endY=lerp(ay,by,q);
@@ -841,11 +923,13 @@ function drawFront(b,t) {
     const alpha=(1-smooth(.117,.394,t))*(.96+.12*cos(48*t));
     const width=sqrt(s)*(1.42+2.5*exp(-t*16));
     const erosion=smooth(.148,.415,t);
-    let ax=x-radius,ay=y,aw=width,arc=0;
+    let ax=x-radius,ay=world?groundAt(ax):y,aw=width,arc=0;
     for(let i=1;i<front.rim.length;i++) {
         const p=front.rim[i];
         const stretch=i===front.rim.length-1?radius:radius*(1+p.shift*sin(.82*i+53*t));
-        const bx=x+p.x*stretch,by=y+p.y*stretch;
+        const bx=x+p.x*stretch;
+        const base=world?lerp(y,groundAt(bx),clamp(1+p.y)**2):y;
+        const by=base+p.y*stretch;
         const bw=width*p.w;
         lines.add(ax,ay,bx,by,aw,bw,arc,front.phase,b.hue,.7,erosion,alpha);
         arc+=hypot(bx-ax,by-ay);
@@ -856,13 +940,15 @@ function drawSpikes(b,t) {
     for(const k of b.spikes) {
         const age=t-k.delay;
         if(age<0||age>=k.life)continue;
-        const f=age/k.life;
-        const tip=k.length*b.scale*out(age/.087,2.35);
+        const f=age/k.life, length=k.length*b.scale;
+        // 接地时迅速刺出，尖端继续向外滑行，根部稍后追上并收细。
+        const tip=length*(.64*out(age/.062,2.45)+1.04*out(f,1.55));
+        const tail=length*.88*smooth(.24,1,f);
+        const center=(tip+tail)*.5;
         const width=k.width*b.scale*(1.15-.68*f);
-        const strength=k.light*(1-smooth(.27,1,f));
-        const reach=tip*.5;
-        sprite(b.x+k.dx*reach,b.y+k.dy*reach,reach,width,Math.atan2(k.dy,k.dx),4,
-               ICE,strength,k.slant,smooth(.13,1.08,f));
+        const strength=k.light*(1-smooth(.32,1,f));
+        sprite(b.x+k.dx*center,b.y+k.dy*center,(tip-tail)*.5,width,Math.atan2(k.dy,k.dx),4,
+               ICE,strength,k.slant,.65*smooth(.32,1,f));
     }
 }
 function drawShortArcs(b,t) {
@@ -870,7 +956,8 @@ function drawShortArcs(b,t) {
         const age=t-m.delay;
         if(age<=0||age>=m.life)continue;
         const f=age/m.life, march=out(f/.79,2.6);
-        const x=b.x+m.dx*(.26+.74*march),y=b.y+m.dy*march;
+        const x=b.x+m.dx*(.26+.74*march);
+        const y=world?groundAt(x)+min(0,m.dy)*march:b.y+m.dy*march;
         const frame=m.start+Math.floor(age*m.rate);
         const index=m.jump?4+frame%5:frame%4;
         const strength=smooth(0,.038,age)*(1-smooth(.24,1,f));
@@ -897,17 +984,19 @@ function drawImpact(b,t) {
         pathLight(f,head,tail,.68+.65*exp(-age*7),strength,smooth(.44,1.2,age/f.life),
                   b.hue*.72,.74,sin(f.phase+Math.floor(age*35)*3.1)*s*2.7,age<f.speed?s:0);
     }
-    // 根据弹道上相隔一小段时间的两个位置绘制长光迹，不额外叠加圆形头部。
+    // 头尾沿同一条弹道取样，让拖尾随火花一起转向下落。
+    const halfGravity=.5*SPARK_GRAVITY*s;
     for(const m of b.sparks) {
         const age=t-m.delay;
         if(age<0||age>=m.life)continue;
         const u=age/m.life, back=max(0,age-(m.ray?.068:.046));
         const drift=(1-exp(-4.85*age))/4.85, prev=(1-exp(-4.85*back))/4.85;
-        const dx=m.vx*drift,dy=m.vy*drift+256*age*age*s;
+        const dx=m.vx*drift,dy=m.vy*drift+halfGravity*age*age;
         if(dy>0)continue;
-        const vx=m.vx*(drift-prev),vy=m.vy*(drift-prev)+256*(age*age-back*back)*s;
+        const vx=m.vx*(drift-prev),vy=dy-(m.vy*prev+halfGravity*back*back);
         const length=hypot(vx,vy);
-        const light=(1-smooth(.29,1,u))*(.96+.13*cos(t*37+m.phase))*smooth(1,9,length);
+        // 经过最高点时光迹会变短，保留亮点直到火花开始回落。
+        const light=(1-smooth(.48,1,u))*(.96+.13*cos(t*37+m.phase))*smooth(0,.012,age);
         const r=m.size*(1-.48*u);
         const pad=3.75*r+pixel;
         sprite(x+dx-vx*.5,y+dy-vy*.5,length*.5+pad,pad,Math.atan2(vy,vx),1,
@@ -958,24 +1047,37 @@ function render() {
         if(t>=0 && t<.91)drawImpact(b,t);
         if(t>.12)drawFragments(b,t);
     }
-    shakeX=reduced?0:fit*12*Math.tanh(shakeX/12);
-    shakeY=reduced?0:fit*18*Math.tanh(shakeY/18);
+    // 静态截图连着 HUD，不能只震动特效让雷根在地面上滑动。
+    shakeX=reduced||world?0:fit*12*Math.tanh(shakeX/12);
+    shakeY=reduced||world?0:fit*18*Math.tanh(shakeY/18);
     composite(storm,min(.44,flash)*(reduced?.12:1),cast,count);
     $('seek').value=time;
     $('seek').style.setProperty('--p',(time/DURATION*100)+'%');
     $('now').textContent=time.toFixed(2);
 }
 function resize() {
-    const w=Math.round(canvas.clientWidth*devicePixelRatio), h=Math.round(canvas.clientHeight*devicePixelRatio);
+    const rect=canvas.getBoundingClientRect();
+    const w=Math.round(rect.width*devicePixelRatio), h=Math.round(rect.height*devicePixelRatio);
     if(!w||!h)return;
-    canvas.width=w; canvas.height=h;
+    if(!targets.length||canvas.width!==w||canvas.height!==h){
+        canvas.width=w; canvas.height=h;
+        createTargets(w,h);
+    }
     W=H*w/h; pixel=H/h;
     fit=min(1,W/1320);
-    createTargets(w,h);
     roll();
     render();
 }
 const options=new URLSearchParams(location.search);
+let world=options.get('scene')!=='storm';
+function setScene() {
+    const changed=stage.classList.contains('world')!==world;
+    stage.classList.toggle('world',world);
+    stage.classList.toggle('black',black);
+    $('world').setAttribute('aria-pressed',world&&!black);
+    $('black').setAttribute('aria-pressed',black);
+    if(changed||!targets.length)resize();else render();
+}
 if(options.has('seed'))seed=Number(options.get('seed'))>>>0;
 if(options.has('t'))time=clamp(Number(options.get('t'))/DURATION)*DURATION;
 let playing=!options.has('t'),speed=1,prev,hideTimer;
@@ -1008,7 +1110,8 @@ const actions={
     play:()=>toggle(!playing),restart:()=>replay(false),shuffle:()=>replay(true),
     rate:()=>{speed=speed===1?.5:speed===.5?.25:1;$('rate').textContent=speed+'×'},
     dim:()=>{$('dim').setAttribute('aria-pressed',reduced=!reduced);render()},
-    black:()=>{$('black').setAttribute('aria-pressed',black=!black);render()},
+    world:()=>{world=black||!world;black=false;setScene()},
+    black:()=>{black=!black;setScene()},
     fullscreen:()=>document.fullscreenElement?document.exitFullscreen():document.documentElement.requestFullscreen()
 };
 for(const [id,act] of Object.entries(actions)) $(id).onclick=()=>{act();showControls()};
@@ -1018,7 +1121,7 @@ window.addEventListener('pointerdown',showControls);
 window.addEventListener('keydown',e=>{
     if(e.ctrlKey||e.altKey||e.metaKey)return;
     const key=e.key.toLowerCase();
-    const action={' ':'play',r:'restart',n:'shuffle',m:'dim',s:'rate',b:'black',f:'fullscreen'}[key];
+    const action={' ':'play',r:'restart',n:'shuffle',m:'dim',s:'rate',w:'world',b:'black',f:'fullscreen'}[key];
     if(key==='arrowleft'||key==='arrowright') {
         e.preventDefault();seek(time+(key==='arrowleft'?-1:1)/60);
     } else if(action&&!e.repeat){e.preventDefault();actions[action]();showControls()}
@@ -1038,8 +1141,9 @@ function frame(stamp) {
 document.addEventListener('visibilitychange',()=>{prev=undefined});
 window.addEventListener('load',()=>{
     uploadArcs($('arcMask'));
+    prepareForest();
     window.addEventListener('resize',resize);
-    toggle(playing);resize();requestAnimationFrame(frame);
+    toggle(playing);setScene();requestAnimationFrame(frame);
 });
 </script>
 <!-- 直接内嵌 Tools/LightningStrikePreview/particles/LightningDust.png，支持在 file:// 下离线打开。 -->

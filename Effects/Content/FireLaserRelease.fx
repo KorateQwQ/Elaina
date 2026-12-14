@@ -31,7 +31,7 @@ float4 PixelMain(PSInput input) : COLOR0
     float4 color = UseRedAlpha ? float4(input.Color.rgb, tex.r) : tex * input.Color;
     // 退场只收细和断裂：保留持续态的 HDR 亮度与贴图透明度，残线仍参与 Bloom。
     // 可见面积由局部截面收至零，不再整体淡出成暗橙色遮罩。
-    return color;
+    return float4(color.rgb, color.a * input.UV.z);
 }
 technique Technique1
 {

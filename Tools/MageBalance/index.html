@@ -102,8 +102,8 @@ tbody tr:hover td{background:#ffffff05}
 td input[type=number]{min-width:70px;max-width:96px;padding:5px 8px}
 td:last-child{text-align:right;font-variant-numeric:tabular-nums}
 .rotationtable{min-width:1080px}
-.pricing-fields{display:grid;gap:5px}
-.pricing-fields label{display:flex;align-items:center;justify-content:space-between;gap:8px;white-space:nowrap;color:var(--muted)}
+.pricing-fields,.crystal-fields{display:grid;gap:5px}
+.rotationtable label{display:flex;align-items:center;justify-content:space-between;gap:8px;white-space:nowrap;color:var(--muted)}
 .rotationtable .curveinput{width:160px;font:12px Consolas,monospace}
 .rotationtable td:first-child{min-width:185px}
 .rotationtable .skillname,.rotationtable .skillid{display:block;width:170px;font-size:12px;padding:4px 8px;margin:2px 0}
@@ -184,7 +184,7 @@ td:last-child{text-align:right;font-variant-numeric:tabular-nums}
 
 <section class="panel section" id="skillPanel" aria-label="主动技能">
  <div class="title"><h2>主动技能</h2><button id="addSkill" type="button">添加主动技能</button></div>
- <p class="note">消耗魔力结晶时，整次伤害 = 基准 DPS × 0.4 × 消耗的魔力结晶数 × 性价比。炎爆按基础领域持续期间的单目标伤害估算。设为 0 使用原有 DPS 倍率或魔力转换公式。</p>
+ <p class="note">多重射击在「伤害定价」栏调整单发倍率，每发伤害按同级魔法飞弹计算。消耗为 0 时不扣魔力结晶。结晶定价填 1–8 可独立计算伤害，填 0 则跟随消耗。整次伤害 = 基准 DPS × 0.4 × 定价颗数 × 性价比。两项均为 0 时使用 DPS 倍率或魔力转换公式。炎爆按基础领域持续期间的单目标伤害估算。</p>
  <div class="tablewrap"><table class="rotationtable"><thead><tr><th>技能</th><th>魔力结晶</th><th>伤害定价</th><th>命中数</th><th>蓝耗</th><th title="每次释放额外消耗最大魔力的百分比">+最大魔力%</th><th>CD / 充能秒</th><th>充能上限</th><th>初始充能</th><th>操作</th></tr></thead><tbody id="rotationRows"></tbody></table></div>
  <details id="manaPricingSettings"><summary>魔力转换定价设置</summary><div class="fields"><label class="field">每 20 魔力的基准循环增幅 %<input id="rate" type="number" min="0" max="20" step="0.1"></label><label class="field">占手补偿倍率<input id="occupyRatio" type="number" min="0" max="5" step="0.05"></label></div></details>
 </section>
@@ -341,7 +341,8 @@ function validBasics(s){
   if(!Number.isInteger(r.shots)||!Number.isInteger(r.unlockStageCap)||!Number.isInteger(r.unlockLevel)||!Number.isInteger(r.levelsPerPhase))return false;
   if(!validGrowth(r)||(r.ratioCurve!==undefined&&!validCurve(r.ratioCurve)))return false;
  }
- return ids.has(s.selectedBasicAttackId)&&Array.isArray(s.skills)&&s.skills.every(r=>r&&!ids.has(r.id));
+ return ids.has(s.selectedBasicAttackId)&&Array.isArray(s.skills)&&s.skills.every(r=>r&&!ids.has(r.id)&&
+  (Object.hasOwn(r,'basicShotId')?ids.has(r.basicShotId)&&Number.isFinite(r.shotMultiplier)&&r.shotMultiplier>=0&&r.shotMultiplier<=5:!Object.hasOwn(r,'shotMultiplier')));
 }
 const stageDps=[20,30,50,80,110,150,200,250,350,400,450,500,650,900,1100,1200,1300,1800,3500];
 // Offline snapshot only. The local server replaces these nodes from KL source.
@@ -448,9 +449,17 @@ function periodOf(row){const p=periods.find(x=>x.cap===row.unlockStageCap);retur
 function setPeriod(row,stage){const p=periods[stage-1];if(!p)return false;row.unlockStageCap=p.cap;row.unlockLevel=p.level;return true;}
 // 角色达到解锁阶段上限与解锁等级后才算解锁；实际游戏另有 Boss 与前置条件。
 function unlockedAt(row,level){return level>=row.unlockLevel&&level>=row.unlockStageCap;}
+function growthSource(s,row){return row.basicShotId?s.basicAttacks.find(b=>b.id===row.basicShotId):row;}
+function energyBudget(row){return row.energyBudget||row.energyCost||0;}
 function progressionBudget(s,row,level){
- if(row.energyCost>0&&!s.basicAttacks.includes(row)){
-  const baseline=levelDps(level),coef=row.energyEfficiency??1,total=baseline*.1*4*row.energyCost*coef,perShot=total/row.shots;
+ if(row.basicShotId){
+  const source=progressionBudget(s,growthSource(s,row),level),coef=row.shotMultiplier;
+  const perShot=source.perShot*coef,total=perShot*row.shots;
+  return {baseline:source.baseline,ratio:null,k:null,coef,total,dps:total/row.cd,perShot,integerHit:perShot>0?Math.max(1,Math.floor(perShot)):0};
+ }
+ const budget=energyBudget(row);
+ if(budget>0&&!s.basicAttacks.includes(row)){
+  const baseline=levelDps(level),coef=row.energyEfficiency??1,total=baseline*.1*4*budget*coef,perShot=total/row.shots;
   return {baseline,ratio:null,k:null,coef,total,dps:total/row.cd,perShot,integerHit:total>0?Math.max(1,Math.floor(perShot)):0};
  }
  const baseline=levelDps(level),basic=s.basicAttacks.includes(row),ratio=basic||Number.isFinite(row.ratio)?basicRatio(row,level):null,k=ratio===null?curveAt(row.ratioCurve,level,row.k):null;
@@ -461,11 +470,11 @@ function progressionBudget(s,row,level){
 }
 function defaults(){
  return {version:2,loadoutRevision:2,progression:{phaseSize:5,previewLevel:10},basicAttacks:[{...newBasic('MagicMissileSkill','魔法飞弹'),ratio:.6,ratioCurve:[[1,1],[10,.9],[20,.8],[35,.7],[50,.6]]}],selectedBasicAttackId:'MagicMissileSkill',rate:4,occupyRatio:0,skills:[
- {...newSkill('WaterBallSkill','水球魔法'),energyCost:2,energyEfficiency:1,cd:10,cast:1},
+ {...newSkill('WaterBallSkill','水球魔法'),energyCost:0,energyBudget:2,energyEfficiency:1,cd:10,cast:1},
  {growthStartLevel:0,growthMode:'phase',levelInterval:5,maxLevel:0,unlockStageCap:5,unlockLevel:1,levelsPerPhase:1,shots:1,id:'WindTornadoSkill',name:'风龙卷',cost:100,costPercent:0,k:.55,cd:25,cdRatio:1,cast:0.3,maxCharges:1,initialCharges:1,ratioCurve:[]},
- {...newSkill('FireBurstSkill','炎爆'),energyCost:5,energyEfficiency:1.5,ratio:.0067,cost:350,cd:60,cast:.1},
- {...newSkill('ShardbindSkill','冰凌锁'),energyCost:3,energyEfficiency:.8,ratio:.05,cost:250,cd:60,cast:.75},
- {growthStartLevel:0,growthMode:'phase',levelInterval:5,maxLevel:0,unlockStageCap:5,unlockLevel:1,levelsPerPhase:1,shots:1,id:'MultiMissileSkill',name:'倾泻魔力飞弹',cost:120,costPercent:0,k:1,cd:25,cdRatio:1,cast:3,maxCharges:1,initialCharges:1,ratioCurve:[]},
+ {...newSkill('FireBurstSkill','炎爆'),energyCost:0,energyBudget:5,energyEfficiency:1.5,ratio:.0067,cost:350,cd:60,cast:.1},
+ {...newSkill('ShardbindSkill','冰凌锁'),energyCost:0,energyBudget:3,energyEfficiency:.8,ratio:.05,cost:250,cd:60,cast:.75},
+ {...newSkill('MultiMissileSkill','多重射击'),basicShotId:'MagicMissileSkill',shotMultiplier:1.2,growthStartLevel:1,unlockStageCap:10,unlockLevel:6,levelsPerPhase:2,shots:5,cost:50,k:0,cd:.7,cast:0,energyCost:0},
  {growthStartLevel:0,growthMode:'phase',levelInterval:5,maxLevel:0,unlockStageCap:5,unlockLevel:1,levelsPerPhase:1,shots:1,id:'FireTornadoSkill',name:'火焰龙卷',cost:300,costPercent:0,k:1.2,cd:75,cdRatio:1,cast:1,maxCharges:1,initialCharges:1,ratioCurve:[]},
  {growthStartLevel:0,growthMode:'phase',levelInterval:5,maxLevel:0,unlockStageCap:5,unlockLevel:1,levelsPerPhase:1,shots:1,id:'prototype.Lightning',name:'天雷',cost:400,costPercent:0,k:1,cd:90,cdRatio:1,cast:2,maxCharges:1,initialCharges:1,ratioCurve:[]}],loadouts:loadoutDefaults()};
 }
@@ -502,7 +511,7 @@ function applyDamagePrefixes(s,side,slots=equippedSlots(s,side)){
 // 灰之魔女（AshenWitchSkill）：超出 100 的生命上限只保留一半（向下取整），减少的部分按 1:1 转为特殊魔力上限。
 // 页面只用阶段配装的最大生命，护甲／饰品额外提供的生命未计入，因此可能略低于游戏内。
 function ashenWitchMana(maxLife){const extra=Math.max(0,Math.floor(maxLife)-100);return extra-Math.floor(extra*.5);}
-return {levelDps,migrateStageLayout,setDpsCurve,progressionNodes,skillLevelAt,unlockedAt,periods,periodOf,setPeriod,progressionBudget,armors,accessories,prefixes,presets,stageDps,roundLife,roundMana,ashenWitchMana,sideItem,loadoutDefault,loadoutDefaults,migrateLoadouts,validLoadouts,clone,clamp,newSkill,newBasic,basicRatio,curveAt,curveLimit,validCurve,parseCurve,formatCurve,validBasics,validGrowth,defaults,gear,loadoutProbe,damagePrefixStep,equippedSlots,applyDamagePrefixes};
+return {levelDps,migrateStageLayout,setDpsCurve,growthSource,progressionNodes,skillLevelAt,unlockedAt,periods,periodOf,setPeriod,energyBudget,progressionBudget,armors,accessories,prefixes,presets,stageDps,roundLife,roundMana,ashenWitchMana,sideItem,loadoutDefault,loadoutDefaults,migrateLoadouts,validLoadouts,clone,clamp,newSkill,newBasic,basicRatio,curveAt,curveLimit,validCurve,parseCurve,formatCurve,validBasics,validGrowth,defaults,gear,loadoutProbe,damagePrefixStep,equippedSlots,applyDamagePrefixes};
 })();
 if(typeof module!=='undefined')module.exports=Balance;
 </script>
@@ -523,6 +532,16 @@ function normalizeProgression(value){
  Balance.migrateStageLayout(value);
  if(value.loadouts==null)value.loadouts=Balance.loadoutDefaults();
  Balance.migrateLoadouts(value);
+ // 旧页面保存的多重射击仍按结晶定价。仅迁移缺少整组关联字段的旧记录，保留已调的倍率和其他技能参数。
+ const multi=Array.isArray(value.skills)&&value.skills.find(r=>r?.id==='MultiMissileSkill');
+ if(multi&&!Object.hasOwn(multi,'basicShotId')&&!Object.hasOwn(multi,'shotMultiplier')){
+  const {basicShotId,shotMultiplier,shots}=Balance.defaults().skills.find(r=>r.id===multi.id);
+  const source=Array.isArray(value.basicAttacks)&&value.basicAttacks.find(r=>r?.id===basicShotId);
+  if(source){
+   Object.assign(multi,{basicShotId,shotMultiplier,shots,levelsPerPhase:source.levelsPerPhase,k:0,ratioCurve:[],energyBudget:0,energyEfficiency:1});
+   delete multi.ratio;
+  }
+ }
  // 旧版配装没有 vPrefix：按同阶段同槽位的默认值补齐（游戏不读取，仅保持文件格式一致）。
  if(Array.isArray(value.loadouts))value.loadouts.slice(0,Balance.periods.length).forEach((l,i)=>{if(!l||!Array.isArray(l.items))return;const d=Balance.loadoutDefault(i+1);l.items.forEach((r,j)=>{if(r&&typeof r==='object'&&r.vPrefix==null)r.vPrefix=d.items[j]?.vPrefix??'none';});});
  for(const row of (Array.isArray(value.basicAttacks)?value.basicAttacks:[])){if(!row||typeof row!=='object')continue;if(!('unlockStageCap' in row))row.unlockStageCap=row.id==='IceConeSkill'?10:5;if(!('unlockLevel' in row))row.unlockLevel=row.id==='IceConeSkill'?6:1;if(row.levelsPerPhase==null)row.levelsPerPhase=2;if(row.ratioCurve==null)row.ratioCurve=[];}
@@ -554,12 +573,14 @@ function validSaved(x){
  const p=x.progression;if(!p||!Number.isInteger(p.phaseSize)||p.phaseSize<1||p.phaseSize>20||!Number.isInteger(p.previewLevel)||p.previewLevel<1||p.previewLevel>1000)return false;
  if(!Balance.validBasics(x))return false;
  const skillBounds={costPercent:[0,100],unlockStageCap:[1,1000],unlockLevel:[1,1000],levelsPerPhase:[1,10],shots:[1,100],cd:[.1,600],cdRatio:[0,1],cast:[0,60],maxCharges:[1,99],initialCharges:[0,99]};
- if(!Array.isArray(x.skills)||!x.skills.every(r=>r&&(!Object.hasOwn(r,'energyCost')||(Number.isInteger(r.energyCost)&&r.energyCost>=0&&r.energyCost<=8))&&(!Object.hasOwn(r,'energyEfficiency')||(Number.isFinite(r.energyEfficiency)&&r.energyEfficiency>=0&&r.energyEfficiency<=200))))return false;
+ if(!Array.isArray(x.skills)||!x.skills.every(r=>r&&['energyCost','energyBudget'].every(k=>!Object.hasOwn(r,k)||(Number.isInteger(r[k])&&r[k]>=0&&r[k]<=8))&&(!Object.hasOwn(r,'energyEfficiency')||(Number.isFinite(r.energyEfficiency)&&r.energyEfficiency>=0&&r.energyEfficiency<=200))))return false;
  if(!Array.isArray(x.skills)||x.skills.length>32||!x.skills.every(r=>r&&Balance.validGrowth(r)&&Object.entries(skillBounds).every(([key,[min,max]])=>typeof r[key]==='number'&&Number.isFinite(r[key])&&r[key]>=min&&r[key]<=max)&&Number.isInteger(r.unlockStageCap)&&Number.isInteger(r.unlockLevel)&&Number.isInteger(r.levelsPerPhase)&&Number.isInteger(r.shots)&&Number.isInteger(r.maxCharges)&&Number.isInteger(r.initialCharges)&&r.initialCharges<=r.maxCharges&&(r.ratioCurve===undefined||Balance.validCurve(r.ratioCurve,Balance.curveLimit(r)))))return false;
  return new Set(x.skills.map(r=>r.id)).size===x.skills.length&&x.skills.every(r=>(!('ratio' in r)||(typeof r.ratio==='number'&&Number.isFinite(r.ratio)&&r.ratio>=0&&r.ratio<=5))&&typeof r.id==='string'&&/^[A-Za-z][A-Za-z0-9_.-]{0,63}$/.test(r.id)&&typeof r.name==='string'&&r.name.trim().length>0&&r.name.length<=64&&['cost','k','cdRatio'].every(k=>typeof r[k]==='number'&&Number.isFinite(r[k]))&&r.cost>=0&&r.cost<=10000&&r.k>=0&&r.k<=200&&r.cdRatio>=0&&r.cdRatio<=1);
 }
 function keepKnown(template,input,property=''){
- if(['skills','basicAttacks'].includes(property))return input.map(v=>({...keepKnown(template[0],v),...(property==='skills'?{costPercent:v.costPercent??0,energyCost:v.energyCost??0,energyEfficiency:v.energyEfficiency??1}:{}),...(Number.isFinite(v.ratio)?{ratio:v.ratio}:{}),...(v.flight?{flight:Balance.clone(v.flight)}:{})}));
+ if(['skills','basicAttacks'].includes(property))return input.map(v=>({...keepKnown(template[0],v),...(property==='skills'?{costPercent:v.costPercent??0,energyCost:v.energyCost??0,energyBudget:v.energyBudget??0,energyEfficiency:v.energyEfficiency??1}:{}),
+  ...(property==='skills'&&v.basicShotId?{basicShotId:v.basicShotId,shotMultiplier:v.shotMultiplier}:{}),
+  ...(Number.isFinite(v.ratio)?{ratio:v.ratio}:{}),...(v.flight?{flight:Balance.clone(v.flight)}:{})}));
  if(property==='ratioCurve')return input; // variable-length points, already checked by validBasics
  if(Array.isArray(template))return ['skills','basicAttacks','loadouts'].includes(property)?input.map(v=>keepKnown(template[0],v)):template.map((v,i)=>keepKnown(v,input[i]));
  if(template&&typeof template==='object')return Object.fromEntries(Object.keys(template).map(k=>[k,keepKnown(template[k],input[k],k)]));
@@ -580,19 +601,21 @@ function rotationInput(row,index,[key,min,max,step,label]){
 }
 function pricingFields(row,index){
  const number=field=>`<label>${field[4]}${rotationInput(row,index,field)}</label>`;
- if(row.energyCost>0)return number(['energyEfficiency',0,200,'any','性价比']);
+ if(row.basicShotId)return `<span>同级${escapeHtml(Balance.growthSource(s,row).name)}</span>`+number(['shotMultiplier',0,5,'any','单发倍率']);
+ if(Balance.energyBudget(row)>0)return number(['energyEfficiency',0,200,'any','性价比']);
  const ratio=Number.isFinite(row.ratio);
  const coefficient=ratio?['ratio',0,5,.05,'DPS倍率']:['k',0,200,.05,'魔力转换率'];
  const curve=`<label>系数曲线<input class="curveinput" type="text" aria-label="${escapeHtml(row.name)}系数曲线" maxlength="400" placeholder="留空 = 固定系数" value="${escapeHtml(Balance.formatCurve(row.ratioCurve))}" data-skill-index="${index}" data-skill-field="ratioCurve"></label>`;
  return [number(coefficient),curve,number(['cast',0,60,.1,'占手秒']),ratio?'':number(['cdRatio',0,1,.05,'CD 伤害折算率'])].join('');
 }
 function updateManaPricingVisibility(){
- $('manaPricingSettings').hidden=!s.skills.some(row=>!(row.energyCost>0)&&!Number.isFinite(row.ratio));
+ $('manaPricingSettings').hidden=!s.skills.some(row=>!row.basicShotId&&!Balance.energyBudget(row)&&!Number.isFinite(row.ratio));
 }
 function rotation(){
  $('rotationRows').innerHTML=s.skills.map((row,i)=>`<tr>
   <td><input class="skillname" type="text" aria-label="技能名称 ${i+1}" maxlength="64" value="${escapeHtml(row.name)}" data-skill-index="${i}" data-skill-field="name"><input class="skillid" type="text" aria-label="技能 ID ${i+1}" maxlength="64" value="${escapeHtml(row.id)}" data-skill-index="${i}" data-skill-field="id"></td>
-  <td>${rotationInput(row,i,['energyCost',0,8,1,'魔力结晶'])}</td><td><div class="pricing-fields">${pricingFields(row,i)}</div></td>
+  <td><div class="crystal-fields"><label>消耗${rotationInput(row,i,['energyCost',0,8,1,'魔力结晶消耗'])}</label>${row.basicShotId?'':`<label>定价${rotationInput(row,i,['energyBudget',0,8,1,'魔力结晶定价'])}</label>`}</div></td>
+  <td><div class="pricing-fields">${pricingFields(row,i)}</div></td>
   ${rotationFields.map(field=>`<td>${rotationInput(row,i,field)}</td>`).join('')}
   <td><button class="smallbtn" type="button" aria-label="删除${escapeHtml(row.name)}" data-remove-skill="${i}">删除</button></td></tr>`).join('')||'<tr><td colspan="10">没有主动技能。</td></tr>';
  $('addSkill').disabled=s.skills.length>=32;
@@ -602,9 +625,9 @@ $('rotationRows').addEventListener('input',event=>{
  const el=event.target;if(el.type!=='number'||el.value==='')return;
  const row=s.skills[el.dataset.skillIndex],key=el.dataset.skillField;
  let value=Balance.clamp(el.value,+el.min,+el.max);
- if(['energyCost','shots','maxCharges','initialCharges'].includes(key))value=Math.floor(value);
+ if(['energyCost','energyBudget','shots','maxCharges','initialCharges'].includes(key))value=Math.floor(value);
  row[key]=value;row.initialCharges=Math.min(row.maxCharges,row.initialCharges);
- if(key==='energyCost'){
+ if(key==='energyCost'||key==='energyBudget'){
   el.value=value;
   el.closest('tr').querySelector('.pricing-fields').innerHTML=pricingFields(row,el.dataset.skillIndex);
   updateManaPricingVisibility();
@@ -659,10 +682,13 @@ $('basicRows').addEventListener('change',event=>{
  if(k==='name'&&(!value||value.length>64)){el.value=row.name;return;}
  if(k==='id'&&(!validId(value)||s.basicAttacks.some((r,n)=>n!==i&&r.id===value)||s.skills.some(r=>r.id===value))){el.value=row.id;$('status').textContent='普攻 ID 必须合法，且不能与普攻或主动技能重复。';return;}
  if(k==='id'&&s.selectedBasicAttackId===row.id)s.selectedBasicAttackId=value;
- row[k]=value;renderBasics();progressionRows();update();
+ if(k==='id')for(const skill of s.skills)if(skill.basicShotId===row.id)skill.basicShotId=value;
+ row[k]=value;renderBasics();rotation();progressionRows();update();
 });
 $('basicRows').addEventListener('click',event=>{
  const el=event.target.closest('[data-remove-basic]');if(!el||s.basicAttacks.length===1)return;
+ const linked=s.skills.find(skill=>skill.basicShotId===s.basicAttacks[+el.dataset.removeBasic].id);
+ if(linked){$('status').textContent=`${linked.name}正在使用该普攻的伤害曲线，无法删除。`;return;}
  const [removed]=s.basicAttacks.splice(+el.dataset.removeBasic,1);
  if(s.selectedBasicAttackId===removed.id)s.selectedBasicAttackId=s.basicAttacks[0].id;
  renderBasics();progressionRows();update();
@@ -694,22 +720,27 @@ function progressionRows(){
 }
 function updateProgression(){
  const rows=[...s.basicAttacks,...s.skills];
- $('progressionRows').querySelectorAll('tr').forEach((tr,i)=>{const row=rows[i],nodes=Balance.progressionNodes(row,s.progression.phaseSize),cap=Balance.skillLevelAt(row,s.progression.previewLevel,s.progression.phaseSize);
+ $('progressionRows').querySelectorAll('tr').forEach((tr,i)=>{const row=rows[i],growth=Balance.growthSource(s,row),nodes=Balance.progressionNodes(growth,s.progression.phaseSize),cap=Balance.skillLevelAt(growth,s.progression.previewLevel,s.progression.phaseSize);
   tr.querySelector('[data-progression-period]').value=String(Balance.periodOf(row));
-  tr.querySelector('[data-progression-mode]').value=row.growthMode;
-  tr.querySelector('[data-progression-field="levelsPerPhase"]').disabled=row.growthMode==='interval';
-  tr.querySelector('[data-progression-field="levelInterval"]').disabled=row.growthMode!=='interval';
+  const mode=tr.querySelector('[data-progression-mode]');
+  mode.value=growth.growthMode;mode.disabled=growth!==row;
+  if(growth!==row)for(const key of ['growthStartLevel','levelsPerPhase','levelInterval','maxLevel']){
+   const field=tr.querySelector(`[data-progression-field="${key}"]`);field.value=growth[key];field.disabled=true;
+  }
+  tr.querySelector('[data-progression-field="levelsPerPhase"]').disabled=growth!==row||growth.growthMode==='interval';
+  tr.querySelector('[data-progression-field="levelInterval"]').disabled=growth!==row||growth.growthMode!=='interval';
   tr.querySelector('[data-progression-nodes]').textContent=nodes.slice(0,8).map((n,i)=>`Lv${i+1}→${n}`).join('、');
   tr.querySelector('[data-progression-cap]').textContent=cap?`Lv${cap}（角色 ${s.progression.previewLevel}）`:'角色等级未达标';
  });
  const row=rows.find(r=>r.id===$('progressionDetailSkill').value)||rows[0];
- $('progressionCoefficient').textContent=row.energyCost>0?'性价比':Number.isFinite(row.ratio)?'DPS 倍率':'魔力转换率';
- const nodes=Balance.progressionNodes(row,s.progression.phaseSize),cap=Balance.skillLevelAt(row,s.progression.previewLevel,s.progression.phaseSize);
+ $('progressionCoefficient').textContent=row.basicShotId?'单发倍率':Balance.energyBudget(row)>0?'性价比':Number.isFinite(row.ratio)?'DPS 倍率':'魔力转换率';
+ const growth=Balance.growthSource(s,row),nodes=Balance.progressionNodes(growth,s.progression.phaseSize),cap=Balance.skillLevelAt(growth,s.progression.previewLevel,s.progression.phaseSize);
  let previous=null;
  $('progressionDetailRows').innerHTML=nodes.slice(0,20).map((level,i)=>{const r=Balance.progressionBudget(s,row,level),change=previous&&previous.total>0?(r.total/previous.total-1)*100:null,flat=previous&&r.integerHit===previous.integerHit;previous=r;
   return `<tr><td>Lv${i+1}${i+1<=cap?' · 可达':''}</td><td>${level}</td><td>${fmt(r.baseline,2)}</td><td>${fmt(r.coef,3)}</td><td>${fmt(r.dps,2)}</td><td>${fmt(r.total,2)}</td><td>${fmt(r.perShot,2)}</td><td>${r.integerHit}${flat?' · 未增长':''}</td><td>${change===null?'—':'+'+fmt(change,1)+'%'}</td></tr>`;
  }).join('');
- $('progressionNotice').textContent=`${row.name}：解锁阶段角色上限 ${row.unlockStageCap}，解锁角色等级 ${row.unlockLevel}，首级伤害基准 ${row.growthStartLevel||row.unlockLevel}；${row.growthMode==='interval'?`固定等级间隔：从首级起每 ${row.levelInterval} 个角色等级新增 1 级`:`按阶段成长：每阶段最多新增 ${row.levelsPerPhase} 级`}（不含解锁所得 Lv1）。${row.maxLevel>0?`最高技能等级 Lv${row.maxLevel}，达到后停止升级。`:'不设固定技能等级上限，随角色等级继续成长。'}展示前 20 级；基准取 KL 等级曲线，90 级后封顶。`;
+ $('progressionNotice').textContent=row.basicShotId?`${row.name}单独升级，成长节点跟随${growth.name}。每发伤害为同级${growth.name}的 ${row.shotMultiplier} 倍。`
+  :`${row.name}：解锁阶段角色上限 ${row.unlockStageCap}，解锁角色等级 ${row.unlockLevel}，首级伤害基准 ${row.growthStartLevel||row.unlockLevel}；${row.growthMode==='interval'?`固定等级间隔：从首级起每 ${row.levelInterval} 个角色等级新增 1 级`:`按阶段成长：每阶段最多新增 ${row.levelsPerPhase} 级`}（不含解锁所得 Lv1）。${row.maxLevel>0?`最高技能等级 Lv${row.maxLevel}，达到后停止升级。`:'不设固定技能等级上限，随角色等级继续成长。'}展示前 20 级；基准取 KL 等级曲线，90 级后封顶。`;
 }
 $('progressionDetailSkill').addEventListener('change',updateProgression);
 $('progressionPhaseSize').addEventListener('input',()=>{if($('progressionPhaseSize').value==='')return;s.progression.phaseSize=Math.floor(Balance.clamp($('progressionPhaseSize').value,1,20));update();});
@@ -720,7 +751,7 @@ $('progressionRows').addEventListener('change',event=>{const el=event.target;if(
 // 每个时期取角色等级上限可买到的最高技能等级；伤害基准按该技能等级映射的角色等级读取。
 function stageDamageCell(row,period,metric,multiplier){
  if(!Balance.unlockedAt(row,period.cap))return null;
- const nodes=Balance.progressionNodes(row,s.progression.phaseSize,period.cap);
+ const nodes=Balance.progressionNodes(Balance.growthSource(s,row),s.progression.phaseSize,period.cap);
  if(!nodes.length)return null;
  const node=nodes[nodes.length-1],r=Balance.progressionBudget(s,row,node);
  const value=metric==='total'?r.total*multiplier:metric==='dps'?r.dps*multiplier:Math.max(1,Math.floor(r.perShot*multiplier));

@@ -1,9 +1,11 @@
 using KL.ActionsSystem;
+using KL.DamageSystem;
 using KL.SkillSystem;
 using Microsoft.Xna.Framework;
 using MonoMod.RuntimeDetour;
 using Terraria;
 using Terraria.DataStructures;
+using Terraria.ID;
 using Terraria.ModLoader;
 using 伊蕾娜.ElainaActions;
 using 伊蕾娜.ElainaAttribute;
@@ -59,12 +61,201 @@ sealed partial class Checks
         player.GetModPlayer<ChargePointPlayer>().Points.Restore(ChargePoints.Maximum);
     }
 
+    NPC Enemy(int index, Vector2 center)
+    {
+        var npc = new NPC { active = true, whoAmI = index, type = NPCID.BlueSlime, life = 500, lifeMax = 500,
+            width = 20, height = 20, Center = center };
+        Set(npc, "_globals", new GlobalNPC[] { new ElementalGlobalNPC() });
+        return GameMain.npc[index] = npc;
+    }
+
+    void CheckBeamDamage()
+    {
+        float DamageScale(NPC target)
+        {
+            var modifiers = new NPC.HitModifiers { SourceDamage = StatModifier.Default };
+            beam.ModifyHitNPC(target, ref modifiers);
+            return modifiers.SourceDamage.ApplyTo(100);
+        }
+
+        // 只接管弹幕生成，倍率经过正式技能、动作节点和弹幕绑定传递。
+        var shoot = typeof(AnimAction).GetMethod("ShootFromAction", new[] { typeof(Player), typeof(int), typeof(Vector2),
+            typeof(Vector2), typeof(int), typeof(float), typeof(Action<Projectile>) });
+        using var capture = new Hook(shoot, (Action<Player, int, Vector2, Vector2, int, float, Action<Projectile>>)
+            ((owner, type, position, velocity, damage, knockback, configure) => {
+                var projectile = new Projectile { owner = owner.whoAmI, active = true, damage = damage,
+                    type = ProjectileID.WoodenArrowFriendly, Center = owner.Center, velocity = Vector2.UnitX };
+                Set(projectile, "_globals", new GlobalProjectile[] { new ElementalGlobalProjectile() });
+                beam = new FireLaser();
+                Entity(beam, projectile);
+                typeof(Projectile).GetProperty("ModProjectile", All).SetValue(projectile, beam);
+                Set(beam, "maxDistance", 300f);
+                configure(projectile);
+            }));
+        actions.InterruptCurrentAction();
+        fireSkill.CurrentCD = 0;
+        fireSkill.Initialize();
+        Check(fireSkill.PreUseSkill(), "Start a beam with production pricing");
+        Tick();
+        Set(beam, "channelAge", (int)typeof(FireLaser).GetProperty("ChargeTicks", All).GetValue(null));
+        Tick();
+        Check(beam.CanDamage() == true, "Beam can damage after charging");
+        var first = Enemy(1, player.Center + Vector2.UnitX * 100);
+        var second = Enemy(2, player.Center + Vector2.UnitX * 500);
+        Check(DamageScale(first) == 150f, "A lone enemy before the clipped endpoint receives 0.75 instead of 0.5 DPS");
+        second.Center = player.Center + Vector2.UnitX * 200;
+        Tick();
+        Check(DamageScale(first) == 100f, "A second enemy enters between mana payments");
+        first.active = false;
+        Check(DamageScale(second) == 100f, "Killing the first enemy cannot boost the second hit in the same update");
+        Tick();
+        Check(DamageScale(second) == 150f, "The surviving enemy regains single-target damage");
+        first.active = true;
+        first.type = NPCID.TheDestroyerBody;
+        second.type = NPCID.TheDestroyerTail;
+        var head = Enemy(3, player.Center + Vector2.UnitX * 600);
+        head.type = NPCID.TheDestroyer;
+        first.realLife = second.realLife = head.realLife = head.whoAmI;
+        Tick();
+        Check(DamageScale(first) == 100f && DamageScale(second) == 100f, "Two Destroyer segments get no solo bonus even with a shared life pool");
+        second.Center = head.Center;
+        Tick();
+        Check(DamageScale(first) == 150f, "Only the segment touched by the beam counts");
+        head.active = false;
+        first.realLife = second.realLife = -1;
+        first.type = second.type = NPCID.EaterofWorldsBody;
+        second.Center = player.Center + Vector2.UnitX * 200;
+        Tick();
+        Check(DamageScale(first) == 100f && DamageScale(second) == 100f, "Two Eater of Worlds segments get no solo bonus");
+        first.type = second.type = NPCID.BlueSlime;
+        second.dontTakeDamage = true;
+        Tick();
+        Check(DamageScale(first) == 150f, "Invulnerable NPCs do not count");
+        second.dontTakeDamage = false;
+        second.friendly = true;
+        Tick();
+        Check(DamageScale(first) == 150f, "Friendly NPCs do not count");
+        second.friendly = false;
+        second.type = NPCID.Butterfly;
+        Tick();
+        Check(DamageScale(first) == 150f, "Player-protected NPCs do not count");
+        Set(first.GetGlobalNPC<ElementalGlobalNPC>(), "freezeCooldown", 60);
+        Check(Math.Abs(DamageScale(first) - 165f) < .001f, "Single-target and frost bonuses multiply");
+        second.type = NPCID.BlueSlime;
+        beam.Projectile.localNPCImmunity[second.whoAmI] = 4;
+        Tick();
+        Check(Math.Abs(DamageScale(first) - 110f) < .001f, "Staggered hit timers cannot turn sustained multi-target hits into solo hits");
+        first.active = second.active = false;
+        var args = (object[])typeof(FireLaserSkill).GetProperty("SkillDescriptionArgs", All).GetValue(fireSkill);
+        Check(Convert.ToDouble(args[6]) == 50, "The beam tooltip shows the single-target bonus");
+    }
+
+    void CheckBurstDamage(float multiplier, float strikeRate)
+    {
+        var timeStop = new KL.Utils.TimeStopManager.TimeStopGlobalProjectile();
+        ((ILoadable)timeStop).Load(new CheckMod());
+        ContentInstance.Register(timeStop);
+        FireBurstProj Pillar()
+        {
+            var strike = new FireBurstProj();
+            var projectile = new Projectile { active = true, owner = player.whoAmI, type = ProjectileID.WoodenArrowFriendly };
+            Set(projectile, "_globals", new GlobalProjectile[] { new ElementalGlobalProjectile(), new KL.Utils.TimeStopManager.TimeStopGlobalProjectile() });
+            Entity(strike, projectile);
+            typeof(Projectile).GetProperty("ModProjectile", All).SetValue(projectile, strike);
+            strike.SetDefaults();
+            projectile.Center = player.Center;
+            projectile.ai[0] = (int)typeof(FireBurstProj).GetProperty("StarDuration", All).GetValue(null) + 1;
+            projectile.friendly = true;
+            Call(strike, "SetSingleTargetMultiplier", multiplier);
+            return strike;
+        }
+        float Hit(FireBurstProj strike, NPC target)
+        {
+            Check(strike.CanDamage() != false && strike.Colliding(strike.Projectile.Hitbox, target.Hitbox) == true,
+                "Target is inside an active fire pillar");
+            var modifiers = new NPC.HitModifiers { SourceDamage = StatModifier.Default };
+            strike.ModifyHitNPC(target, ref modifiers);
+            return modifiers.SourceDamage.ApplyTo(100);
+        }
+
+        var body = Enemy(1, player.Center - Vector2.UnitY * 100);
+        var tail = Enemy(2, player.Center - Vector2.UnitY * 300);
+        var head = Enemy(3, player.Center + Vector2.UnitX * 500);
+        body.type = NPCID.TheDestroyerBody;
+        tail.type = NPCID.TheDestroyerTail;
+        head.type = NPCID.TheDestroyer;
+        body.realLife = tail.realLife = head.realLife = head.whoAmI;
+        var domain = Domain(2);
+        Call(domain, "SetSingleTargetStrikeRate", strikeRate);
+        // 直接测正式倒计时每帧推进量，避开生成下一道火柱时随机抽取的间隔。
+        float Advance(int targets)
+        {
+            Check((int)Call(domain, "CountTargets") == targets, $"Domain counts {targets} independently targetable segments");
+            Set(domain, "strikeCountdown", 2f);
+            Call(domain, "UpdateStrikes");
+            return 2f - Get<float>(domain, "strikeCountdown");
+        }
+        var outside = player.Center + Vector2.UnitX * (FireBurstDomain.Radius + 100);
+        head.Center = outside;
+        tail.dontTakeDamage = true;
+        float solo = Advance(1);
+        Check(Call(domain, "PickTarget") == body, "An exposed body segment can be locked with the head outside the domain");
+        tail.dontTakeDamage = false;
+        float two = Advance(2);
+        head.Center = player.Center + Vector2.UnitX * 500;
+        float three = Advance(3);
+        NPC Segment(int index)
+        {
+            var segment = Enemy(index, head.Center);
+            segment.type = NPCID.TheDestroyerBody;
+            segment.realLife = head.whoAmI;
+            return segment;
+        }
+        var fourth = Segment(4);
+        float four = Advance(4);
+        var fifth = Segment(5);
+        float five = Advance(5);
+        var sixth = Segment(6);
+        Check(solo < two && two < three && three < four && four < five && five == 1f && Advance(6) == five,
+            "Every additional segment increases strike frequency up to five targets");
+        fourth.active = fifth.active = sixth.active = false;
+        Check(Advance(3) == three, "Strike frequency tracks departing segments");
+        Console.WriteLine($"Fire Burst domain strike rates for 1-5 segments: {solo:P2}, {two:P2}, {three:P2}, {four:P2}, {five:P2}");
+        var pillar = Pillar();
+        Check(Hit(pillar, body) == 100f && Hit(pillar, tail) == 100f, "A pillar hitting two Destroyer segments grants neither the solo bonus");
+        tail.Center = head.Center;
+        pillar = Pillar();
+        Check(multiplier > 1f && Hit(pillar, body) == 100f * multiplier, "A single segment in the pillar gets the configured solo bonus");
+        body.Center = head.Center;
+        tail.Center = player.Center - Vector2.UnitY * 300;
+        Check(Hit(pillar, tail) == 100f, "A later segment cannot claim another solo bonus from the same pillar");
+        body.Center = player.Center - Vector2.UnitY * 100;
+        head.active = false;
+        body.realLife = tail.realLife = -1;
+        body.type = tail.type = NPCID.EaterofWorldsBody;
+        Check(Advance(2) == two, "Two Eater of Worlds segments advance the same countdown as two Destroyer segments");
+        pillar = Pillar();
+        Check(Hit(pillar, tail) == 100f, "Eater of Worlds segments count separately");
+        tail.active = false;
+        Check(Hit(pillar, body) == 100f, "Killing the first segment cannot increase this pillar's remaining damage");
+        Set(body.GetGlobalNPC<ElementalGlobalNPC>(), "freezeCooldown", 60);
+        Check(Math.Abs(Hit(Pillar(), body) - 100f * multiplier * SkillHitBalance.FireBurstFrostDamageMultiplier) < .001f,
+            "A fresh pillar can stack solo and frost bonuses");
+        body.active = domain.Projectile.active = false;
+    }
+
     void CheckDomainInteraction()
     {
         string json = File.ReadAllText(Path.Combine(root, SkillBalanceConfig.ResourcePath));
         ((SkillBalanceFileStore)typeof(SkillBalanceSystem).GetField("store", All).GetValue(null)).Apply(json);
         ContentInstance.Register(new ElainaBasicDamage());
+        var elemental = new ElementalGlobalNPC();
+        typeof(ModType).GetProperty("Mod", All).SetValue(elemental, new CheckMod());
+        typeof(GlobalNPC).GetMethod("Register", All).Invoke(elemental, null);
+        ContentInstance.Register(elemental);
         var prototype = new FireBurstDomain(); Entity(prototype, new Projectile { type = 0 }); ContentInstance.Register(prototype);
+        PrepareTornadoQuickCast();
+        CheckBeamDamage();
         PrepareTornadoQuickCast();
         var entry = SkillBalanceSystem.Current.Skills[nameof(FireLaserSkill)];
         Check(entry.DpsRatio == .5, "Current production JSON has the user's 0.5 base ratio");
@@ -135,6 +326,48 @@ sealed partial class Checks
         for (int i = Remaining(remote); i > 0; i--) remote.AI();
         Check(!remote.Projectile.active, "Remote domain expires without sustain messages");
         GameMain.myPlayer = 0;
+
+        // 炎爆是按整个领域定价的；只对照整次伤害无法发现单次落击和频率切回旧公式。
+        AnimActionRegistry.Register(typeof(Action_FireBurst));
+        var store = (SkillBalanceFileStore)typeof(SkillBalanceSystem).GetField("store", All).GetValue(null);
+        var legacy = System.Text.Json.Nodes.JsonNode.Parse(json);
+        var row = legacy["configuration"]["skills"].AsArray().Single(node => (string)node["id"] == nameof(FireBurstSkill));
+        row["energyCost"] = 5;
+        row.AsObject().Remove("energyBudget");
+        (int Damage, float Multiplier, float Rate) CastBurst(string config, int cost)
+        {
+            store.Apply(config);
+            PrepareTornadoQuickCast();
+            actions.InterruptCurrentAction();
+            var burst = new FireBurstSkill { Level = 10, BasicStatus = Skill.SKillBasicStatus.UnLock, Skill = new Skill() };
+            typeof(Skill).GetProperty("ModSkill", All).SetValue(burst.Skill, burst);
+            Skills.UnlockedSkill[nameof(FireBurstSkill)] = Skills.ActiveSkill[1] = burst.Skill;
+            burst.SkillSlot = 1;
+            burst.Initialize();
+            var points = player.GetModPlayer<ChargePointPlayer>().Points;
+            points.TrySpend(points.Current - cost);
+            Skills.UseSkill(1);
+            Check(burst.ChargePointCost == cost && points.Current == 0 && actions.CurrentAnimAction is Action_FireBurst,
+                "Fire Burst starts with exactly the required crystals");
+            var domain = Domain(1);
+            int strikeDamage = 0;
+            var shoot = typeof(AnimAction).GetMethod("ShootFromAction", new[] { typeof(Player), typeof(int), typeof(Vector2),
+                typeof(Vector2), typeof(int), typeof(float), typeof(Action<Projectile>) });
+            using var capture = new Hook(shoot, (Action<Player, int, Vector2, Vector2, int, float, Action<Projectile>>)
+                ((owner, type, position, velocity, damage, knockback, configure) => {
+                    Check(owner == player && type == prototype.Type, "Fire Burst spawns its own domain");
+                    strikeDamage = damage;
+                    configure(domain.Projectile);
+                }));
+            // 中断会立即生成领域。这里捕获实际传参并结束本轮动作，避免影响后续龙卷检查。
+            actions.InterruptCurrentAction();
+            return (strikeDamage, Get<float>(domain, "singleMultiplier"), Get<float>(domain, "singleTargetStrikesPerSecond"));
+        }
+        var paid = CastBurst(legacy.ToJsonString(), 5);
+        var free = CastBurst(json, 0);
+        Check(paid == free && free.Damage > 0 && free.Rate > 0, "Fire Burst keeps strike damage, solo multiplier and frequency");
+        CheckBurstDamage(free.Multiplier, free.Rate);
+        Console.WriteLine($"Fire Burst (5 -> 0): {free.Damage} damage, solo x{free.Multiplier}, {free.Rate} strikes/s");
     }
 
     void CheckTornadoQuickCast(int charge)
@@ -171,6 +404,7 @@ sealed partial class Checks
             store.Apply(pricing);
             foreach (bool shortcut in new[] { false, true }) {
                 PrepareTornadoQuickCast();
+                points.TrySpend(points.Current);
                 if (shortcut) {
                     GameMain.mouseRight = true;
                     Call(actions, "UpdateCurrentAction");
@@ -178,7 +412,8 @@ sealed partial class Checks
                     actions.InterruptCurrentAction();
                     Skills.UseSkill(tornadoSkill.SkillSlot);
                 }
-                Check(actions.CurrentAnimAction is Action_FireTornado, "priced cast started");
+                Check(tornadoSkill.ChargePointCost == 0 && points.Current == 0 && actions.CurrentAnimAction is Action_FireTornado,
+                    "manual and shortcut casts start without crystals");
                 int before = spawned;
                 for (int i = 0; i < 6; i++) Call(actions, "UpdateCurrentAction");
                 int expected = SkillBalanceSystem.GetBaseDamage(tornadoSkill.Level, nameof(FireTornadoSkill));
@@ -237,7 +472,12 @@ sealed partial class Checks
                     Skills.UnlockedSkill[nameof(FireBurstSkill)] = state;
                     Skills.ActiveSkill[1] = state;
                     break;
-                case "crystals": points.TrySpend(points.Current); break;
+                case "crystals":
+                    // 仅显式恢复结晶消耗的配置才会在结晶耗尽时阻止施法。
+                    entry["energyCost"] = 1;
+                    store.Apply(variant.ToJsonString());
+                    points.TrySpend(points.Current);
+                    break;
                 case "unlearned": Skills.UnlockedSkill.Remove(nameof(FireTornadoSkill)); break;
                 case "unequipped": Skills.ActiveSkill[1] = null; break;
                 case "charges": tornadoSkill.Stack = 0; break;
@@ -260,6 +500,7 @@ sealed partial class Checks
             GameMain.mouseRight = true;
             Check(!(bool)Call(action, "TryQuickCast") && spawned == before && magic.MagicPoint == mana && tornadoSkill.Stack == stack && points.Current == crystals,
                 blocked + ": rejected shortcut has no spawn or cost");
+            if (blocked == "crystals") store.Apply(json);
         }
         PrepareTornadoQuickCast();
         actions.InterruptCurrentAction(); GameMain.mouseRight = true;

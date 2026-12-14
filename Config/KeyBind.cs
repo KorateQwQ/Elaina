@@ -17,6 +17,8 @@ namespace 伊蕾娜.Config
         public static ModKeybind DollMark { get; private set; }
 
         public static ModKeybind OpenSkillWheel { get; private set; }
+        public static ModKeybind SwitchPreviousSkill { get; private set; }
+        public static ModKeybind SwitchNextSkill { get; private set; }
 
         /// <summary>按住时技能栏跟随鼠标，松开后保存位置（模组全局，所有角色共用）。技能栏本身不响应鼠标。</summary>
         public static ModKeybind MoveSkillBar { get; private set; }
@@ -29,6 +31,9 @@ namespace 伊蕾娜.Config
             OpenLoadoutPanel = KeybindLoader.RegisterKeybind(Mod, "OpenLoadoutPanel", "L");
 #endif
             OpenSkillWheel = KeybindLoader.RegisterKeybind(Mod, "OpenSkillWheel", "Mouse2");
+            // 保留旧版的存档键名，已有改绑不需要重新设置。
+            SwitchPreviousSkill = KeybindLoader.RegisterKeybind(Mod, "SwitchLastSkill", "Q");
+            SwitchNextSkill = KeybindLoader.RegisterKeybind(Mod, "SwitchNextSkill", "E");
             DollMark = KeybindLoader.RegisterKeybind(Mod, "DollMark", "F");
             MoveSkillBar = KeybindLoader.RegisterKeybind(Mod, "MoveSkillBar", "K");
         }
@@ -41,6 +46,8 @@ namespace 伊蕾娜.Config
             OpenLoadoutPanel = null;
 #endif
             OpenSkillWheel = null;
+            SwitchPreviousSkill = null;
+            SwitchNextSkill = null;
             MoveSkillBar = null;
             DollMark = null;
         }
@@ -53,6 +60,8 @@ namespace 伊蕾娜.Config
             OpenLoadoutPanel.BindKey(OpenLoadoutPanel.GetKeyDefaultName());
 #endif
             OpenSkillWheel.BindKey(OpenSkillWheel.GetKeyDefaultName());
+            SwitchPreviousSkill.BindKey(SwitchPreviousSkill.GetKeyDefaultName());
+            SwitchNextSkill.BindKey(SwitchNextSkill.GetKeyDefaultName());
             DollMark.BindKey(DollMark.GetKeyDefaultName());
             MoveSkillBar.BindKey(MoveSkillBar.GetKeyDefaultName());
         }
@@ -92,7 +101,8 @@ namespace 伊蕾娜.Config
                     string keybindFullName = keybind.GetKeybindFullName();
                     if (KeyInitSystem.KeyList.Contains(keybindFullName)) continue;
                     
-                    keybind.BindKey(keybind.GetKeyDefaultName());
+                    if (keybind.GetAssignedKeys().Count == 0)
+                        keybind.BindKey(keybind.GetKeyDefaultName());
                     KeyInitSystem.KeyList.Add(keybindFullName);
                     //PrintText($"未曾绑定过按键:{keybind.DisplayName}, 绑定到默认值");
                 }

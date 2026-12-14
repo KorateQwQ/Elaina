@@ -1,7 +1,6 @@
 using System;
-using System.Collections.Generic;
 using System.Linq;
-using Microsoft.Xna.Framework;
+using KL.Utils.Chests;
 using Terraria;
 using Terraria.ID;
 using Terraria.ModLoader;
@@ -14,10 +13,9 @@ namespace 伊蕾娜.ElainaModAlchemy.Gameplay;
 internal enum ExplorationRecipe : byte { None = 0, Featherlight = 1, Painkiller = 2 }
 
 /// <summary>World generation records natural treasure; the first eligible opening rolls its contents.</summary>
-public sealed partial class AlchemyRecipeChestLoot : ModSystem
+public sealed class AlchemyRecipeChestLoot : ModSystem
 {
-    // Coordinates survive save/load; live identity also rejects replacement/reused chest slots.
-    private sealed record Candidate(Chest Chest, ExplorationRecipe Remaining)
+    private sealed record Candidate(ExplorationRecipe Remaining)
     {
         public int FeatherRoll = -1, PainRoll = -1;
 
@@ -29,7 +27,26 @@ public sealed partial class AlchemyRecipeChestLoot : ModSystem
             return roll;
         }
     }
-    private static readonly Dictionary<Point, Candidate> candidates = new();
+    private static readonly NaturalChestRegistry<Candidate> candidates = new();
+
+    public override void Load()
+    {
+        ChestOpeningSystem.BeforeLocalRequest += SyncBeforeOpening;
+        ChestOpeningSystem.Opening += PrepareOpening;
+    }
+
+    public override void Unload()
+    {
+        ChestOpeningSystem.BeforeLocalRequest -= SyncBeforeOpening;
+        ChestOpeningSystem.Opening -= PrepareOpening;
+        candidates.Clear();
+    }
+
+    private static void SyncBeforeOpening(Player player)
+    {
+        if (Main.netMode == NetmodeID.MultiplayerClient)
+            player.GetModPlayer<AlchemyRecipeDiscoveryPlayer>().SyncBeforeOpening();
+    }
 
     public override void ClearWorld() => candidates.Clear();
 
@@ -42,34 +59,25 @@ public sealed partial class AlchemyRecipeChestLoot : ModSystem
             ExplorationRecipe recipes = ExplorationRecipe.None;
             if (IsUndergroundGoldChest(chest)) recipes |= ExplorationRecipe.Featherlight;
             if (IsIvyChest(chest)) recipes |= ExplorationRecipe.Painkiller;
-            if (recipes != ExplorationRecipe.None) candidates[new(chest.x, chest.y)] = new(chest, recipes);
+            if (recipes != ExplorationRecipe.None) candidates.Register(chest, new(recipes));
         }
     }
 
     public override void SaveWorldData(TagCompound tag)
     {
-        tag["NaturalRecipeChestsV1"] = candidates.Where(p => IsSameChest(p.Key, p.Value.Chest))
-            .Select(p => new TagCompound { ["X"] = p.Key.X, ["Y"] = p.Key.Y,
-                ["Recipes"] = (byte)p.Value.Remaining,
-                ["FeatherRoll"] = p.Value.FeatherRoll, ["PainRoll"] = p.Value.PainRoll }).ToList();
+        tag["NaturalRecipeChestsV1"] = candidates.Save(c => new TagCompound
+        {
+            ["Recipes"] = (byte)c.Remaining, ["FeatherRoll"] = c.FeatherRoll, ["PainRoll"] = c.PainRoll
+        });
     }
 
     public override void LoadWorldData(TagCompound tag)
     {
-        candidates.Clear();
-        // No migration scan: only worlds generated with this registry have eligible chests.
-        foreach (TagCompound entry in tag.GetList<TagCompound>("NaturalRecipeChestsV1"))
-        {
-            int x = entry.GetInt("X"), y = entry.GetInt("Y");
-            if (x < 0 || y < 0 || x >= Main.maxTilesX || y >= Main.maxTilesY) continue;
-            int index = Chest.FindChest(x, y);
-            var recipes = (ExplorationRecipe)(entry.GetByte("Recipes") & 3);
-            if (index >= 0 && recipes != ExplorationRecipe.None)
-                candidates[new(x, y)] = new(Main.chest[index], recipes)
-                {
-                    FeatherRoll = ReadRoll(entry, "FeatherRoll"), PainRoll = ReadRoll(entry, "PainRoll")
-                };
-        }
+        candidates.Load(tag.GetList<TagCompound>("NaturalRecipeChestsV1").Where(e => (e.GetByte("Recipes") & 3) != 0),
+            entry => new Candidate((ExplorationRecipe)(entry.GetByte("Recipes") & 3))
+            {
+                FeatherRoll = ReadRoll(entry, "FeatherRoll"), PainRoll = ReadRoll(entry, "PainRoll")
+            });
     }
 
     private static int ReadRoll(TagCompound tag, string key)
@@ -84,20 +92,13 @@ public sealed partial class AlchemyRecipeChestLoot : ModSystem
         if (chest.item.Any(item => item is { IsAir: false, ModItem: AlchemyRecipeScroll })) return true;
         if (Chest.IsLocked(chest.x, chest.y)
             || !chest.item.Any(item => item == null || item.IsAir)) return false;
-        if (!candidates.TryGetValue(new(chest.x, chest.y), out var candidate)
-            || !ReferenceEquals(chest, candidate.Chest)) return false;
+        if (!candidates.TryGet(chest, out var candidate)) return false;
         var discovery = player.GetModPlayer<AlchemyRecipeDiscoveryPlayer>();
         if (Main.netMode == NetmodeID.Server && !discovery.ServerReady) return false;
         return ((candidate.Remaining & ExplorationRecipe.Featherlight) != 0
                 && candidate.Roll(ExplorationRecipe.Featherlight) < discovery.ChancePercent(ExplorationRecipe.Featherlight))
             || ((candidate.Remaining & ExplorationRecipe.Painkiller) != 0
                 && candidate.Roll(ExplorationRecipe.Painkiller) < discovery.ChancePercent(ExplorationRecipe.Painkiller));
-    }
-
-    private static bool IsSameChest(Point point, Chest expected)
-    {
-        int index = Chest.FindChest(point.X, point.Y);
-        return index >= 0 && ReferenceEquals(Main.chest[index], expected);
     }
 
     internal static int ScrollType(ExplorationRecipe recipe) => recipe switch
@@ -113,9 +114,7 @@ public sealed partial class AlchemyRecipeChestLoot : ModSystem
         if (Main.netMode == NetmodeID.MultiplayerClient || player is not { active: true, dead: false }
             || index < 0 || index >= Main.chest.Length
             || Main.chest[index] is not { } chest) return;
-        Point point = new(chest.x, chest.y);
-        if (!candidates.TryGetValue(point, out var candidate)) return;
-        if (!ReferenceEquals(chest, candidate.Chest)) { candidates.Remove(point); return; }
+        if (!candidates.TryGet(chest, out var candidate)) return;
         if (!WorldGen.InWorld(chest.x, chest.y, 0) || !Main.tile[chest.x, chest.y].HasTile
             || Chest.IsLocked(chest.x, chest.y)) return;
         var discovery = player.GetModPlayer<AlchemyRecipeDiscoveryPlayer>();
@@ -140,8 +139,8 @@ public sealed partial class AlchemyRecipeChestLoot : ModSystem
             discovery.RecordRoll(recipe, success);
             remaining &= ~recipe;
         }
-        if (remaining == ExplorationRecipe.None) candidates.Remove(point);
-        else candidates[point] = candidate with { Remaining = remaining };
+        if (remaining == ExplorationRecipe.None) candidates.Remove(chest);
+        else candidates.Register(chest, candidate with { Remaining = remaining });
         discovery.SendServerState();
     }
 

@@ -1,14 +1,26 @@
 global using Microsoft.Xna.Framework;
 global using Terraria;
 global using Terraria.ModLoader;
+global using KL.Drawing.PlayerPoses;
+
+namespace 伊蕾娜.ElainaModSkills.Skills.Fire
+{
+    internal sealed class FireTornadoOpeningSystem : ModSystem
+    {
+        internal FireButterflyDrawing Wings => throw new InvalidOperationException("预览直接注入正式蝶翼绘制器");
+    }
+}
 
 namespace 伊蕾娜
 {
     public sealed partial class ElainaModplayer : Terraria.ModLoader.ModPlayer
     {
-        public bool Elaina = true, hat = true, BecomeAnimal, isACritter, sittingmount;
-        public int 掉落帽子;
+        public bool Elaina = true, hat = true, BecomeAnimal, isACritter;
     }
+}
+namespace 伊蕾娜.Mounts
+{
+    public sealed class 扫帚 : ModMount { }
 }
 namespace 伊蕾娜.ElainaModAlchemy.Gameplay
 {

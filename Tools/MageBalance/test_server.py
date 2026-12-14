@@ -63,15 +63,29 @@ class DpsCurveTests(unittest.TestCase):
 
 
 class BasicDesignTests(unittest.TestCase):
+    def test_multi_missile_uses_a_valid_basic_shot(self):
+        row = next(r for r in self.c['skills'] if r['id'] == 'MultiMissileSkill')
+        self.assertEqual(row['basicShotId'], 'MagicMissileSkill')
+        row['shotMultiplier'] = 1.4
+        server.validate_payload(self.payload)
+        for key, value in [('basicShotId', 'MultiMissileSkill'), ('basicShotId', 'Unknown'),
+                           ('shotMultiplier', -1), ('shotMultiplier', 6), ('shotMultiplier', True)]:
+            with self.subTest(key=key, value=value):
+                bad = copy.deepcopy(self.payload)
+                next(r for r in bad['configuration']['skills'] if r['id'] == row['id'])[key] = value
+                with self.assertRaises(ValueError):
+                    server.validate_payload(bad)
+
     def test_energy_budget_round_trip_and_bounds(self):
         row = next(r for r in self.c['skills'] if r['id'] == 'FireBurstSkill')
-        row.update(energyCost=6, energyEfficiency=.75)
+        row.update(energyCost=0, energyBudget=6, energyEfficiency=.75)
         with tempfile.TemporaryDirectory() as directory:
             path = Path(directory) / 'balance.json'
             server.atomic_save(path, self.payload)
             saved = json.loads(path.read_text(encoding='utf-8'))['configuration']['skills']
             self.assertIn(row, saved)
-        for key, value in [('energyCost', 9), ('energyCost', -1), ('energyCost', 1.25), ('energyEfficiency', -1)]:
+        for key, value in [('energyCost', 9), ('energyCost', -1), ('energyCost', 1.25), ('energyEfficiency', -1),
+                           ('energyBudget', -1), ('energyBudget', 9), ('energyBudget', 1.25)]:
             with self.subTest(key=key, value=value):
                 bad = copy.deepcopy(self.payload)
                 bad['configuration']['skills'][0][key] = value

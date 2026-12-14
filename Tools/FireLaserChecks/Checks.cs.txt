@@ -91,7 +91,7 @@ sealed partial class Checks : Game
         GameMain.player[0] = player;
         player.inventory[0] = new Item { type = ItemID.Wood, stack = 1 };
         var mods = new ModPlayer[] { new ActionModPlayer(), new ElainaAttributeModPlayer(), new ElainaModplayer(),
-            new ElainaSkillModPlayer(), new ElainaManaElixirPlayer(), new ChargePointPlayer(), new FireCyclePlayer() };
+            new ElainaSkillModPlayer(), new ElainaManaElixirPlayer(), new ChargePointPlayer(), new FireCyclePlayer(), new ElainaOutfitPlayer() };
         for (ushort i = 0; i < mods.Length; i++) {
             Entity(mods[i], player);
             typeof(ModPlayer).GetProperty("Index", All).SetValue(mods[i], i);
@@ -141,7 +141,7 @@ sealed partial class Checks : Game
         typeof(Skill).GetProperty("ModSkill", All).SetValue(skillState, fireSkill);
         fireSkill.Skill = skillState;
         Set(fireSkill, "channelActive", true);
-        action = new Action_FireLaser(100, manaCost, interval, fireSkill);
+        action = new Action_FireLaser(100, manaCost, interval, 1f, fireSkill);
         // Spawn/world registration is supplied by the fixture; all timing, actions and mana logic are production code.
         ((IList)Field(typeof(AnimAction), "nodes").GetValue(action)).Clear();
         token = (int)Call(actions, "CreateNextActionToken");
@@ -153,7 +153,7 @@ sealed partial class Checks : Game
         Set(projectile, "_globals", new GlobalProjectile[] { new ElementalGlobalProjectile() });
         Entity(beam, projectile);
         Set(beam, "maxDistance", 100f);
-        beam.BindAction(token, manaCost, interval);
+        beam.BindAction(token, manaCost, interval, 1f);
         Set(action, "beam", beam);
     }
 

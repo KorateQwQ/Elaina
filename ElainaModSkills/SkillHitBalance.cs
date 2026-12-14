@@ -17,12 +17,20 @@ public static class SkillHitBalance
     public static float WaterStreamSplashDamageMultiplier => .5f;
 
     // 水球魔法
-    public static float WaterBallBuildup => 30f;
+    public static float WaterBallBuildup => 60f;
     public static float WaterBallBurningDamageMultiplier => 1.2f;
 
     // 火焰射线
     public static float FireLaserBuildup => 5.5555556f;
     public static float FireLaserFrostDamageMultiplier => 1.1f;
+    // 单体目标 DPS 相对角色基准的系数。群体沿用技能配置，调高群体系数时不反向削弱单体。
+    public static double FireLaserSingleTargetDpsRatio => .75;
+
+    public static float FireLaserSingleTargetMultiplier(SkillBalanceEntry entry, int characterLevel)
+    {
+        double ratio = SkillBalanceConfig.GetDpsRatio(entry, characterLevel);
+        return ratio > 0 && ratio < FireLaserSingleTargetDpsRatio ? (float)(FireLaserSingleTargetDpsRatio / ratio) : 1f;
+    }
 
     // 火焰龙卷，每次伤害脉冲
     public static float FireTornadoBuildup => 20f;

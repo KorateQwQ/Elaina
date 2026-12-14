@@ -110,12 +110,16 @@ async function preview(){
     for(let i=0,j=0;i<a.length;i+=3)ix[j++]=index[cell(a[i],a[i+1],a[i+2])];
     return ix;
   });
-  for(let i=0;i<frames.length;i++){
-    frames[i].gifIndex=createHash('sha256').update(indexed[i]).digest('hex');
-    writeFileSync(join(framesPath,'idx-'+frames[i].file.slice(0,2)),indexed[i]);
+  const delays=frames.map(f=>(f.gifMs??f.ms)/10);
+  if(delays.some(cs=>!Number.isInteger(cs)||cs<1||cs>65535))throw Error('GIF 需按整厘秒安排每帧时长');
+  save('循环预览.gif',gif(W,H,indexed,colors,delays));
+  if(!process.argv.includes('--no-cache')){
+    for(let i=0;i<frames.length;i++){
+      frames[i].gifIndex=createHash('sha256').update(indexed[i]).digest('hex');
+      writeFileSync(join(framesPath,'idx-'+frames[i].file.slice(0,2)),indexed[i]);
+    }
+    writeFileSync(join(framesPath,'gif.json'),JSON.stringify({colors,indices:frames.map(f=>f.gifIndex)}));
   }
-  save('循环预览.gif',gif(W,H,indexed,colors,frames.map(f=>f.ms/10)));
-  writeFileSync(join(framesPath,'gif.json'),JSON.stringify({colors,indices:frames.map(f=>f.gifIndex)}));
 }
 encodeOnce();
 await Promise.all([encodeCycle(),preview()]);

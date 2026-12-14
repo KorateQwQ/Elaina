@@ -31,7 +31,7 @@ public abstract class RaisedWandSlashAction : ElainaAction
 
     protected override ElainaTrailSnapshot CreateWandTrailVisual(Vector2[] points, float actionProgress)
     {
-        // 用姿势帧交接两种拖尾：等待定点多久都保持可见，下挥弧光接手前淡出。
+        // 举杖期间保持移动拖尾可见，下挥弧光接手前淡出。
         float release = (poseFrame - raisedFrame) / (float)(firstDownstrokeTrailFrame - raisedFrame);
         float fade = MathHelper.Lerp(ElainaTrailVisualStyle.DefaultTrailFadeOutStart, 1f, release);
         return new ElainaTrailSnapshot(points, Vector2.Zero, 0f, fade,
@@ -48,7 +48,7 @@ public abstract class RaisedWandSlashAction : ElainaAction
         slash.OnStart(actionPlayer);
     }
 
-    protected void ApplyPose(ActionModPlayer actionPlayer, int tick, int tickAtRaisedPose, int direction)
+    protected void ApplyPose(ActionModPlayer actionPlayer, int actionFrame, int direction)
     {
         if (direction != 0 && direction != facing)
         {
@@ -56,8 +56,10 @@ public abstract class RaisedWandSlashAction : ElainaAction
             ResetWandTrail();
         }
         owner.direction = facing;
-        poseFrame = tick <= tickAtRaisedPose ? Math.Clamp(tick, 0, raisedFrame)
-            : Math.Min(raisedFrame + tick - tickAtRaisedPose, slash.TotalFrame - 1);
+        // 起手从发射节点正推，下挥和收势从本次动作的结束帧倒推，中间保持举杖。
+        int tick = actionFrame - SpawnFrame + 1;
+        int slashFrame = actionFrame - (TotalFrame - SlashLength);
+        poseFrame = slashFrame > raisedFrame ? slashFrame : Math.Clamp(tick, 0, raisedFrame);
 
         // 手臂停在举杖末姿时，前段弧光继续按原曲线收尽；后段只在下挥走到对应帧时开始。
         if (poseFrame >= firstDownstrokeTrailFrame) trailFrame = poseFrame;

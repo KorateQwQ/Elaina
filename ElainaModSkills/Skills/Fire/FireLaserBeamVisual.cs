@@ -13,6 +13,11 @@ internal sealed class FireLaserBeamVisual
     internal static int ReleaseTicks => 42;
     private static Vector4 OuterColor => new(2.18f, 1.4f, .56f, 1f);
     private static Vector4 CoreColor => new(2.12f, 2.13f, 1.85f, 1f);
+    private static float StartHalfWidth => 7f;
+    private static float OuterEndHalfWidth => 35f;
+    private static float CoreEndHalfWidth => 6f;
+    private static float OuterEndAlpha => .7f;
+    private static float CoreEndAlpha => .8f;
     private static Vector4 HeadStartColor => new(4.1f, 2.35f, 1.1f, 1f);
     private static Vector4 HeadEndColor => new(2.4f, .72f, .54f, 0f);
     private static Vector2 TipGlowSize => new(42f, 25f);
@@ -85,11 +90,11 @@ internal sealed class FireLaserBeamVisual
         {
             for (int i = 0; i < points.Length; i++)
                 points[i] = start + direction * (length * i / (points.Length - 1));
-            TrailEffect(trail, points, outerColor, outerColor, maxWidth: 2f * width, endWidth: 15f * width,
-                startAlpha: 1f, endAlpha: 0.7f, drawTimes: 1, blendState: 2, uTime: flow, imageScale: imageScale,
+            TrailEffect(trail, points, outerColor, outerColor, maxWidth: StartHalfWidth * width, endWidth: OuterEndHalfWidth * width,
+                startAlpha: 1f, endAlpha: OuterEndAlpha, drawTimes: 1, blendState: 2, uTime: flow, imageScale: imageScale,
                 useRforAlpha: false, debugPoint: false);
-            TrailEffect(core, points, coreColor, coreColor, maxWidth: 2f * width, endWidth: 6f * width,
-                startAlpha: 1f, endAlpha: 0.8f, drawTimes: 1, blendState: 2, uTime: flow, imageScale: imageScale,
+            TrailEffect(core, points, coreColor, coreColor, maxWidth: StartHalfWidth * width, endWidth: CoreEndHalfWidth * width,
+                startAlpha: 1f, endAlpha: CoreEndAlpha, drawTimes: 1, blendState: 2, uTime: flow, imageScale: imageScale,
                 useRforAlpha: true, debugPoint: false);
         }
         else
@@ -110,8 +115,8 @@ internal sealed class FireLaserBeamVisual
             effect.Parameters["Shrink"].SetValue(ReleaseShrink(release));
             effect.Parameters["NoiseScale"].SetValue(ReleaseNoiseScale(length));
             effect.Parameters["MaxShrinkRate"].SetValue(Math.Max(1f, ReleaseMaxShrinkRate));
-            DrawReleaseLayer(device, effect, trail, start, direction, length, width, 15f, outerColor, false);
-            DrawReleaseLayer(device, effect, core, start, direction, length, width, 6f, coreColor, true);
+            DrawReleaseLayer(device, effect, trail, start, direction, length, width, OuterEndHalfWidth, OuterEndAlpha, outerColor, false);
+            DrawReleaseLayer(device, effect, core, start, direction, length, width, CoreEndHalfWidth, CoreEndAlpha, coreColor, true);
             BeginDraw();
         }
 
@@ -139,20 +144,21 @@ internal sealed class FireLaserBeamVisual
     }
 
     private void DrawReleaseLayer(GraphicsDevice device, Effect effect, Texture2D texture, Vector2 start,
-        Vector2 direction, float length, float width, float endWidth, Vector4 color, bool redAlpha)
+        Vector2 direction, float length, float width, float endWidth, float endAlpha, Vector4 color, bool redAlpha)
     {
         // 与 TrailEffect 相同的端点 UV / 宽度插值，释放首帧不跳变，噪声固定在世界中的整条射线上。
         Vector2 normal = new(direction.Y, -direction.X);
-        normal *= Main.GameViewMatrix.TransformationMatrix.M11 * width;
-        var previousTop = new BeamVertex(start + normal * 2f, color, new Vector3(0, 1, 1));
-        var previousBottom = new BeamVertex(start - normal * 2f, color, new Vector3(0, 0, 1));
+        normal *= width;
+        var previousTop = new BeamVertex(start + normal * StartHalfWidth, color, new Vector3(0, 1, 1));
+        var previousBottom = new BeamVertex(start - normal * StartHalfWidth, color, new Vector3(0, 0, 1));
         for (int i = 1; i < points.Length; i++)
         {
-            float u = i / (float)points.Length;
+            float u = i / (float)(points.Length - 1);
             Vector2 center = start + direction * (length * i / (points.Length - 1));
-            Vector2 offset = normal * MathHelper.Lerp(2f, endWidth, u);
-            var top = new BeamVertex(center + offset, color, new Vector3(u, 1, 1));
-            var bottom = new BeamVertex(center - offset, color, new Vector3(u, 0, 1));
+            Vector2 offset = normal * MathHelper.Lerp(StartHalfWidth, endWidth, u);
+            float opacity = MathHelper.Lerp(1f, endAlpha, u);
+            var top = new BeamVertex(center + offset, color, new Vector3(u, 1, opacity));
+            var bottom = new BeamVertex(center - offset, color, new Vector3(u, 0, opacity));
             int index = (i - 1) * 6;
             releaseVertices[index] = previousTop; releaseVertices[index + 1] = top; releaseVertices[index + 2] = previousBottom;
             releaseVertices[index + 3] = previousBottom; releaseVertices[index + 4] = top; releaseVertices[index + 5] = bottom;

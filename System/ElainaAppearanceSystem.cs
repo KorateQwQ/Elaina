@@ -1,10 +1,13 @@
-using System;
+using KL.Drawing.PlayerPoses;
 using Microsoft.Xna.Framework;
+using Microsoft.Xna.Framework.Graphics;
 using Terraria;
+using Terraria.DataStructures;
 using Terraria.Graphics;
 using Terraria.Graphics.Renderers;
 using Terraria.ID;
 using Terraria.ModLoader;
+using 伊蕾娜.ElainaModAlchemy.Gameplay;
 
 namespace 伊蕾娜.System;
 
@@ -12,6 +15,26 @@ namespace 伊蕾娜.System;
 public sealed class ElainaAppearanceSystem : ModSystem
 {
     private static int _head = -1, _body = -1, _legs = -1;
+    internal static LayeredPlayerPose Swimsuit { get; private set; }
+    internal static LayeredPlayerPose Syaro { get; private set; }
+
+    internal sealed class SwimsuitProfile : PlayerPoseProfile
+    {
+        public override int? SeatArmRow(bool front) => front ? 0 : null;
+        public override bool HasFrontOverlay => true;
+    }
+
+    internal sealed class SyaroProfile : PlayerPoseProfile
+    {
+        // 坐裙在画布第 42 行接触座面，扫帚和家具的坐面基准在第 44 行。
+        public override float SeatOffsetY => 2;
+    }
+
+    internal static void RegisterOutfits(Mod mod)
+    {
+        Swimsuit = LayeredPlayerPose.Register(mod, "Swimsuit", "Items/Armors/Swimsuit", new SwimsuitProfile());
+        Syaro = LayeredPlayerPose.Register(mod, "Syaro", "Items/Armors/Syaro", new SyaroProfile());
+    }
 
     public override void Load()
     {
@@ -21,6 +44,7 @@ public sealed class ElainaAppearanceSystem : ModSystem
         // later hook there. Hook the shared implementation instead, before it
         // prepares any equipment-dependent draw state (including portraits).
         On_LegacyPlayerRenderer.DrawPlayerInternal += DrawPlayerInternal;
+        On_PlayerDrawLayers.DrawSittingLegs += DrawSittingLegs;
     }
 
     public override void PostSetupContent()
@@ -29,26 +53,51 @@ public sealed class ElainaAppearanceSystem : ModSystem
         _head = EquipLoader.GetEquipSlot(Mod, "Elaina2", EquipType.Head);
         _body = EquipLoader.GetEquipSlot(Mod, "Elaina2", EquipType.Body);
         _legs = EquipLoader.GetEquipSlot(Mod, "Elaina2", EquipType.Legs);
-        ArmorIDs.Head.Sets.DrawHead[_head] = false;
-        ArmorIDs.Body.Sets.HidesTopSkin[_body] = true;
-        ArmorIDs.Body.Sets.HidesArms[_body] = true;
-        ArmorIDs.Legs.Sets.HidesBottomSkin[_legs] = true;
+        SetEquipmentFlags(_head, _body, _legs);
+        PlayerPoseSystem.RegisterArmProfile(_body, PlayerPoseProfile.Default);
+        Main.RunOnMainThread(() => ElainaDeathPose.Register(Mod)).GetAwaiter().GetResult();
+    }
+
+    private static void SetEquipmentFlags(int head, int body, int legs)
+    {
+        ArmorIDs.Head.Sets.DrawHead[head] = false;
+        ArmorIDs.Body.Sets.HidesTopSkin[body] = true;
+        ArmorIDs.Body.Sets.HidesArms[body] = true;
+        ArmorIDs.Legs.Sets.HidesBottomSkin[legs] = true;
     }
 
     public override void Unload()
     {
         On_LegacyPlayerRenderer.DrawPlayerInternal -= DrawPlayerInternal;
+        On_PlayerDrawLayers.DrawSittingLegs -= DrawSittingLegs;
         _head = _body = _legs = -1;
+        Swimsuit = Syaro = null;
     }
 
-    private static AppearanceScope Begin(Player player) => _head < 0 ||
-        !player.GetModPlayer<ElainaModplayer>().Elaina ? default : new(player, _head, _body, _legs);
+    private static void DrawSittingLegs(On_PlayerDrawLayers.orig_DrawSittingLegs orig, ref PlayerDrawSet draw,
+        Texture2D texture, Color color, int shader, bool glowmask, EquipType? equipType)
+    {
+        // 两套坐姿都自带腿。坐点直接取本次 PlayerDrawSet。
+        if (!draw.drawPlayer.GetModPlayer<ElainaModplayer>().Elaina)
+            orig(ref draw, texture, color, shader, glowmask, equipType);
+    }
+
+    internal static PoseEquipmentScope Begin(Player player, bool headOnly)
+    {
+        var owner = player.GetModPlayer<ElainaModplayer>();
+        if (_head < 0 || !owner.Elaina) return default;
+        if (player.GetModPlayer<ElainaOutfitPlayer>().VisiblePose is { } pose && (headOnly ||
+            (!player.dead && !player.sleeping.isSleeping && !owner.BecomeAnimal && !owner.isACritter &&
+             !player.GetModPlayer<AlchemyBrewingPlayer>().Active)))
+            return pose.EquipForDrawing(player, headOnly);
+        return new(player, _head, _body, _legs);
+    }
 
     private static void DrawPlayerInternal(On_LegacyPlayerRenderer.orig_DrawPlayerInternal orig, LegacyPlayerRenderer renderer,
         Camera camera, Player player, Vector2 position, float rotation, Vector2 rotationOrigin,
         float shadow, float alpha, float scale, bool headOnly)
     {
-        using var appearance = Begin(player);
+        using var appearance = Begin(player, headOnly);
         if (!headOnly || !player.GetModPlayer<ElainaModplayer>().Elaina || !player.sleeping.isSleeping)
         {
             orig(renderer, camera, player, position, rotation, rotationOrigin, shadow, alpha, scale, headOnly);
@@ -69,29 +118,4 @@ public sealed class ElainaAppearanceSystem : ModSystem
         }
     }
 
-    // A draw may be a paused world, a menu clone, a portrait or a nested preview.
-    // Never leave its temporary visual equipment on the player's game state.
-    internal readonly struct AppearanceScope : IDisposable
-    {
-        private readonly Player _player;
-        private readonly int _head, _body, _legs, _skin;
-        private readonly bool _robe;
-
-        internal AppearanceScope(Player player, int head, int body, int legs)
-        {
-            _player = player;
-            _head = player.head; _body = player.body; _legs = player.legs;
-            _skin = player.skinVariant; _robe = player.wearsRobe;
-            player.head = head; player.body = body; player.legs = legs;
-            player.Male = false;
-            player.wearsRobe = true;
-        }
-
-        public void Dispose()
-        {
-            if (_player == null) return;
-            _player.head = _head; _player.body = _body; _player.legs = _legs;
-            _player.skinVariant = _skin; _player.wearsRobe = _robe;
-        }
-    }
 }

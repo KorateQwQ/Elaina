@@ -96,16 +96,45 @@ public sealed class ElainaSkillWheel : BaseBody
     private static InputMode BindingMode => PlayerInput.CurrentInputMode is InputMode.XBoxGamepad or InputMode.XBoxGamepadUI
         ? InputMode.XBoxGamepad : InputMode.Keyboard;
 
-    private static bool UsesVanillaInteractKey()
+    private static bool SharesVanillaBinding(ModKeybind key, string action)
     {
-        ModKeybind key = KeyBind.OpenSkillWheel;
         if (key == null || PlayerInput.CurrentProfile == null) return false;
         InputMode mode = BindingMode;
         if (!PlayerInput.CurrentProfile.InputModes.TryGetValue(mode, out var configuration) ||
-            !configuration.KeyStatus.TryGetValue("MouseRight", out var interactKeys)) return false;
+            !configuration.KeyStatus.TryGetValue(action, out var keys)) return false;
         foreach (string assigned in key.GetAssignedKeys(mode))
-            if (interactKeys.Contains(assigned)) return true;
+            if (keys.Contains(assigned)) return true;
         return false;
+    }
+
+    internal static void HandleSwitchInput()
+    {
+        ModKeybind previous = KeyBind.SwitchPreviousSkill, next = KeyBind.SwitchNextSkill;
+        if (previous?.Current != true && next?.Current != true) return;
+        if (!HoldingWand) return;
+
+        // 原版已把本帧输入复制到玩家。重叠键按住期间也要拦截，否则第二帧会发射抓钩或丢出魔杖。
+        bool HeldWith(string action) => previous?.Current == true && SharesVanillaBinding(previous, action)
+            || next?.Current == true && SharesVanillaBinding(next, action);
+        Player player = Main.LocalPlayer;
+        if (player.controlHook && HeldWith("Grapple")) player.controlHook = false;
+        if (player.controlThrow && HeldWith("Throw")) player.controlThrow = false;
+
+        bool backward = previous?.JustPressed == true, forward = next?.JustPressed == true;
+        if (backward == forward || !CanOpen || IsShowing || KeyBind.OpenSkillWheel?.Current == true
+            || Main.blockInput || Main.mapFullscreen || player.talkNPC != -1) return;
+
+        var skills = ElainaSkillModPlayer.GetActiveSkill;
+        int slot = ElainaSkillModPlayer.CurrentSkillIndex;
+        if (slot < 0 || slot >= skills.Count) slot = forward ? skills.Count - 1 : 0;
+        for (int i = 0; i < skills.Count; i++)
+        {
+            slot = (slot + (forward ? 1 : -1) + skills.Count) % skills.Count;
+            // 玩偶槽只在轮盘中打开指令，不是魔杖当前术式。冷却、封印不影响选中。
+            if (skills[slot] == null || skills[slot].ModSkill is Skills.DollControl.DollControlSkill) continue;
+            SelectSlot(slot);
+            return;
+        }
     }
 
     private static bool VanillaInteractionConsumed => Main.playerInventory && !_pendingInventoryWasOpen
@@ -150,7 +179,7 @@ public sealed class ElainaSkillWheel : BaseBody
         {
             // The default binding is Mouse2, which is also Terraria's interact key.
             // Give vanilla one update to open a Void Vault, chest, NPC dialog, etc.
-            _pendingInteractOpen = UsesVanillaInteractKey();
+            _pendingInteractOpen = SharesVanillaBinding(key, "MouseRight");
             if (_pendingInteractOpen)
             {
                 _pendingInventoryWasOpen = Main.playerInventory;
@@ -216,8 +245,13 @@ public sealed class ElainaSkillWheel : BaseBody
             doll.OpenCommands();
             return;
         }
-        if (_slots[_chosen] == ElainaSkillModPlayer.CurrentSkillIndex) return;
-        ElainaSkillModPlayer.CurrentSkillIndex = _slots[_chosen];
+        SelectSlot(_slots[_chosen]);
+    }
+
+    private static void SelectSlot(int slot)
+    {
+        if (slot == ElainaSkillModPlayer.CurrentSkillIndex) return;
+        ElainaSkillModPlayer.CurrentSkillIndex = slot;
         ElainaSkillModPlayer.ElainaSkillBar?.UpdateSkillBar();
     }
 
@@ -377,6 +411,8 @@ public sealed class SkillWheelInput : ModPlayer
 {
     public override void ProcessTriggers(TriggersSet triggersSet)
     {
-        if (Player.whoAmI == Main.myPlayer) ElainaSkillWheel.HandleInput(KeyBind.OpenSkillWheel);
+        if (Main.dedServ || Player.whoAmI != Main.myPlayer) return;
+        ElainaSkillWheel.HandleSwitchInput();
+        ElainaSkillWheel.HandleInput(KeyBind.OpenSkillWheel);
     }
 }

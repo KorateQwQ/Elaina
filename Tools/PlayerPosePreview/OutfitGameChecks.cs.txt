@@ -1,0 +1,408 @@
+using Microsoft.Xna.Framework.Graphics;
+using Terraria.DataStructures;
+using Terraria.GameContent;
+using Terraria.GameContent.Drawing;
+using Terraria.ID;
+using 伊蕾娜.ElainaActions;
+using 伊蕾娜.ElainaModAlchemy.Gameplay;
+using 伊蕾娜.Items.Armors;
+using 伊蕾娜.System;
+
+sealed partial class PosePreview
+{
+    const int OutfitSlot = 2, PortraitSlot = 3;
+    const int CellW = 44, CellH = 60, Zoom = 2;
+    Texture2D poseAtlas, armAtlas, headSheet;
+    bool isSyaro;
+    string OutputPrefix => isSyaro ? "syaro" : "swimsuit";
+    readonly PlayerPoseAlignment poseAlignment = new();
+
+    void CheckOutfitInGameLayers(SpriteBatch batch, bool syaro)
+    {
+        isSyaro = syaro;
+        var appearance = new ElainaAppearanceSystem();
+        appearance.Load();
+        var shared = StartPoseSystem();
+        RegisterOutfitFixture("Swimsuit", syaro ? 4 : OutfitSlot, new ElainaAppearanceSystem.SwimsuitProfile());
+        RegisterOutfitFixture("Syaro", syaro ? OutfitSlot : 4, new ElainaAppearanceSystem.SyaroProfile());
+        shared.PostSetupContent();
+        poseAtlas = (syaro ? ElainaAppearanceSystem.Syaro : ElainaAppearanceSystem.Swimsuit).Atlas.Value;
+        armAtlas = TextureAssets.ArmorBodyComposite[OutfitSlot].Value;
+        headSheet = TextureAssets.ArmorHead[OutfitSlot].Value;
+        foreach (var layer in new PlayerDrawLayer[] { new PlayerPoseBackLayer(), new PlayerPoseFrontLayer(), bodyLayer, hatLayer })
+            typeof(PlayerDrawLayerLoader).GetMethod("Add", Hidden)!.Invoke(null, new object[] { layer });
+        typeof(PlayerDrawLayerLoader).GetMethod("ResizeArrays", Hidden)!.Invoke(null, null);
+
+        CheckOutfitSelection();
+        RenderOutfitSteps(batch);
+        CheckRepeatedItemPoses();
+        CheckRotationCenters();
+        RenderOutfitSeats(batch);
+        shared.Unload();
+        appearance.Unload();
+        Console.WriteLine($"{OutputPrefix} 换装、站跑逐像素、持物与坐姿检查通过，共 {appearanceChecks} 项。{output}");
+    }
+
+    sealed class OffsetProbe : PlayerPoseProfile
+    {
+        public override Vector2 FrontPivotOffset => new(3, 1);
+        public override Vector2 BackPivotOffset => new(-2, 4);
+    }
+
+    void CheckRotationCenters()
+    {
+        var outfit = player.GetModPlayer<ElainaOutfitPlayer>();
+        var actual = outfit.VisiblePose;
+        const int probeSlot = 6;
+        var probe = new LayeredPlayerPose(new OffsetProbe(), actual.Atlas, actual.HeadSlot, actual.PortraitSlot, probeSlot, actual.LegsSlot);
+        PlayerPoseSystem.Register(probe);
+        probe.SetEquipmentFlags();
+        TextureAssets.ArmorBody[probeSlot] = TextureAssets.ArmorBodyComposite[probeSlot] = Asset(armAtlas);
+
+        // 在装备部件实际提交时记录原版旋转中心，再对照 KL 修正后的 DrawData 和施法方的手部坐标。
+        var original = new Dictionary<bool, DrawData>();
+        void Capture(On_PlayerDrawLayers.orig_DrawCompositeArmorPiece orig, ref PlayerDrawSet draw,
+            CompositePlayerDrawContext context, DrawData part)
+        {
+            if (part.texture == armAtlas && (context is CompositePlayerDrawContext.FrontArm or CompositePlayerDrawContext.BackArm))
+                original.Add(context == CompositePlayerDrawContext.FrontArm, part);
+            orig(ref draw, context, part);
+        }
+        On_PlayerDrawLayers.DrawCompositeArmorPiece += Capture;
+        try
+        {
+            foreach (var pose in new[] { actual, probe })
+            foreach (int dir in new[] { -1, 1 }) foreach (int gravity in new[] { -1, 1 })
+            foreach (int row in new[] { 0, 10 })
+            {
+                CheckHidden();
+                original.Clear();
+                outfit.VisiblePose = pose;
+                using var scope = ElainaAppearanceSystem.Begin(player, false);
+                player.direction = dir;
+                player.gravDir = gravity;
+                player.legFrame.Y = row * 56;
+                SetArms(2, row);
+                var draw = Prepare();
+                PlayerDrawLayers.DrawPlayer_12_SkinComposite_BackArmShirt(ref draw);
+                PlayerDrawLayers.DrawPlayer_28_ArmOverItemComposite(ref draw);
+                foreach (bool front in new[] { true, false })
+                {
+                    var before = original[front];
+                    var after = draw.DrawDataCache.Single(d => d.texture == armAtlas && d.sourceRect == before.sourceRect);
+                    var pivot = pose == probe ? (front ? new Vector2(3, 1) : new Vector2(-2, 4)) : new Vector2(front ? 1 : -1, -2);
+                    var gait = row == 0 ? Vector2.Zero : new Vector2(3, 1) - Main.OffsetsPlayerHeadgear[row];
+                    var flip = new Vector2(dir, gravity);
+                    var offset = (gait + pivot) * flip;
+                    Check(after.origin - before.origin == pivot * flip && after.position - before.position == offset &&
+                        after.rotation != 0 && after.rotation == before.rotation, "每只手独立旋转，方向和重力镜像支点");
+                    Check(offset == (front ? ArmDrawingFixer.GetFrontArmTotalOffset(player) : ArmDrawingFixer.GetBackArmTotalOffset(player)),
+                        "施法位置与装备旋转手取同一个支点");
+                }
+            }
+        }
+        finally
+        {
+            On_PlayerDrawLayers.DrawCompositeArmorPiece -= Capture;
+            outfit.VisiblePose = actual;
+            player.gravDir = 1;
+        }
+    }
+
+    void RegisterOutfitFixture(string name, int slot, PlayerPoseProfile profile)
+    {
+        string folder = "Items/Armors/" + name + "/";
+        var pose = new LayeredPlayerPose(profile, Asset(Load(folder + "Pose")), slot, slot + 1, slot, slot);
+        PlayerPoseSystem.Register(pose);
+        typeof(ElainaAppearanceSystem).GetProperty(name, Hidden)!.SetValue(null, pose);
+        TextureAssets.ArmorHead[slot] = Asset(Load(folder + "Head"));
+        TextureAssets.ArmorHead[slot + 1] = Asset(Load(folder + "Portrait"));
+        TextureAssets.ArmorBody[slot] = TextureAssets.ArmorBodyComposite[slot] = Asset(Load(folder + "Arms"));
+        TextureAssets.ArmorLeg[slot] = Asset(Load(folder + "Legs"));
+        ArmorIDs.Head.Sets.DrawFullHair[slot] = ArmorIDs.Head.Sets.DrawHatHair[slot] = false;
+    }
+
+    void CheckOutfitSelection()
+    {
+        ElainaOutfitAccessory accessory = isSyaro ? new SyaroTestCostume() : new ElainaSwimsuit();
+        ((ILoadable)accessory).Load(new FixtureMod());
+        accessory.SetDefaults();
+        Check(accessory.Item.accessory && accessory.Item.vanity && accessory.Item.hasVanityEffects, "时装饰品物品属性");
+        var outfit = player.GetModPlayer<ElainaOutfitPlayer>();
+        var owner = player.GetModPlayer<global::伊蕾娜.ElainaModplayer>();
+        var brewing = player.GetModPlayer<AlchemyBrewingPlayer>();
+        var original = Equipment(player);
+        owner.hat = false;
+        foreach (bool elaina in new[] { false, true })
+        foreach (int slot in new[] { 3, 13 })
+        foreach (bool hidden in new[] { true, false })
+        {
+            owner.Elaina = elaina;
+            Check(accessory.CanEquipAccessory(player, 13, false) == elaina, "角色装备条件");
+            outfit.ResetEffects();
+            player.armor[slot] = accessory.Item;
+            player.hideVisibleAccessory[3] = hidden;
+            // PlayerFrame 对真实功能槽/社交槽的遍历，物品的可见钩子由 tML 触发。
+            typeof(Player).GetMethod("UpdateVisibleAccessories", Hidden, Type.EmptyTypes)!.Invoke(player, null);
+            bool visible = slot == 13 || !hidden;
+            using (ElainaAppearanceSystem.Begin(player, false))
+                Check(player.body == (elaina ? (visible ? OutfitSlot : 1) : original.Item2), "角色与饰品显隐选装");
+            Check(Equipment(player) == original, "绘制后装备恢复");
+            player.armor[slot] = new Item();
+        }
+        foreach (var mode in new[] { "sleep", "dead", "animal", "critter", "alchemy" })
+        {
+            player.sleeping.isSleeping = mode == "sleep";
+            player.dead = mode == "dead";
+            owner.BecomeAnimal = mode == "animal";
+            owner.isACritter = mode == "critter";
+            brewing.Active = mode == "alchemy";
+            using (ElainaAppearanceSystem.Begin(player, false)) Check(player.body == 1, "专用姿势 " + mode);
+            using (ElainaAppearanceSystem.Begin(player, true)) Check(player.head == PortraitSlot, "头像单独选帧 " + mode);
+        }
+        brewing.Active = false;
+        outfit.ResetEffects();
+        using (ElainaAppearanceSystem.Begin(player, false)) Check(player.head == 1 && player.legs == 1, "摘下恢复常服");
+        ElainaOutfitAccessory other = isSyaro ? new ElainaSwimsuit() : new SyaroTestCostume();
+        ((ILoadable)other).Load(new FixtureMod());
+        other.SetDefaults();
+        player.armor[3] = accessory.Item;
+        player.armor[13] = other.Item;
+        typeof(Player).GetMethod("UpdateVisibleAccessories", Hidden, Type.EmptyTypes)!.Invoke(player, null);
+        using (ElainaAppearanceSystem.Begin(player, false)) Check(player.body == 4, "可见社交时装覆盖功能饰品");
+        player.armor[3] = player.armor[13] = new Item();
+        accessory.UpdateVisibleAccessory(player, false);
+    }
+
+    void CheckRepeatedItemPoses()
+    {
+        player.legFrame = new Rectangle(0, 9 * 56, 40, 56);
+        SetArms(3, 3);
+        var itemFrame = player.bodyFrame;
+        for (int redraw = 0; redraw < 2; redraw++)
+        {
+            using (ElainaAppearanceSystem.Begin(player, false))
+            {
+                var draw = Prepare();
+                DrawOutfit(ref draw);
+                CheckArms(draw, 9, true, false);
+                Check(draw.compFrontArmFrame.X == 5 * 40, "重复绘制同一普通持物帧");
+            }
+            Check(player.bodyFrame == itemFrame, "还原普通物品上身帧");
+        }
+        using var appearance = ElainaAppearanceSystem.Begin(player, false);
+        SetArms(3, 9); // 使用物品但实际没有举手，保留步态双臂。
+        var hiddenUse = Prepare();
+        DrawOutfit(ref hiddenUse);
+        CheckArms(hiddenUse, 9, true, true);
+        foreach (var stretch in Enum.GetValues<Player.CompositeArmStretchAmount>())
+        {
+            SetArms(2, 3);
+            player.SetCompositeArmFront(true, stretch, -.8f);
+            player.SetCompositeArmBack(true, stretch, -.4f);
+            var posed = Prepare();
+            DrawOutfit(ref posed);
+            CheckArms(posed, 9, false, false);
+        }
+    }
+
+    // 用安装版 tML 排好的正式层序。场景只执行人物与持臂有关的层，扫帚/家具另走各自入口。
+    void DrawOutfit(ref PlayerDrawSet draw)
+    {
+        alignment.ModifyDrawInfo(ref draw);
+        poseAlignment.ModifyDrawInfo(ref draw);
+        foreach (var layer in PlayerDrawLayerLoader.GetDrawLayers(draw))
+            if (layer == PlayerDrawLayers.Skin || layer == bodyLayer || layer == PlayerDrawLayers.Leggings ||
+                layer == PlayerDrawLayers.Robe || layer == PlayerDrawLayers.Torso || layer == PlayerDrawLayers.Head ||
+                layer == hatLayer || layer == PlayerDrawLayers.ArmOverItem)
+                layer.DrawWithTransformationAndChildren(ref draw);
+    }
+
+    void SetArms(int pose, int bodyRow)
+    {
+        player.bodyFrame = new Rectangle(0, bodyRow * 56, 40, 56);
+        player.itemAnimation = pose is 1 or 2 or 3 ? 8 : 0;
+        player.SetCompositeArmFront(pose is 1 or 2, Player.CompositeArmStretchAmount.Full, -player.direction * 1.9f);
+        player.SetCompositeArmBack(pose == 2, Player.CompositeArmStretchAmount.Full, -player.direction * 1.2f);
+    }
+
+    void CheckArms(PlayerDrawSet draw, int row, bool paintedBack, bool paintedFront)
+    {
+        var parts = draw.DrawDataCache;
+        int At(int column) => parts.FindIndex(d => d.texture == poseAtlas && d.sourceRect ==
+            new Rectangle(column * 40, (!isSyaro && row == 6 && column == 3 ? 0 : row) * 56, 40, 56));
+        int PickArm(bool expectPainted, int col, Rectangle nativeFrame)
+        {
+            var native = parts.Where(d => d.texture == armAtlas && d.sourceRect == nativeFrame).ToArray();
+            Check(native.Length == (expectPainted ? 0 : 1) && (At(col) >= 0) == expectPainted, "手臂归属唯一");
+            if (expectPainted) return At(col);
+            var pixels = new Color[40 * 56];
+            armAtlas.GetData(0, nativeFrame, pixels, 0, pixels.Length);
+            Check(pixels.Any(c => c.A > 0), "实际持物手臂帧有袖口与手掌 " + nativeFrame);
+            return parts.IndexOf(native.Single());
+        }
+        int back = PickArm(paintedBack, 1, draw.compBackArmFrame);
+        int front = PickArm(paintedFront, 3, draw.compFrontArmFrame);
+        int headIndex = parts.FindIndex(d => d.texture == headSheet);
+        Check(At(0) >= 0 && At(0) < back && back < At(2) && At(2) < front &&
+            (paintedFront ? front < headIndex : headIndex < front), "两臂、身体与头部遮挡顺序");
+        if (!isSyaro) Check(At(2) < At(4) && At(4) < headIndex && (!paintedFront || front < At(4)), "泳装肩带遮挡");
+    }
+
+    void RenderOutfitSteps(SpriteBatch batch)
+    {
+        using var appearance = ElainaAppearanceSystem.Begin(player, false);
+        var owner = player.GetModPlayer<global::伊蕾娜.ElainaModplayer>();
+        // 完整步态后起跳、下落、落地。飞行和普通跳跃的上身帧不同，腿都应取原版第 5 行。
+        int[] steps = [0, .. Enumerable.Range(7, 13), 5, 5, 0];
+        int cols = steps.Length;
+        const int rows = 10;
+        var background = new Color(55, 83, 91);
+        using var target = new RenderTarget2D(GraphicsDevice, cols * CellW * Zoom, rows * CellH * Zoom);
+        GraphicsDevice.SetRenderTarget(target);
+        GraphicsDevice.Clear(background);
+        batch.Begin(SpriteSortMode.Deferred, BlendState.AlphaBlend, SamplerState.PointClamp, DepthStencilState.None,
+            RasterizerState.CullNone, null, Matrix.CreateScale(Zoom));
+        foreach (int direction in new[] { 1, -1 })
+        for (int col = 0; col < cols; col++)
+        {
+            int step = steps[col];
+            bool rising = step == 5 && steps[col - 1] != 5;
+            Vector2 legAnchor = default;
+            for (int pose = 0; pose < 5; pose++)
+            {
+                CheckHidden();
+                int row = (direction > 0 ? 0 : 5) + pose;
+                player.position = new Vector2(col * CellW + 12, row * CellH + 16);
+                player.velocity = new Vector2(step >= 7 ? direction * 7 : 0, step == 5 ? (rising ? -5 : 5) : 0);
+                player.direction = direction;
+                for (int tick = 0; tick < 2; tick++)
+                {
+                    player.legFrame = new Rectangle(0, 56 * step, 40, 56);
+                    SetArms(pose, pose == 0 ? (rising ? 6 : step) : pose == 4 ? 2 : 3);
+                    owner.判定动作状态();
+                }
+                var draw = Prepare();
+                DrawOutfit(ref draw);
+                var leg = draw.DrawDataCache.Single(d => d.texture == poseAtlas && d.sourceRect.Value.X == (isSyaro ? 80 : 0));
+                Check(leg.sourceRect.Value.Y == step * 56, $"腿层应取第 {step} 行，实际为 {leg.sourceRect.Value.Y / 56}");
+                CheckArms(draw, step, pose != 2 && (step >= 7 || step == 0 && pose == 0), step != 5 && pose == 0);
+                Vector2 anchor = leg.position - leg.origin - player.position;
+                if (pose == 0) legAnchor = anchor;
+                Check(anchor == legAnchor && player.legFrame.Y == step * 56, "同一步态的腿部锚点");
+                foreach (var d in draw.DrawDataCache) d.Draw(batch);
+            }
+        }
+        batch.End();
+        GraphicsDevice.SetRenderTarget(null);
+        using (var file = File.Create(Path.Combine(output, OutputPrefix + "-steps.png"))) target.SaveAsPng(file, target.Width, target.Height);
+        var pixels = new Color[target.Width * target.Height];
+        target.GetData(pixels);
+        string art = "Tools/PlayerPosePreview/最终成品/" + (isSyaro ? "桐间纱路/" : "伊蕾娜（泳装）/");
+        string name = isSyaro ? "桐间纱路" : "伊蕾娜_泳装";
+        using var standing = Load(art + "立绘/" + name);
+        using var running = Load(art + "跑步/" + name + "_07-19");
+        for (int col = 0; col < cols; col++)
+        {
+            var expected = new Color[40 * 56];
+            int step = steps[col];
+            var sheet = step == 0 ? standing : running;
+            // 空中只对照脚部，避开站姿衣摆和独立装备手臂。第 08 行向左 3、向上 1。
+            int sourceY = step == 5 ? 56 : Math.Max(step - 7, 0) * 56;
+            sheet.GetData(0, new Rectangle(0, sourceY, 40, 56), expected, 0, expected.Length);
+            foreach (bool flip in new[] { false, true })
+            for (int y = step == 5 ? 51 : 0; y < 56; y++) for (int x = 0; x < 40; x++)
+            {
+                int sx = (flip ? 39 - x : x) + (step == 5 ? 3 : 0);
+                int sy = y + (step == 5 ? 1 : 0);
+                var color = sx < 40 && sy < 56 ? expected[sy * 40 + sx] : Color.Transparent;
+                var actual = pixels[(y + 2 + (flip ? 5 * CellH : 0)) * Zoom * target.Width + (col * CellW + x + 2) * Zoom];
+                if (actual != (color.A > 0 ? color : background))
+                    throw new Exception($"定稿像素不同：列 {col}, 镜像 {flip}, ({x},{y}), {actual} / {color}");
+            }
+        }
+    }
+
+    void RenderOutfitSeats(SpriteBatch batch)
+    {
+        using var appearance = ElainaAppearanceSystem.Begin(player, false);
+        using var broom = Load("Mounts/扫帚_Back");
+        var definition = new SeatPreviewBroom();
+        definition.MountData.backTexture = Asset(broom);
+        definition.SetStaticDefaults();
+        Array.Resize(ref MountID.Sets.FacePlayersVelocity, MountID.Count + 1);
+        var stool = new Item(ItemID.BarStool);
+        var stoolAtlas = Content.Load<Texture2D>($"Images/Tiles_{stool.createTile}");
+        var hooks = typeof(TileLoader).GetField("HookSetSpriteEffects", Hidden)!;
+        hooks.SetValue(null, Array.CreateInstance(hooks.FieldType.GetElementType()!, 0));
+        var tiles = new TileDrawing(null);
+        using var target = new RenderTarget2D(GraphicsDevice, SeatCellWidth * 4 * 3, SeatCellHeight * 3 * 3);
+        var idleOrigins = new List<(Point corner, int direction)>();
+        GraphicsDevice.SetRenderTarget(target);
+        GraphicsDevice.Clear(new Color(94, 111, 120));
+        batch.Begin(SpriteSortMode.Deferred, BlendState.AlphaBlend, SamplerState.PointClamp, DepthStencilState.None,
+            RasterizerState.CullNone, null, Matrix.CreateScale(3));
+        foreach (bool mounted in new[] { true, false })
+        foreach (int direction in new[] { 1, -1 })
+        for (int pose = 0; pose < 3; pose++)
+        {
+            CheckHidden();
+            var tile = new Point(24, 24);
+            player.mount = new Mount();
+            player.sitting = default;
+            player.direction = direction;
+            player.velocity = Vector2.Zero;
+            player.headPosition = player.bodyPosition = player.legPosition = Vector2.Zero;
+            if (mounted)
+            {
+                player.mount._data = definition.MountData;
+                player.mount._type = MountID.Count;
+                player.mount._active = true;
+                player.Bottom = tile.ToWorldCoordinates(8, 32);
+            }
+            else PlaceStool(stool, tile);
+            var panel = new Vector2(((mounted ? 0 : 2) + (direction > 0 ? 0 : 1)) * SeatCellWidth, pose * SeatCellHeight);
+            Main.screenPosition = tile.ToWorldCoordinates(8, 32) - new Vector2(50, 56) - panel;
+            player.legFrame = new Rectangle(0, mounted ? 6 * 56 : 0, 40, 56);
+            SetArms(pose, pose == 0 ? 0 : 3);
+            var draw = Prepare();
+            if (mounted) PlayerDrawLayers.DrawPlayer_02_MountBehindPlayer(ref draw);
+            else AddStool(draw.DrawDataCache, tiles, stoolAtlas, tile);
+            var support = draw.DrawDataCache.ToArray();
+            DrawOutfit(ref draw);
+            CheckArms(draw, 6, isSyaro && pose != 2, pose == 0);
+            Check(draw.DrawDataCache.Single(d => d.texture == headSheet).sourceRect.Value.Y == 6 * 56, "头取坐姿行，普通物品保留上身动作");
+            var legs = draw.DrawDataCache.Single(d => d.texture == poseAtlas && d.sourceRect.Value.X == 0);
+            var corner = (legs.position - legs.origin).ToPoint();
+            if (pose == 0) idleOrigins.Add((corner, direction));
+            int contacts = 0;
+            for (int x = 18; x <= 20; x++)
+            {
+                var point = corner + new Point(direction > 0 ? x : 39 - x, isSyaro ? 42 : 44);
+                Check(OpaqueAt(legs, point - new Point(0, 1)) && !OpaqueAt(legs, point), "坐骨下缘");
+                if (support.Any(d => OpaqueAt(d, point))) contacts++;
+            }
+            Check(contacts >= 2, "左右坐点接触座面");
+            foreach (var part in draw.DrawDataCache) part.Draw(batch);
+        }
+        batch.End();
+        GraphicsDevice.SetRenderTarget(null);
+        using var portrait = Load("Tools/PlayerPosePreview/最终成品/" + (isSyaro ?
+            "桐间纱路/坐姿动作/内八/桐间纱路_向右坐姿_内八" : "伊蕾娜（泳装）/立绘/伊蕾娜_泳装"));
+        var reference = new Color[40 * 56];
+        portrait.GetData(reference);
+        var rendered = new Color[target.Width * target.Height];
+        target.GetData(rendered);
+        foreach (var (corner, direction) in idleOrigins)
+        foreach (var point in isSyaro ? Enumerable.Range(0, reference.Length).Where(i => reference[i].A != 0)
+            .Select(i => new Point(i % 40, i / 40)) : new[] { new Point(17, 25), new Point(18, 26), new Point(24, 25), new Point(24, 26) })
+        {
+            int x = corner.X + (direction > 0 ? point.X : 39 - point.X);
+            int y = corner.Y + point.Y;
+            Check(rendered[(3 * y + 1) * target.Width + 3 * x + 1] == reference[point.Y * 40 + point.X],
+                $"空手坐姿与定稿一致 {corner} {direction} {point}");
+        }
+        using var file = File.Create(Path.Combine(output, OutputPrefix + "-seats.png"));
+        target.SaveAsPng(file, target.Width, target.Height);
+    }
+}

@@ -3,7 +3,6 @@ using System.IO;
 using Microsoft.Xna.Framework;
 using Newtonsoft.Json.Linq;
 using Terraria;
-using Terraria.ModLoader;
 
 namespace 伊蕾娜.ElainaModSkills.ElainaSkillUI;
 
@@ -37,33 +36,19 @@ internal static class SkillBarLayout
 
     public static void Save()
     {
-        try
-        {
-            Directory.CreateDirectory(Path.GetDirectoryName(FilePath)!);
-            var json = new JObject { ["AnchorX"] = Anchor.X, ["AnchorY"] = Anchor.Y };
-            File.WriteAllText(FilePath, json.ToString());
-        }
-        catch (Exception e)
-        {
-            ModContent.GetInstance<global::伊蕾娜.伊蕾娜>().Logger.Warn($"技能栏位置保存失败：{e.Message}");
-        }
+        Directory.CreateDirectory(Path.GetDirectoryName(FilePath)!);
+        var json = new JObject { ["AnchorX"] = Anchor.X, ["AnchorY"] = Anchor.Y };
+        File.WriteAllText(FilePath, json.ToString());
     }
 
     private static Vector2 Load()
     {
-        try
-        {
-            if (!File.Exists(FilePath)) return DefaultAnchor;
-            var json = JObject.Parse(File.ReadAllText(FilePath));
-            float x = json.Value<float>("AnchorX");
-            float y = json.Value<float>("AnchorY");
-            if (!float.IsFinite(x) || !float.IsFinite(y)) return DefaultAnchor;
-            return new Vector2(Math.Clamp(x, 0, 1), Math.Clamp(y, 0, 1));
-        }
-        catch (Exception e)
-        {
-            ModContent.GetInstance<global::伊蕾娜.伊蕾娜>().Logger.Warn($"技能栏位置读取失败，使用默认位置：{e.Message}");
-            return DefaultAnchor;
-        }
+        if (!File.Exists(FilePath)) return DefaultAnchor;
+        var json = JObject.Parse(File.ReadAllText(FilePath));
+        float x = (float)json["AnchorX"];
+        float y = (float)json["AnchorY"];
+        if (!float.IsFinite(x) || !float.IsFinite(y))
+            throw new InvalidDataException($"技能栏位置坐标不是有限数值：{FilePath}");
+        return new Vector2(Math.Clamp(x, 0, 1), Math.Clamp(y, 0, 1));
     }
 }

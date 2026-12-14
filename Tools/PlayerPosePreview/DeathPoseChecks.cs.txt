@@ -1,0 +1,540 @@
+using System.Reflection;
+using KL.Configs;
+using Microsoft.Xna.Framework.Graphics;
+using Newtonsoft.Json;
+using Terraria.DataStructures;
+using Terraria.Graphics;
+using Terraria.Graphics.CameraModifiers;
+using Terraria.Graphics.Renderers;
+using Terraria.ID;
+using Terraria.ModLoader.Config;
+using 伊蕾娜.System;
+using 伊蕾娜.ElainaModSkills.Skills.Fire;
+using Host = Terraria.Main;
+using Frame = KL.Drawing.PlayerPoses.DeathPoseFrame;
+
+sealed partial class PosePreview
+{
+    const int FloorRow = 50, Floor = FloorRow * 16, StartX = 800;
+    const int ViewWidth = 264, ViewHeight = 192, GroundY = ViewHeight - 14;
+    readonly LegacyPlayerRenderer renderer = new();
+    readonly Camera camera = new();
+    DeathPosePlayer Death => player.GetModPlayer<DeathPosePlayer>();
+    ElainaOutfitPlayer Outfit => player.GetModPlayer<ElainaOutfitPlayer>();
+    global::伊蕾娜.ElainaModplayer Owner => player.GetModPlayer<global::伊蕾娜.ElainaModplayer>();
+
+    static void TileAt(int x, int y, ushort type = TileID.Stone)
+    {
+        Tile tile = Host.tile[x, y];
+        tile.HasTile = true;
+        tile.TileType = type;
+    }
+
+    static void Terrain(ushort type = TileID.Stone)
+    {
+        Host.tile.ClearEverything();
+        for (int x = 2; x < Host.maxTilesX - 2; x++) TileAt(x, FloorRow, type);
+    }
+
+    void CheckDeathPoses(SpriteBatch batch)
+    {
+        Host.myPlayer = 0;
+        Host.gamePaused = Host.gameMenu = false;
+        Lighting.GlobalBrightness = 1f; // 白光夹具不经过游戏的 Lighting.Initialize。
+        Host.spriteBatch = batch;
+        Host.GameViewMatrix = new SpriteViewMatrix(GraphicsDevice);
+        Host.instance.CameraModifiers = new CameraModifierStack();
+        Host.maxTilesX = Host.maxTilesY = 100;
+        Host.tile = (Tilemap)Activator.CreateInstance(typeof(Tilemap), Hidden, null, new object[] { (ushort)100, (ushort)100 }, null)!;
+        Host.tileSolid[TileID.Stone] = Host.tileSolid[TileID.Platforms] = Host.tileSolidTop[TileID.Platforms] = true;
+        TileID.Sets.Platforms[TileID.Platforms] = true;
+        var broom = new global::伊蕾娜.Mounts.扫帚();
+        typeof(ModMount).GetProperty("Type")!.SetValue(broom, MountID.Count);
+        ContentInstance.Register(broom);
+        var config = new DeathPoseConfig();
+        ContentInstance.Register(config);
+        var suit = new LayeredPlayerPose(new ElainaAppearanceSystem.SwimsuitProfile(), Asset(Load("Items/Armors/Swimsuit/Pose")), 2, 3, 2, 2);
+        typeof(ElainaAppearanceSystem).GetProperty("Swimsuit", Hidden)!.SetValue(null, suit);
+        var normal = Asset(Load("Items/Armors/新版身体/Death"));
+        var swimsuit = Asset(Load("Items/Armors/Swimsuit/Death"));
+        using var pen = Load(FireButterflyDrawing.LinePath);
+        using var wings = new FireButterflyDrawing(GraphicsDevice, pen);
+        ElainaDeathPose.Register(normal, swimsuit, Load("Items/accessories/ElainHatFrame"), new DeathDissolve.Art(Load), () => wings);
+        Terrain();
+        player.whoAmI = 1;
+        Host.player[player.whoAmI] = player;
+        Owner.Elaina = false;
+        bool sound = true, dust = true;
+        var reason = PlayerDeathReason.ByOther(0);
+        Check(PlayerLoader.PreKill(player, 1, 1, false, ref sound, ref dust, ref reason) && dust, "其他角色保留原版死亡效果");
+        PlayerLoader.Kill(player, 1, 1, false, reason);
+        Check(Death.Active == null, "不替换其他角色");
+        Owner.Elaina = true;
+        PlayerLoader.PreKill(player, 1, 1, false, ref sound, ref dust, ref reason);
+        Check(!dust && Death.Active == null, "只预选，免死时不播放");
+        Death.ResetEffects();
+        using var target = new RenderTarget2D(GraphicsDevice, ViewWidth, ViewHeight);
+        CheckDeathCamera(target, batch);
+        CheckDeathConfig(config);
+        CheckTerrainAndTiming(config);
+        CheckDeathSelection(target, batch, normal.Value, swimsuit.Value);
+        for (int i = 0; i < 4; i++)
+        {
+            bool swim = i % 2 == 1, riding = i >= 2;
+            int direction = swim == riding ? 1 : -1;
+            Terrain();
+            var pose = BeginDeath(direction, riding ? 64 : 0, swim, riding, hat: true);
+            int firstContact = -1;
+            var seen = new HashSet<Frame>();
+            var start = player.position;
+            var original = Equipment(player);
+            Host.screenPosition = new Vector2(StartX - (direction == 1 ? 155 : ViewWidth - 155), Floor - GroundY);
+            for (int tick = 0; tick < 80; tick++)
+            {
+                CheckHidden();
+                Check(pose.Age == tick && player.position == start && player.width == 20 && player.height == 42,
+                    "原版死亡更新只推进一次，真实玩家位置与碰撞箱不变");
+                Check(pose.Direction == direction && pose.Velocity.X * direction <= 0, "击退方向与原朝向相反");
+                if (seen.Add(pose.Frame)) Console.WriteLine($"{i}: {tick} {pose.Frame} {pose.Waist} {pose.Velocity}");
+                if (pose.Grounded)
+                {
+                    if (firstContact < 0) firstContact = tick;
+                    int groundTicks = tick - firstContact;
+                    Check(pose.Frame == (groundTicks < 5 ? Frame.Impact : groundTicks < 12 ? Frame.Landed : Frame.Rest), "落腿/侧躺节奏");
+                    Check(Math.Abs(pose.Waist.Y + 8 - Floor) < .01f, "三张收势图共用地线");
+                }
+                else if (pose.Frame == Frame.Rise) Check(pose.Velocity.Y < 0, "捂腹上升");
+                else if (pose.Frame == Frame.Apex) Check(Math.Abs(pose.Velocity.Y) < 2, "接近最高点才直腿");
+                else Check(pose.Velocity.Y > 0, "向下时循环坠落");
+                var frame = RenderDeath(target, batch);
+                if (tick is 10 or 52)
+                {
+                    Host.gamePaused = true;
+                    var repeat = RenderDeath(target, batch);
+                    Host.gamePaused = false;
+                    Check(frame.SequenceEqual(repeat) && pose.Age == tick, "暂停重绘不能推进身体或帽子");
+                }
+                using var file = File.Create(Path.Combine(output, $"{i}-{tick:00}.png"));
+                target.SaveAsPng(file, target.Width, target.Height);
+                Check(Equipment(player) == original, "世界绘制不能改写装备");
+                Check(frame.Count(c => c.R > 165 && c.A > 0) > 50, $"未绘制人物 {i}:{tick}");
+                if (tick == 79)
+                    Check(frame.Skip(GroundY * ViewWidth).All(c => c == new Color(114,128,128) || c == new Color(70,81,86)), "身体和帽檐不埋地");
+                player.UpdateDead();
+            }
+            // 平地会早于第三张下落稿触地，不能为了播完循环而推迟落地。
+            Check(Enum.GetValues<Frame>().All(f => seen.Contains(f) || (!riding && f == Frame.Fall3)) &&
+                firstContact > 0 && pose.Frame == Frame.Rest, "按飞行时长切换下落与收势");
+            PlayerLoader.OnRespawn(player);
+            Check(Death.Active == null, "复活清空");
+        }
+        CheckDissolve(normal.Value, swimsuit.Value);
+        Console.WriteLine($"死亡动画：{appearanceChecks} 项检查通过。{output}");
+    }
+
+    void CheckDissolve(Texture2D normal, Texture2D swimsuit)
+    {
+        var folder = Path.Combine(output, "dissolve");
+        Directory.CreateDirectory(folder);
+        const int width = 360, height = 210;
+        using var target = new RenderTarget2D(GraphicsDevice, width, height);
+        var background = new Color(31, 32, 62);
+        Host.screenWidth = width;
+        Host.screenHeight = height;
+        Host.maxTilesY = 220;
+        Host.tile = (Tilemap)Activator.CreateInstance(typeof(Tilemap), Hidden, null,
+            new object[] { (ushort)Host.maxTilesX, (ushort)Host.maxTilesY }, null)!;
+        var pixels = new Color[width * height];
+        void DrawPose()
+        {
+            CheckHidden();
+            GraphicsDevice.SetRenderTarget(target);
+            GraphicsDevice.Clear(background);
+            renderer.DrawPlayers(camera, new[] { player });
+            GraphicsDevice.SetRenderTarget(null);
+            target.GetData(pixels);
+        }
+
+        foreach (var (name, heightInTiles, swim, direction, hat) in new[] {
+            ("ground", 0, false, 1, true), ("swim", 0, true, -1, false),
+            ("air", 70, false, -1, false), ("long", 108, true, 1, true) })
+        {
+            Host.tile.ClearEverything();
+            for (int x = 2; x < Host.maxTilesX - 2; x++) TileAt(x, FloorRow + heightInTiles);
+            var pose = BeginDeath(direction, 0, swim, false, hat);
+            var original = new Color[64 * 64];
+            bool OriginalBody()
+            {
+                (swim ? swimsuit : normal).GetData(0, new Rectangle(0, (int)pose.Frame * 64, 64, 64), original, 0, original.Length);
+                var origin = Terraria.Utils.Round(pose.Waist - Host.screenPosition).ToPoint() - new Point(32, 32);
+                for (int y = 0; y < 64; y++)
+                for (int x = 0; x < 64; x++)
+                {
+                    var color = original[y * 64 + (direction == 1 ? x : 63 - x)];
+                    if (pixels[(origin.Y + y) * width + origin.X + x] != (color.A == 0 ? background : color)) return false;
+                }
+                return true;
+            }
+            int impact = -1;
+            for (int i = 0; i <= 372; i++)
+            {
+                CheckHidden();
+                if (pose.Grounded && impact < 0) impact = i;
+                Host.screenPosition = Terraria.Utils.Round(pose.Waist) - new Vector2(width / 2 - direction * 36, 150);
+                if (i % 3 == 0 || i >= 118)
+                {
+                    DrawPose();
+                    int pink = pixels.Count(c => c.R > 220 && c.R - c.G > 45 && c.B - c.G > 20);
+                    Check(pose.Age == i, $"{name} 绘制不推进计时 {i}");
+                    if (i is 118 or 119) Check(OriginalBody(), $"{name} 提前消融 {i}");
+                    if (i == 120)
+                        Check(!OriginalBody() && pink > 0 && pose.Grounded == (heightInTiles == 0), $"{name} 两秒触发 {pose.Frame} pink={pink}");
+                    if (i is 150 or 181 or 212 or 240)
+                    {
+                        Check(pink > 8, $"{name} 消融和蝴蝶连续 {i} pink={pink}");
+                        var previous = pixels.ToArray();
+                        Host.gamePaused = true;
+                        DrawPose();
+                        Host.gamePaused = false;
+                        Check(previous.SequenceEqual(pixels), $"{name} 暂停后重绘一致 {i}");
+                    }
+                    if (i is 265 or 300) Check(pixels.Any(c => c != background), $"{name} 身体消失后仍有粉蝶 {i}");
+                    if (i == 240 && name == "ground")
+                    {
+                        foreach (float zoom in new[] { 1.25f, 2f })
+                        {
+                            Host.GameViewMatrix.Zoom = new Vector2(zoom);
+                            DrawPose();
+                            Check(pixels.Count(c => c.R > 220 && c.B > c.G) > pink, $"蝶翼与粒子跟随缩放 {zoom}");
+                            using var zoomed = File.Create(Path.Combine(folder, $"zoom-{zoom * 100:0}.png"));
+                            target.SaveAsPng(zoomed, width, height);
+                        }
+                        Host.GameViewMatrix.Zoom = Vector2.One;
+                        DrawPose();
+                    }
+                    if (i >= 365) Check(pixels.All(c => c == background), $"{name} 清场后不重现身体和帽子 {i}");
+                    if (i % 3 == 0 || i == 119)
+                    {
+                        using var file = File.Create(Path.Combine(folder, $"{name}-{i}.png"));
+                        target.SaveAsPng(file, width, height);
+                    }
+                }
+                player.UpdateDead();
+            }
+            Check(heightInTiles == 0 ? impact < 120 : impact > 120, $"{name} 场景高度 {impact}");
+            Console.WriteLine($"{name} 第 {impact} 帧触地，第 120 帧开始消融");
+            PlayerLoader.OnRespawn(player);
+            Check(Death.Active == null, "演出结束复活清除姿势");
+        }
+        Terrain();
+        BeginDeath(1, 0, hat: true);
+        for (int i = 0; i < 174; i++) player.UpdateDead();
+        PlayerLoader.OnRespawn(player);
+        Check(Death.Active == null, "消融途中复活清除粉蝶与粒子");
+        var next = BeginDeath(-1, 0);
+        Check(next.Age == 0 && next.Frame == Frame.Rise, "下一次死亡重新计时");
+        Death.PlayerDisconnect();
+    }
+
+    void CheckDeathSelection(RenderTarget2D target, SpriteBatch batch, Texture2D normal, Texture2D swimsuit)
+    {
+        Terrain();
+        Host.screenPosition = new Vector2(StartX - 132, Floor - GroundY);
+        foreach (int direction in new[] { -1, 1 })
+        foreach (bool swim in new[] { false, true })
+        foreach (bool riding in new[] { false, true })
+        {
+            var pose = BeginDeath(direction, riding ? 64 : 0, swim, riding);
+            player.direction = -direction;
+            Outfit.VisiblePose = swim ? null : ElainaAppearanceSystem.Swimsuit;
+            var actual = RenderDeath(target, batch);
+            var expected = new Color[64 * 64];
+            (swim ? swimsuit : normal).GetData(0, new Rectangle(0, 0, 64, 64), expected, 0, expected.Length);
+            var corner = (pose.Waist - Host.screenPosition).ToPoint() - new Point(32, 32);
+            for (int y = 0; y < GroundY; y++)
+            for (int x = 0; x < ViewWidth; x++)
+            {
+                int sx = x - corner.X, sy = y - corner.Y;
+                var color = (uint)sx < 64 && (uint)sy < 64 ? expected[sy * 64 + (direction > 0 ? sx : 63 - sx)] : default;
+                if (color.A == 0) color = new Color(57, 72, 81);
+                if (actual[y * ViewWidth + x] != color) throw new Exception($"无帽首帧应只绘制身体：朝向 {direction}，泳装 {swim}，骑扫帚 {riding} ({x},{y})");
+            }
+            Check(pose.Direction == direction, "快照不受死亡后方向和装备重置影响");
+        }
+    }
+
+    void CheckDeathCamera(RenderTarget2D target, SpriteBatch batch)
+    {
+        var updateCamera = typeof(Host).GetMethod("DoDraw_UpdateCameraPosition", Hidden)!.CreateDelegate<Action>();
+        var untouched = new Vector2(125, 214);
+        void CheckReleased(string reason)
+        {
+            var position = untouched;
+            Host.instance.CameraModifiers.ApplyTo(ref position);
+            Check(position == untouched, reason);
+        }
+
+        BeginDeath(1, 64);
+        CheckReleased("远端死亡不移动本地镜头");
+        Host.myPlayer = player.whoAmI;
+        Host.blockInput = true; // 只推进本地死亡逻辑，不读取真实键盘。
+        Host.screenWidth = ViewWidth;
+        Host.screenHeight = ViewHeight;
+        // 把原版边界移出测试场地，单独验证镜头限位。
+        Host.leftWorld = Host.topWorld = -2048;
+        var frames = new List<object>();
+        for (int scene = 0; scene < 2; scene++)
+        {
+            var pose = BeginDeath(scene == 0 ? 1 : -1, 128, swim: scene == 1, riding: true);
+            var start = player.position;
+            for (int tick = 0; tick < 80; tick++)
+            {
+                CheckHidden();
+                updateCamera();
+                var center = Terraria.Utils.Round(pose.Waist - Host.screenPosition);
+                Check(center == new Vector2(ViewWidth / 2, ViewHeight / 2) && player.position == start,
+                    $"本地镜头应跟随腰点，玩家不移动 {scene}/{tick} {center}");
+                Host.gamePaused = true;
+                var position = Host.screenPosition;
+                updateCamera();
+                Host.gamePaused = false;
+                Check(Host.screenPosition == position && pose.Age == tick, "暂停重绘不累加镜头偏移");
+                var pixels = RenderDeath(target, batch, follow: true);
+                Check(pixels.Count(c => c.R > 165 && c.A > 0) > 50, "跟随镜头内应有角色");
+                using var file = File.Create(Path.Combine(output, $"follow-{scene}-{tick:00}.png"));
+                target.SaveAsPng(file, target.Width, target.Height);
+                var box = pose.TopLeft - Host.screenPosition;
+                frames.Add(new { scene, tick, frame = pose.Frame.ToString(), cx = center.X, cy = center.Y,
+                    x = box.X, y = box.Y, w = pose.Size.X, h = pose.Size.Y });
+                player.UpdateDead();
+            }
+            Check(pose.Frame == Frame.Rest, "侧躺后继续跟随");
+            if (scene == 0)
+            {
+                foreach (var size in new[] { new Point(1920, 1080), new Point(1366, 768), new Point(1365, 767) })
+                {
+                    Host.screenWidth = size.X;
+                    Host.screenHeight = size.Y;
+                    Host.GameViewMatrix.Zoom = new Vector2(1.25f);
+                    updateCamera();
+                    Check(Terraria.Utils.Round(pose.Waist - Host.screenPosition) == new Vector2(size.X / 2, size.Y / 2),
+                        $"窗口大小或缩放变化后仍对准腰点 {size}");
+                }
+                Host.GameViewMatrix.Zoom = Vector2.One;
+                Host.screenWidth = ViewWidth;
+                Host.screenHeight = ViewHeight;
+                Host.instance.CameraModifiers.Add(new PunchCameraModifier(pose.Waist, Vector2.UnitX, 3f, 1f, 1));
+                updateCamera();
+                Check(Host.screenPosition.X + ViewWidth / 2 == MathF.Round(pose.Waist.X) + 3, "保留原版震屏");
+                Host.leftWorld = 0;
+                updateCamera();
+                Check(Host.screenPosition.X == 656, "跟随后仍受原版世界边界限制");
+                Host.leftWorld = -2048;
+                PlayerLoader.OnRespawn(player);
+                CheckReleased("复活清除跟随");
+            }
+            else
+            {
+                player.ghost = true;
+                CheckReleased("转为幽灵后交还镜头");
+                player.ghost = false;
+            }
+        }
+        BeginDeath(1, 0);
+        Host.gameMenu = true;
+        CheckReleased("回到菜单不接管镜头");
+        Death.PlayerDisconnect();
+        Host.gameMenu = false;
+        CheckReleased("离开世界清除镜头跟随");
+        File.WriteAllText(Path.Combine(output, "follow.json"), JsonConvert.SerializeObject(frames));
+        Host.myPlayer = 0;
+        Host.blockInput = false;
+        Host.leftWorld = Host.topWorld = 0;
+    }
+
+    void CheckDeathConfig(DeathPoseConfig config)
+    {
+        JsonConvert.PopulateObject("{}", config, ConfigManager.serializerSettings);
+        foreach (var frame in Enum.GetValues<Frame>())
+        {
+            var bounds = PlayerDeathPose.Bounds(frame);
+            Check(bounds.Contains(Point.Zero) && bounds.Width <= 32 && bounds.Bottom == (frame == Frame.Rise ? 22 : 8),
+                "默认矩形覆盖腰点、能通过两格宽竖井并保留地线 " + frame);
+            Check(new Point(bounds.Width, bounds.Height) == config.SizeFor(frame).ToPoint(), "配置与默认矩形一致 " + frame);
+        }
+        Check(PlayerDeathPose.Bounds(Frame.Fall1) == PlayerDeathPose.Bounds(Frame.Fall2) &&
+            PlayerDeathPose.Bounds(Frame.Fall2) == PlayerDeathPose.Bounds(Frame.Fall3), "不随发梢和衣摆改变下落矩形");
+        var fall = config.Fall2.ToPoint();
+        var edited = (DeathPoseConfig)ConfigManager.GeneratePopulatedClone(config);
+        edited.Fall2.Width = 31;
+        edited.Fall2.Height = 24;
+        var saved = (DeathPoseConfig)ConfigManager.GeneratePopulatedClone(edited);
+        Check(saved.Fall2.ToPoint() == new Point(31, 24) && config.Fall2.ToPoint() == fall && saved.Fall1.ToPoint() == fall,
+            "tML 序列化、配置副本和逐帧隔离");
+    }
+
+    PlayerDeathPose BeginDeath(int direction, int height, bool swim = false, bool riding = false, bool hat = false)
+    {
+        Death.OnRespawn();
+        Outfit.OnRespawn();
+        player.dead = false;
+        player.width = 20; player.height = 42;
+        player.Bottom = new Vector2(StartX, Floor - height);
+        player.direction = direction;
+        player.velocity = riding ? new Vector2(direction * 3, 0) : Vector2.Zero;
+        player.mount._active = riding;
+        player.mount._type = riding ? MountID.Count : -1;
+        Outfit.VisiblePose = swim ? ElainaAppearanceSystem.Swimsuit : null;
+        Owner.hat = hat;
+        Outfit.PostUpdate();
+        Outfit.ResetEffects(); Owner.hat = false;
+        var reason = PlayerDeathReason.ByOther(0);
+        bool sound = true, dust = true;
+        Check(PlayerLoader.PreKill(player, 1, direction, false, ref sound, ref dust, ref reason) && !dust, "禁止原版死亡血尘");
+        player.mount._active = false;
+        player.dead = true;
+        player.respawnTimer = 600;
+        PlayerLoader.Kill(player, 1, direction, false, reason);
+        return Death.Active ?? throw new Exception("未接管死亡");
+    }
+
+    void CheckTerrainAndTiming(DeathPoseConfig config)
+    {
+        Terrain(TileID.Platforms);
+        var pose = BeginDeath(1, 220);
+        int cycles = 0;
+        Frame previous = pose.Frame;
+        for (int t = 0; t < 100 && !pose.Grounded; t++)
+        {
+            player.UpdateDead();
+            if (previous == Frame.Fall3 && pose.Frame == Frame.Fall1) cycles++;
+            previous = pose.Frame;
+        }
+        Check(cycles > 0 && pose.Grounded && pose.Waist.Y + 8 == Floor, "高空三帧循环并落到平台");
+        Host.tile.ClearEverything();
+        player.UpdateDead();
+        Check(!pose.Grounded && pose.Velocity.Y > 0, "移除平台后继续下坠");
+
+        Terrain();
+        for (int x = 25; x < 75; x++) TileAt(x, FloorRow - 5);
+        pose = BeginDeath(1, 0);
+        for (int i = 0; i < 5; i++) player.UpdateDead();
+        Check(!pose.Grounded && pose.Frame != Frame.Rise, "撞顶不能误触地");
+        for (int i = 0; i < 50; i++) player.UpdateDead();
+        Check(pose.Frame == Frame.Rest && pose.Waist.Y + 8 == Floor, "低顶落地");
+
+        Terrain();
+        for (int y = 20; y < FloorRow; y++) TileAt(46, y);
+        pose = BeginDeath(1, 0);
+        for (int i = 0; i < 65; i++)
+        {
+            player.UpdateDead();
+            Check(pose.TopLeft.X >= 47 * 16 - .01f, "换横姿、下落、触地都不能穿墙 " + pose.Frame);
+        }
+        Check(pose.Frame == Frame.Rest, "撞墙后继续下落");
+
+        foreach (int direction in new[] { -1, 1 })
+        {
+            Terrain();
+            for (int y = 20; y < FloorRow; y++)
+            {
+                TileAt(48, y);
+                TileAt(51, y);
+            }
+            pose = BeginDeath(direction, 80);
+            for (int tick = 0; tick < 80; tick++)
+            {
+                player.UpdateDead();
+                Check(pose.TopLeft.X >= 49 * 16 && pose.TopLeft.X + pose.Size.X <= 51 * 16,
+                    $"两格宽竖井内转身不能穿墙 {direction}/{pose.Frame} {pose.TopLeft}");
+            }
+            Check(pose.Frame == Frame.Rest && pose.Waist.Y + 8 == Floor, "两格宽竖井内正常落地");
+
+            // 同一条轨迹，平台从发梢下方向身体移近一格，才应该接住身体。
+            foreach (bool support in new[] { false, true })
+            {
+                Terrain();
+                int edge = direction == 1 ? 42 : 57;
+                TileAt(support ? edge + direction : edge, FloorRow - 4, TileID.Platforms);
+                pose = BeginDeath(direction, 128);
+                for (int tick = 0; tick < 80 && !pose.Grounded; tick++) player.UpdateDead();
+                Check(pose.Grounded && pose.Waist.Y + 8 == (support ? Floor - 64 : Floor),
+                    $"平台只接住身体 {direction}/{support} {pose.Waist}");
+            }
+        }
+
+        Terrain();
+        for (int x = 20; x < 80; x++)
+        {
+            var tile = Host.tile[x, FloorRow];
+            tile.IsHalfBlock = true;
+        }
+        pose = BeginDeath(-1, 40);
+        for (int i = 0; i < 70; i++) player.UpdateDead();
+        Check(pose.Frame == Frame.Rest && pose.Waist.Y + 8 == Floor + 8, "半砖地线");
+
+        foreach (int direction in new[] { -1, 1 })
+        {
+            Terrain();
+            int x = direction == 1 ? 43 : 56;
+            TileAt(x, FloorRow - 1);
+            var tile = Host.tile[x, FloorRow - 1];
+            tile.Slope = direction == 1 ? SlopeType.SlopeDownLeft : SlopeType.SlopeDownRight;
+            pose = BeginDeath(direction, 0);
+            int impacts = 0;
+            for (int i = 0; i < 80; i++)
+            {
+                var previousFrame = pose.Frame;
+                player.UpdateDead();
+                if (pose.Frame == Frame.Impact && previousFrame != pose.Frame) impacts++;
+            }
+            Check(pose.Frame == Frame.Rest && impacts == 1 && pose.Waist.Y + 8 < Floor,
+                $"斜坡上不重复着地：{direction} {pose.Frame} {impacts} 次 {pose.Waist}");
+        }
+
+        Terrain();
+        config.Rise.Width = 16;
+        config.Apex.Height = 14;
+        config.Rest.Width = 43;
+        pose = BeginDeath(-1, 0);
+        Check(pose.Size.X == 16, "使用自定义捂腹碰撞箱");
+        for (int i = 0; i < 65; i++)
+        {
+            player.UpdateDead();
+            Check(pose.Size == config.SizeFor(pose.Frame).ToPoint(), "碰撞跟随当前帧");
+        }
+        Check(pose.Size.X == 43 && pose.Waist.Y + 8 == Floor, "侧躺重新配置，地线不偏移");
+        JsonConvert.PopulateObject("{}", config, ConfigManager.serializerSettings);
+        Check(config.Rise.Width == PlayerDeathPose.Bounds(Frame.Rise).Width &&
+            config.Rest.Width == PlayerDeathPose.Bounds(Frame.Rest).Width, "重置配置恢复默认矩形");
+        Death.PlayerDisconnect();
+        Check(Death.Active == null, "离线清空");
+    }
+
+    Color[] RenderDeath(RenderTarget2D target, SpriteBatch batch, bool follow = false)
+    {
+        GraphicsDevice.SetRenderTarget(target);
+        GraphicsDevice.Clear(new Color(57, 72, 81));
+        batch.Begin();
+        if (follow)
+        {
+            var grid = new Color(65, 81, 90);
+            for (int x = -(int)Host.screenPosition.X % 16; x < ViewWidth; x += 16)
+                batch.Draw(pixel, new Rectangle(x, 0, 1, ViewHeight), grid);
+            for (int y = -(int)Host.screenPosition.Y % 16; y < ViewHeight; y += 16)
+                batch.Draw(pixel, new Rectangle(0, y, ViewWidth, 1), grid);
+        }
+        int ground = Floor - (int)Host.screenPosition.Y;
+        if (ground < ViewHeight)
+        {
+            batch.Draw(pixel, new Rectangle(0, ground, ViewWidth, ViewHeight - ground), new Color(70, 81, 86));
+            batch.Draw(pixel, new Rectangle(0, ground, ViewWidth, 1), new Color(114, 128, 128));
+        }
+        batch.End();
+        renderer.DrawPlayers(camera, new[] { player });
+        GraphicsDevice.SetRenderTarget(null);
+        var pixels = new Color[ViewWidth * ViewHeight];
+        target.GetData(pixels);
+        return pixels;
+    }
+}

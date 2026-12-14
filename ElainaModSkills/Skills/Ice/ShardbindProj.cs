@@ -54,8 +54,18 @@ public class ShardbindProj : ElainaBasicProjectile
         ReticleRadius = ShardbindReticle.Radius(target);
         Projectile.Center = target.Center;
         Projectile.netUpdate = true;
+        ShareFacingTarget();
         if (!Main.dedServ && Projectile.owner == Main.myPlayer)
             ReticlePresentation = IceConeTargetSystem.TakeHover(target);
+    }
+
+    // 本地创建和远端收包时只提供朝向参考，弹幕 AI 不参与动作播放。
+    private void ShareFacingTarget()
+    {
+        if (CastActionToken == 0) return;
+        var actions = Main.player[Projectile.owner].GetModPlayer<ActionModPlayer>();
+        if (actions.CurrentActionToken == CastActionToken && actions.CurrentAnimAction is Action_Shardbind action)
+            action.FacingTarget = this;
     }
 
     public NPC LockedTarget
@@ -98,6 +108,7 @@ public class ShardbindProj : ElainaBasicProjectile
             targetLost |= lost;
         }
         base.ReceiveExtraAI(reader);
+        ShareFacingTarget();
     }
     public override void SetDefaults()
     {
@@ -139,12 +150,6 @@ public class ShardbindProj : ElainaBasicProjectile
         if (!controlsSeal && strikeCenter.HasValue) nextTime = Math.Max(nextTime, sealTick);
         time = nextTime;
         Projectile.ai[1] = time;
-        if (CastActionToken != 0)
-        {
-            var actions = Main.player[Projectile.owner].GetModPlayer<ActionModPlayer>();
-            if (actions.CurrentActionToken == CastActionToken && actions.CurrentAnimAction is Action_Shardbind action)
-                action.ApplyControllerPose(actions, this, exploded ? time : Math.Min(time, burstTime));
-        }
         Projectile.timeLeft = Math.Min(Projectile.timeLeft, Math.Max(1, ShardbindVisualSettings.ControllerLifetime - time));
         Vector2 center = strikeCenter ?? Projectile.Center;
         if (!strikeCenter.HasValue && target != null)

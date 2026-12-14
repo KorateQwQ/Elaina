@@ -61,6 +61,11 @@ internal static class PanelChecks
         string name = Language.GetTextValue("Mods.伊蕾娜.Terms.MagicCrystal.Name");
         string cost = skill.GetTooltipResourceCost();
         string icon = "[klicon/16,0:伊蕾娜/ElainaAttribute/ResourceBarAssets/Star]";
+        if (skill.ChargePointCost != 0 || cost.Contains(icon) || cost.Contains(name) || !cost.Contains("MagicStarIcon"))
+            throw new Exception("The configured Water Orb must only list mana even with a crystal damage budget.");
+        var original = SkillBalanceSystem.Entries[nameof(WaterBallSkill)];
+        SkillBalanceSystem.Entries[nameof(WaterBallSkill)] = original with { EnergyCost = 3 };
+        cost = skill.GetTooltipResourceCost();
         if (!cost.Contains(icon) || !cost.Contains(name) || !cost.Contains($"×{skill.ChargePointCost}")
             || !cost.Contains("MagicStarIcon") || cost.Contains("{$") || skill.GetConstellationDescription().Contains(name))
             throw new Exception("Water Orb must list both resources in its cost, with no duplicate in its description.");
@@ -68,6 +73,7 @@ internal static class PanelChecks
         if (skill.GetTooltipResourceCost().Contains("MagicStarIcon") || !skill.GetTooltipResourceCost().Contains(icon)
             || new IceConeSkill().GetTooltipResourceCost().Contains(icon))
             throw new Exception("A skill must only list the resources it spends.");
+        SkillBalanceSystem.Entries[nameof(WaterBallSkill)] = original;
     }
     private static int _count;
     private static void Check(bool value, string name) { if (!value) throw new Exception(name); _count++; }

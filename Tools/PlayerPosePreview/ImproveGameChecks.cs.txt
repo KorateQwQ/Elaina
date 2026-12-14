@@ -67,7 +67,7 @@ sealed partial class PosePreview
         // Retain the former production entry only as a regression control.
         On_LegacyPlayerRenderer.hook_DrawPlayer legacy = (orig, self, cam, p, pos, rotation, origin, shadow, scale) =>
         {
-            using var scope = new ElainaAppearanceSystem.AppearanceScope(p, 1, 1, 1);
+            using var scope = new PoseEquipmentScope(p, 1, 1, 1);
             orig(self, cam, p, pos, rotation, origin, shadow, scale);
         };
         bool loaded = false;

@@ -41,12 +41,22 @@ public enum SkillGrowthMode { Phase, Interval }
 /// GrowthMode 为 Interval 时，从成长起点每 LevelInterval 个角色等级新增一级，不使用阶段跨度或 LevelsPerPhase。
 /// MaxLevel 为 0 时不设固定等级上限；正整数限制两种成长方式产生的技能等级数。
 /// MaxCharges / InitialCharges 为主动技能的储存层数上限与新习得时的可用层数，普攻固定为 1。
-/// ManaCostMaxPercent 为主动技能额外消耗的最大魔力百分比，实际耗蓝 = ManaCost + 最大魔力 × ManaCostMaxPercent%。</summary>
+/// ManaCostMaxPercent 为主动技能额外消耗的最大魔力百分比，实际耗蓝 = ManaCost + 最大魔力 × ManaCostMaxPercent%。
+/// EnergyCost 只表示实际结晶消耗；可用 energyBudget 独立指定伤害定价点数，省略或填 0 时沿用消耗数。
+/// BasicShotSource 指定普攻的成长节点和单发伤害曲线。主动技能仍独立解锁、升级，按自己的技能等级取值。</summary>
 // 主动技能显式配置 ratio 时按 DPS 直接定价，周期为 CD + 读条；未迁移技能继续使用旧的魔力转换模型。
 public sealed record SkillBalanceEntry(string Id, string Name, SkillBalanceKind Kind, double ManaCost,
     double BaseCooldown, int HitCount, int UnlockLevel = 1, int LevelsPerPhase = 1, int UnlockStageCap = 5, double DpsRatio = 0, double ConversionRate = 0, double OccupySeconds = 0, double CdDamageRatio = 1,
     IReadOnlyList<(int Level, double Ratio)> RatioCurve = null, int MaxCharges = 1, int InitialCharges = 1, SkillGrowthMode GrowthMode = SkillGrowthMode.Phase, int LevelInterval = 5, int MaxLevel = 0, FlightBalance Flight = null, bool UsesDpsRatio = false, int GrowthStartLevel = 0, double ManaCostMaxPercent = 0,
-    int EnergyCost = 0, double EnergyEfficiency = 1);
+    int EnergyCost = 0, double EnergyEfficiency = 1, int FixedEnergyBudget = 0,
+    SkillBalanceEntry BasicShotSource = null, double ShotMultiplier = 1)
+{
+    public int EnergyBudget => FixedEnergyBudget > 0 ? FixedEnergyBudget : EnergyCost;
+
+    // 按未取整的普攻单发伤害换算整组预算，最后由公共入口分摊到每发。
+    internal double ToCastDamage(double sourceDamage) => BasicShotSource == null ? sourceDamage
+        : sourceDamage / BasicShotSource.HitCount * ShotMultiplier * HitCount;
+}
 
 /// <summary>阶段推荐配装中的一个饰品；Id 与 Prefix 是网页键名（如 sorcerer / arcane），由 Loadout 映射到物品与前缀。</summary>
 public sealed record SkillLoadoutItem(string Id, string Prefix);
@@ -92,7 +102,7 @@ public sealed class SkillBalanceConfig
     [
         new("MagicMissileSkill", "魔法飞弹", SkillBalanceKind.BasicAttack, 3, .3, 1, LevelsPerPhase: 2, DpsRatio: .6,
             RatioCurve: [(1, 1), (10, .9), (20, .8), (35, .7), (50, .6)]),
-        new("WaterBallSkill", "水球术", SkillBalanceKind.Active, 100, 10, 1, UnlockLevel: 26, UnlockStageCap: 30, OccupySeconds: 1, GrowthStartLevel: 1, EnergyCost: 2)
+        new("WaterBallSkill", "水球术", SkillBalanceKind.Active, 100, 10, 1, UnlockLevel: 26, UnlockStageCap: 30, OccupySeconds: 1, GrowthStartLevel: 1, FixedEnergyBudget: 2)
     ]);
 
     public static bool TryParse(string json, out SkillBalanceConfig config, out string error)
@@ -142,6 +152,15 @@ public sealed class SkillBalanceConfig
         foreach (JsonElement row in actives.EnumerateArray())
         {
             var (id, name) = ReadIdentity(row, ids);
+            SkillBalanceEntry source = null;
+            if (row.TryGetProperty("basicShotId", out var sourceId))
+            {
+                string key = sourceId.GetString();
+                source = skills.Find(skill => skill.Kind == SkillBalanceKind.BasicAttack && skill.Id == key)
+                    ?? throw new FormatException($"{id} 的 basicShotId 必须指向已有普攻。");
+            }
+            else if (row.TryGetProperty("shotMultiplier", out _))
+                throw new FormatException($"{id} 的 shotMultiplier 缺少 basicShotId。");
             skills.Add(new(id, name, SkillBalanceKind.Active, Number(row, "cost", 0, 10000),
                 Number(row, "cd", .1, 600), Integer(row, "shots", 1, 100), Integer(row, "unlockLevel", 1, 1000), Integer(row, "levelsPerPhase", 1, 10), Integer(row, "unlockStageCap", 1, 1000),
                 ConversionRate: Number(row, "k", 0, 200), RatioCurve: ReadRatioCurve(row, row.TryGetProperty("ratio", out _) ? 5 : 200), OccupySeconds: Number(row, "cast", 0, 60), CdDamageRatio: OptionalNumber(row, "cdRatio", 0, 1, 1),
@@ -151,7 +170,9 @@ public sealed class SkillBalanceConfig
                 DpsRatio: OptionalNumber(row, "ratio", 0, 5, 0), UsesDpsRatio: row.TryGetProperty("ratio", out _),
                 GrowthStartLevel: OptionalInteger(row, "growthStartLevel", 0, 1000, 0),
                 ManaCostMaxPercent: OptionalNumber(row, "costPercent", 0, 100, 0),
-                EnergyCost: OptionalInteger(row, "energyCost", 0, 8, 0), EnergyEfficiency: OptionalNumber(row, "energyEfficiency", 0, 200, 1)));
+                EnergyCost: OptionalInteger(row, "energyCost", 0, 8, 0), EnergyEfficiency: OptionalNumber(row, "energyEfficiency", 0, 200, 1),
+                FixedEnergyBudget: OptionalInteger(row, "energyBudget", 0, 8, 0),
+                BasicShotSource: source, ShotMultiplier: source == null ? 1 : Number(row, "shotMultiplier", 0, 5)));
         }
         return new(rate, phaseSize, reference, occupyRatio, skills, ReadLoadouts(c));
     }
@@ -321,11 +342,15 @@ public sealed class SkillBalanceConfig
 
     /// <summary>未取整的整次基础伤害；characterLevel 是该技能等级映射出的伤害基准等级，也用于取系数曲线。
     /// 显式 ratio 的主动技能与普攻按完整周期定价；其他主动技能沿用魔力转换预算。</summary>
-    public double GetSkillDamage(double baselineDps, SkillBalanceEntry skill, int characterLevel)
+    public double GetSkillDamage(double baselineDps, SkillBalanceEntry skill, int characterLevel) =>
+        skill.ToCastDamage(GetSourceDamage(baselineDps, skill, characterLevel));
+
+    internal double GetSourceDamage(double baselineDps, SkillBalanceEntry skill, int characterLevel)
     {
+        skill = skill.BasicShotSource ?? skill;
         double baseline = Math.Max(0, baselineDps);
-        if (skill.EnergyCost > 0)
-            return baseline * ExtraDpsPerEnergyPoint * BaseSecondsPerEnergyPoint * skill.EnergyCost * skill.EnergyEfficiency;
+        if (skill.EnergyBudget > 0)
+            return baseline * ExtraDpsPerEnergyPoint * BaseSecondsPerEnergyPoint * skill.EnergyBudget * skill.EnergyEfficiency;
         if (skill.Kind == SkillBalanceKind.BasicAttack || skill.UsesDpsRatio)
             return baseline * GetDpsRatio(skill, characterLevel) * GetPricingPeriod(skill);
         double extraRatio = (RatePer20 / 100 / 20) * skill.ManaCost * skill.BaseCooldown * skill.CdDamageRatio * GetConversionRate(skill, characterLevel);
@@ -338,11 +363,13 @@ public sealed class SkillBalanceConfig
 
     /// <summary>定价周期：普攻为攻击间隔；显式 ratio 的主动技能为 CD + 读条；其他主动技能为 CD。</summary>
     private static double GetPricingPeriod(SkillBalanceEntry skill) =>
-        skill.Kind == SkillBalanceKind.Active && skill.EnergyCost == 0 && skill.UsesDpsRatio ? skill.BaseCooldown + skill.OccupySeconds : skill.BaseCooldown;
+        skill.Kind == SkillBalanceKind.Active && skill.BasicShotSource == null && skill.EnergyBudget == 0 && skill.UsesDpsRatio
+            ? skill.BaseCooldown + skill.OccupySeconds : skill.BaseCooldown;
 
     /// <summary>技能成长节点，同时限制可购买等级并提供伤害基准；首次解锁由独立条件判断。</summary>
     public IEnumerable<int> GetSkillLevelNodes(SkillBalanceEntry skill, int maxCharacterLevel = 1000)
     {
+        skill = skill.BasicShotSource ?? skill;
         int growthStart = skill.GrowthStartLevel > 0 ? skill.GrowthStartLevel : skill.UnlockLevel;
         if (maxCharacterLevel < growthStart) yield break;
         int remaining = skill.MaxLevel > 0 ? skill.MaxLevel : int.MaxValue;

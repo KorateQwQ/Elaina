@@ -5,6 +5,7 @@ using Terraria;
 using Terraria.DataStructures;
 using Terraria.GameContent;
 using Terraria.ModLoader;
+using KL.Drawing.PlayerPoses;
 
 namespace 伊蕾娜.Items.Armors.新版身体
 {
@@ -16,7 +17,7 @@ namespace 伊蕾娜.Items.Armors.新版身体
         private static Asset<Texture2D> ElainaSittingBodyTexture;
         public override bool GetDefaultVisibility(PlayerDrawSet drawInfo)
         {
-            if (drawInfo.drawPlayer.GetModPlayer<ElainaModplayer>().Elaina&&!drawInfo.drawPlayer.invis&&
+            if (!PlayerPoseSystem.TryGetPose(drawInfo.drawPlayer, out _) && drawInfo.drawPlayer.GetModPlayer<ElainaModplayer>().Elaina&&!drawInfo.drawPlayer.invis&&
                 (!drawInfo.drawPlayer.GetModPlayer<ElainaModplayer>().BecomeAnimal|| !drawInfo.drawPlayer.active) && !drawInfo.drawPlayer.sleeping.isSleeping
                 && !drawInfo.drawPlayer.GetModPlayer<ElainaModAlchemy.Gameplay.AlchemyBrewingPlayer>().Active)
             return true;
@@ -24,64 +25,25 @@ namespace 伊蕾娜.Items.Armors.新版身体
         }
 
         public override Position GetDefaultPosition() => new Between(PlayerDrawLayers.Skin,PlayerDrawLayers.Leggings);
+
         protected override void Draw(ref PlayerDrawSet drawInfo)
         {
-            //测试手部
-            int timeframe = (int)(Main.GameUpdateCount / 6 % 10 + 7) * 56;
-            //timeframe = 11 * 56;
-            //drawInfo.drawPlayer.bodyFrame.Y = timeframe;
-            //drawInfo.drawPlayer.legFrame.Y = timeframe;
-            //drawInfo.drawPlayer.headFrame.Y = timeframe;
-            
-            Vector2 ps = drawInfo.Position.Floor() - Main.screenPosition; 
-            //drawInfo.drawPlayer.gravDir = -1;
             Asset<Texture2D> bodyTexture = ElainaBodyTexture;
-            //Main.NewText(drawInfo.drawPlayer.bodyFrame.Y);
-            SpriteEffects SE = SpriteEffects.None;
-            if (drawInfo.drawPlayer.direction < 0) SE = SpriteEffects.FlipHorizontally;
-            ps += new Vector2(10, 18);
-            ps += new Vector2(0, drawInfo.drawPlayer.HeightOffsetVisual+ drawInfo.drawPlayer.HeightOffsetHitboxCenter);
-
             int frame = drawInfo.drawPlayer.legFrame.Y;
-
-            //PrintText(Main.gamePaused);
-            //PrintText(drawInfo.drawPlayer.headFrame);
             Vector2 origin = new(0.5f, 0.025f);
-            //Main.NewText(drawInfo.drawPlayer.legFrame + " "+drawInfo.drawPlayer.bodyFrame);
-            if (drawInfo.drawPlayer.GetModPlayer<ElainaModplayer>().sittingmount || (drawInfo.drawPlayer.mount.Active&& drawInfo.drawPlayer.legFrame.Y==336))
+            bool seated = LayeredPlayerPose.IsSeated(drawInfo);
+            var (position, rotation, effects) = LayeredPlayerPose.FrameTransform(drawInfo, seated);
+            if (seated)
             {
-                if (drawInfo.drawPlayer.sitting.isSitting)
-                {
-                    ps += new Vector2(0, drawInfo.seatYOffset);
-
-                    //drawInfo.drawPlayer.bodyPosition = new Vector2(0, 2);
-                }
                 bodyTexture = ElainaSittingBodyTexture;
                 frame = 0;
                 origin = Vector2.One * 0.5f;
-                //drawInfo.drawPlayer.headPosition = new Vector2(0, -3);
-                drawInfo.drawPlayer.GetModPlayer<ElainaModplayer>().sittingmount = false;
             }
             else
             {
                 drawInfo.drawPlayer.bodyFrame.Y = frame;
             }
 
-            float graRotation = 0;
-            if (drawInfo.drawPlayer.gravDir < 0)//判断重力翻转时
-            {
-                //ps += new Vector2(1f, 21f);// y越大图越上
-                if (drawInfo.drawPlayer.direction == 1)  {
-                    SE = SpriteEffects.FlipVertically;
-                    ps += new Vector2(0, 6);
-                }
-                else
-                {
-                    graRotation = 3.14f;
-                    ps += new Vector2(0, 6f);// y越大图越上
-                    SE = SpriteEffects.None;
-                }
-            }
             Vector2 bodyOrigin = bodyTexture.Size() * origin;
 
             // 单手使用物品时，空闲的后手仍然跟随步态。
@@ -93,13 +55,13 @@ namespace 伊蕾娜.Items.Armors.新版身体
                     RemoveEquipmentBackArm(ref drawInfo);
                     drawInfo.DrawDataCache.Add(new DrawData(
                         ElainaBackHandTexture.Value,
-                        ps.Floor(),
+                        position,
                         new Rectangle(0, backHandFrame, 40, 56),
                         drawInfo.colorArmorBody,
-                        drawInfo.drawPlayer.bodyRotation + graRotation,
+                        rotation,
                         bodyOrigin,
                         1f,
-                        SE,
+                        effects,
                         0
                     )
                     { shader = drawInfo.drawPlayer.cBody });
@@ -108,13 +70,13 @@ namespace 伊蕾娜.Items.Armors.新版身体
 
             drawInfo.DrawDataCache.Add(new DrawData(
                 bodyTexture.Value, // The texture to render.
-                ps.Floor(), // Position to render at.
+                position, // Position to render at.
                 new Rectangle(0, frame, 40, 56), // Source rectangle.
                 drawInfo.colorArmorBody, // Color.
-                drawInfo.drawPlayer.bodyRotation+ graRotation, // Rotation.
+                rotation, // Rotation.
                 bodyOrigin, // Origin. Uses the texture's center.
                 1f, // Scale.
-                SE, // SpriteEffects.
+                effects, // SpriteEffects.
                 0 // 'Layer'. This is always 0 in Terraria.
             )
             { shader = drawInfo.drawPlayer.cBody });
@@ -127,13 +89,13 @@ namespace 伊蕾娜.Items.Armors.新版身体
                 {
                     drawInfo.DrawDataCache.Add(new DrawData(
                         ElainaFrontHandTexture.Value,
-                        ps.Floor(),
+                        position,
                         new Rectangle(0, frontHandFrame, 40, 56),
                         drawInfo.colorArmorBody,
-                        drawInfo.drawPlayer.bodyRotation + graRotation,
+                        rotation,
                         bodyOrigin,
                         1f,
-                        SE,
+                        effects,
                         0
                     )
                     { shader = drawInfo.drawPlayer.cBody });

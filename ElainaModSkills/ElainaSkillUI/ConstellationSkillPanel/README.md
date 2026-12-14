@@ -31,7 +31,7 @@
 - 自动收录注册表中带 `SkillUIInfo` 的 `ElainaSkill`，按 State / Pixels 排列。空白阶段被压缩；星图可平移缩放。
 - 已解锁技能直接使用角色的 `UnlockedSkill` 实例，装配使用 `ActiveSkill`，技能点使用 `SkillPoint`，沿用 KL 的存档格式与装备通知。
 - 解锁复用 `UnlockCondition` / `TryUnlockSkill` / `UnlockSkill`；前置使用 `PrerequisiteSkills`。缺失或循环依赖不能被当作已满足。
-- `IsPassiveSkill` 决定是否可装配，`IsToggleable` / `IsEnabled` 对应实际开关。开关继续沿用 KL 的运行时语义，不额外存档。战斗效果与依赖检查仍由技能自身实现。
+- `IsPassiveSkill` 决定是否可装配。对于 `IsToggleable` 为真的技能，KL 随角色保存 `IsEnabled`，旧存档缺少该字段时默认启用。前置技能关闭不会改写后续技能的开关。
 - 描述使用现有 SkillDesc 本地化、`SkillDescriptionArgs` 与 KL/SUI 富文本。缺失描述或格式参数显示占位；名称缺失时显示技能类名。
 
 ## 技能四态与显现提示

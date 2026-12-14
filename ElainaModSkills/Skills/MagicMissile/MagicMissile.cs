@@ -217,7 +217,7 @@ public class MagicMissile : KLProjectile
         Main.spriteBatch.End();
         Matrix transform = Matrix.CreateTranslation(-Main.screenPosition.X, -Main.screenPosition.Y, 0) * Main.Transform;
         visual.Draw(Main.graphics.GraphicsDevice, trailEffect, trail, points, remaining, transform,
-            DrawSystem.GetBlendStateForBloom(BlendState.NonPremultiplied), Main.GameViewMatrix.TransformationMatrix.M11);
+            DrawSystem.GetBlendStateForBloom(BlendState.NonPremultiplied));
         // 飞行中由飞弹本体盖住拖尾头部；消失后改由消融的爆点遮住截断端口
         if (visual.Expiring)
             visual.DrawHead(Main.graphics.GraphicsDevice, trailEffect, headStamp, headNoise, points[0], remaining, transform,

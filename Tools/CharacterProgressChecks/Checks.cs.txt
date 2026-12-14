@@ -323,6 +323,7 @@ static class Checks
         GameMain.player[0] = character.Player;
         GameMain.myPlayer = 0; GameMain.gameMenu = false;
         character.Progress = 17; character.CurrentLevel = 55;
+        CheckMissileLevels(skillPlayer);
         var lateSkill = new 伊蕾娜.ElainaModSkills.Skills.Ice.ShardbindSkill {Level = 1};
         Check(lateSkill.MaxLevel == 12, "Production skill exposes all twelve levels immediately at character Lv55");
         var lateOwned = new Skill();
@@ -360,6 +361,33 @@ static class Checks
         Check(Refund(fresh) == 0, "Free grants have no paid investment");
     }
 
+    static void CheckMissileLevels(ElainaSkillModPlayer skills)
+    {
+        ContentInstance.Register(new 伊蕾娜.ElainaModSkills.ElainaDamageClass.ElainaBasicDamage());
+        var basic = new MagicMissileSkill { Level = 5 };
+        var multi = new MultiMissileSkill { Level = 1 };
+        foreach (var spell in new ElainaSkill[] {basic, multi}) {
+            var owned = new Skill();
+            typeof(Skill).GetProperty("ModSkill", BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic)!.SetValue(owned, spell);
+            spell.Skill = owned;
+            skills.UnlockedSkill[spell.GetType().Name] = owned;
+            spell.Initialize();
+        }
+        int Damage(ElainaSkill spell) => (int)typeof(ElainaSkill).GetMethod("GetConfiguredDamage", BindingFlags.Instance | BindingFlags.NonPublic)!
+            .Invoke(spell, [null, null])!;
+        int first = Damage(multi);
+        var preview = multi.GetConstellationUpgradePreview(2).Single();
+        Check(multi.MaxLevel == basic.MaxLevel && multi.Level == 1 && preview.Current == first.ToString(), "Multi-shot starts at Lv1 despite a learned Lv5 missile");
+        basic.TryLevelUp();
+        Check(basic.Level == 6 && Damage(multi) == first, "Buying a missile level does not upgrade multi-shot");
+        skills.SkillPoint = 30;
+        Check(multi.GetConstellationUpgradeCondition(2).TryUnlock(skills, multi), "Buy a separate multi-shot level");
+        multi.TryLevelUp();
+        Check(skills.SkillPoint == 0 && multi.Level == 2 && basic.Level == 6 && Damage(multi) > first
+            && preview.Next == Damage(multi).ToString(), "Multi-shot level changes its own damage exactly as previewed");
+        Console.WriteLine($"Multi-shot Lv1/2 damage {first}/{Damage(multi)}, missile Lv{basic.Level} damage {Damage(basic)}");
+    }
+
     static void CheckStudyCosts()
     {
         var (_, skills) = CharacterFixture();
@@ -367,7 +395,7 @@ static class Checks
         int total = 0;
         var plan = new (ElainaSkill Skill, int Unlock, int Upgrade, int Level)[] {
             (new AshenWitchSkill(), 0, 0, 1), (new MagicMissileSkill(), 0, 10, 15),
-            (new MagicBarrierSkill(), 10, 0, 1), (new MultiMissileSkill(), 20, 30, 8),
+            (new MagicBarrierSkill(), 10, 0, 1), (new MultiMissileSkill(), 20, 30, 15),
             (new AlchemySkill(), 10, 15, 7), (new DollControlSkill(), 20, 5, 7),
             (new FlightSkill(), 15, 10, 3), (new WindSlashSkill(), 20, 10, 15),
             (new HealSkill(), 20, 15, 2), (new WaterLaserSKill(), 25, 10, 15),
@@ -395,7 +423,7 @@ static class Checks
             }
             total += unlock + (level - 1) * upgrade;
         }
-        Check(total == 1180, "All planned pre-Hardmode skills at Lv35 cost 1180 points including Recall");
+        Check(total == 1390, "All planned pre-Hardmode skills at Lv35 cost 1390 points including Recall");
         foreach (int characterLevel in Enumerable.Range(5, 31)) {
             int budget = 0;
             foreach (var (skill, unlock, upgrade, _) in plan) {

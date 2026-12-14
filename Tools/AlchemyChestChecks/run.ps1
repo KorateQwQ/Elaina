@@ -3,6 +3,8 @@ $ErrorActionPreference = 'Stop'
 $repo = (Resolve-Path -LiteralPath (Join-Path $PSScriptRoot '../..')).Path
 $output = Join-Path $repo '.vissandbox/alchemy-chest-checks'
 New-Item -ItemType Directory -Force -Path $output | Out-Null
+dotnet build "$repo/../KL/KL.csproj" -c Debug '-t:Compile;CopyFilesToOutputDirectory' -v:q *> "$output/kl-build.log"
+if ($LASTEXITCODE -ne 0) { Get-Content "$output/kl-build.log" -Tail 30; throw 'KL compilation failed.' }
 dotnet build "$repo/伊蕾娜.csproj" -c Debug '-t:Compile;CopyFilesToOutputDirectory' '-p:BuildProjectReferences=false' -v:q *> "$output/build.log"
 if ($LASTEXITCODE -ne 0) { Get-Content "$output/build.log" -Tail 30; throw 'Mod compilation failed.' }
 $project = [xml]'<Project Sdk="Microsoft.NET.Sdk"><PropertyGroup><TargetFramework>net8.0</TargetFramework><OutputType>Exe</OutputType><LangVersion>latest</LangVersion><ImplicitUsings>enable</ImplicitUsings><EnableDefaultCompileItems>false</EnableDefaultCompileItems></PropertyGroup><ItemGroup /></Project>'

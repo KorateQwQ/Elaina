@@ -29,6 +29,10 @@ async function browserTest(){
  writeCurve(20,30);
  // Old saved config with lab fields and a stale stage B; the page must ignore them.
  const config={...B.defaults(),stage:1,baseDpsMode:'stage',baseDps:20,combat:{duration:120}};
+ // Reproduce an old tab saving the crystal-priced row without the basic-shot link.
+ const legacyMulti=config.skills.find(r=>r.id==='MultiMissileSkill');
+ delete legacyMulti.basicShotId;delete legacyMulti.shotMultiplier;
+ Object.assign(legacyMulti,{shots:1,levelsPerPhase:1,energyBudget:1,energyEfficiency:.6,ratio:1.02,cost:54,cd:.8});
  fs.writeFileSync(configPath,JSON.stringify({schema:'elaina-mage-balance-v2',configuration:config}));
  const child=spawn('python',['-u','-c','import server,sys; s=server.make_server(0,sys.argv[1],sys.argv[2]); print("PORT="+str(s.server_port),flush=True); s.serve_forever()',configPath,sourcePath],{cwd:__dirname,windowsHide:true});
  let browser;
@@ -58,31 +62,52 @@ async function browserTest(){
   assert.equal(await stageB(),'40');
   await page.locator('[role="tab"][aria-controls="skillsPage"]').click();
   const field=key=>page.locator(`[data-skill-index="0"][data-skill-field="${key}"]`);
+  const multiIndex=config.skills.findIndex(r=>r.id==='MultiMissileSkill');
+  const shot=page.locator(`[data-skill-index="${multiIndex}"][data-skill-field="shotMultiplier"]`);
+  assert.equal(await shot.count(),1,'An older config must still expose 单发倍率 on the multi-shot row');
+  assert.equal(await shot.inputValue(),'1.2');
+  assert.equal(await page.locator(`[data-skill-index="${multiIndex}"][data-skill-field="energyEfficiency"]`).count(),0);
+  await shot.fill('1.4');
   for(const [index,row] of config.skills.entries()){
-   if(!row.energyCost)continue;
+   if(index===multiIndex||!B.energyBudget(row))continue;
    const inputs=page.locator(`#rotationRows tr:nth-child(${index+1}) .pricing-fields input`);
    assert.deepEqual(await inputs.evaluateAll(nodes=>nodes.map(input=>input.dataset.skillField)),['energyEfficiency'],row.id);
   }
-  assert.equal(await field('energyCost').inputValue(),'2');
-  await field('energyCost').fill('0');
+  assert.equal(await field('energyCost').inputValue(),'0');
+  assert.equal(await field('energyBudget').inputValue(),'2');
+  await field('energyBudget').fill('0');
   assert.equal(await field('energyEfficiency').count(),0);
   assert.ok(await field('cdRatio').isVisible());
   await field('cdRatio').fill('0.35');
   await field('energyCost').fill('4');
   assert.equal(await field('cdRatio').count(),0);
+  await field('energyBudget').fill('4');
+  await field('energyCost').fill('0');
   await field('energyEfficiency').fill('0.75');
   await page.locator('#saveMod').click();
   await page.waitForFunction(()=>document.getElementById('fileStatus').textContent.includes('已保存'));
   const savedConfig=JSON.parse(fs.readFileSync(configPath,'utf8')).configuration;
   assert.deepEqual(Object.keys(savedConfig).sort(),Object.keys(B.defaults()).sort(),'Saving drops the old lab fields');
-  assert.equal(savedConfig.skills[0].energyCost,4);
+  assert.equal(savedConfig.skills[0].energyCost,0);
+  assert.equal(savedConfig.skills[0].energyBudget,4);
   assert.equal(savedConfig.skills[0].energyEfficiency,.75);
   assert.equal(savedConfig.skills[0].cdRatio,.35);
+  assert.equal(savedConfig.skills[multiIndex].basicShotId,'MagicMissileSkill');
+  assert.equal(savedConfig.skills[multiIndex].shotMultiplier,1.4);
+  assert.equal(savedConfig.skills[multiIndex].shots,5);
+  assert.equal(savedConfig.skills[multiIndex].cost,54);
+  assert.equal(savedConfig.skills[multiIndex].cd,.8);
   await page.reload();
   await page.waitForFunction(()=>document.getElementById('fileStatus').textContent.includes('已读取'));
-  assert.equal(await field('energyCost').inputValue(),'4');
+  assert.equal(await field('energyCost').inputValue(),'0');
+  assert.equal(await field('energyBudget').inputValue(),'4');
   assert.equal(await field('energyEfficiency').inputValue(),'0.75');
+  assert.equal(await shot.inputValue(),'1.4');
   await page.locator('[role="tab"][aria-controls="progressionPage"]').click();
+  await page.locator('#progressionDetailSkill').selectOption('MultiMissileSkill');
+  assert.equal(await page.locator('#progressionCoefficient').innerText(),'单发倍率');
+  assert.equal(await page.locator('#progressionDetailRows tr').first().locator('td').nth(6).innerText(),'13.44');
+  assert.ok(await page.locator(`[data-progression-kind="active"][data-progression-index="${multiIndex}"][data-progression-field="levelsPerPhase"]`).isDisabled());
   await page.locator('#progressionDetailSkill').selectOption('WaterBallSkill');
   assert.equal(await page.locator('#progressionCoefficient').innerText(),'性价比');
   fs.writeFileSync(sourcePath,'invalid');

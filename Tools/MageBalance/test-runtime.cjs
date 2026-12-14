@@ -17,7 +17,7 @@ assert.equal(curveRead.status,0,curveRead.stderr);
 B.setDpsCurve(JSON.parse(curveRead.stdout));
 function fixture(s) {
  const phaseSize = s.progression.phaseSize;
- const expected = [...s.basicAttacks,...s.skills].flatMap(row => B.progressionNodes(row,phaseSize).slice(0,20).map((characterLevel,i) => {
+ const expected = [...s.basicAttacks,...s.skills].flatMap(row => B.progressionNodes(B.growthSource(s,row),phaseSize).slice(0,20).map((characterLevel,i) => {
   const r = B.progressionBudget(s,row,characterLevel);
   return {id:row.id,skillLevel:i+1,characterLevel,dps:r.dps,total:r.total,hit:r.integerHit,manaCost:row.cost,cooldown:row.interval??row.cd};
  }));
@@ -27,6 +27,7 @@ const cases = [1,2,5,7,20].map(phaseSize => {
  const s = B.defaults();
  s.progression.phaseSize = phaseSize;
  delete s.skills[0].energyCost; // Old v2 payload without the optional energy fields.
+ delete s.skills[0].energyBudget;
  s.basicAttacks.push({...B.newBasic('IceConeSkill','Ice'),unlockStageCap:10,unlockLevel:6,levelsPerPhase:2,ratio:1.1,interval:.5,shots:3});
  s.basicAttacks.push({...B.newBasic('DenseSkill','Dense'),unlockStageCap:3,unlockLevel:10,levelsPerPhase:10});
  return fixture(s);
@@ -48,7 +49,7 @@ cases.push((()=>{
 })());
 // Explicit-ratio actives price over CD + cast, so ratio stays the DPS over the full cycle; C# is pinned to this via the fixtures.
 {
- const s = B.defaults(), row = {...s.skills.find(r => r.id === 'WaterBallSkill'), energyCost:0, ratio:.2, cd:10, cast:1}, b = B.progressionBudget(s,row,30);
+ const s = B.defaults(), row = {...s.skills.find(r => r.id === 'WaterBallSkill'), energyBudget:0, ratio:.2, cd:10, cast:1}, b = B.progressionBudget(s,row,30);
  assert.ok(Math.abs(b.total - b.baseline*.2*11) < 1e-9 && Math.abs(b.dps - b.baseline*.2) < 1e-9, 'Explicit-ratio active must price over cd + cast');
 }
 
@@ -134,23 +135,85 @@ foreach (var fixture in fixtures.EnumerateArray())
         }
     });
 }
-Test("Official combat skills start at initial DPS and can buy all prior stages immediately", () =>
+Test("Crystal-priced spells use the configured efficiency without charging crystals at every level", () =>
 {
-    store.Apply(fixtures[6].GetProperty("json").GetString());
+    var json = fixtures[6].GetProperty("json").GetString();
+    store.Apply(json);
+    var configured = JsonNode.Parse(json)["configuration"]["skills"].AsArray();
     var config = SkillBalanceSystem.Current;
-    foreach (var (id, cost, expected) in new[] { ("WaterBallSkill",2,800), ("FireBurstSkill",5,3000), ("ShardbindSkill",3,960) })
+    foreach (var (id, budget) in new[] { ("WaterBallSkill",3), ("FireBurstSkill",5),
+        ("ShardbindSkill",3), ("FireTornadoSkill",4) })
     {
+        double efficiency = (double)configured.Single(r => (string)r["id"] == id)["energyEfficiency"];
         var row = config.Skills[id];
-        Check(row.EnergyCost == cost, id + " has incorrect cost");
-        Near(config.GetSkillDamage(1000,row,30), expected);
+        Check(row.EnergyCost == 0 && row.EnergyBudget == budget, id + " has incorrect cost or budget");
+        var legacy = row with { FixedEnergyBudget=0, EnergyCost=budget };
+        foreach (int level in config.GetSkillLevelNodes(row))
+        {
+            double baseline = KLDpsHelper.GetLevelDps(level);
+            double damage = baseline * .1 * 4 * budget * efficiency;
+            Check(config.GetSkillDamage(baseline,row,level) == damage && config.GetSkillDamage(baseline,legacy,level) == damage,
+                $"{id} damage changed at {level}");
+            Check(config.GetSkillDps(baseline,row,level) == damage / row.BaseCooldown, $"{id} DPS changed at {level}");
+        }
+        double expected = 1000 * .1 * 4 * budget * efficiency;
         Near(config.GetSkillDamage(1000,row with { BaseCooldown=200, OccupySeconds=50, ManaCost=9999, DpsRatio=3 },30), expected);
         Near(config.GetSkillDamage(1000,row with { EnergyEfficiency=row.EnergyEfficiency / 2 },30), expected / 2);
     }
+});
+Test("Multi-shot uses the editable multiplier and its own learned level for all five shots", () =>
+{
+    var payload = JsonNode.Parse(fixtures[6].GetProperty("json").GetString());
+    var settings = payload["configuration"]["skills"].AsArray().Single(r => (string)r["id"] == "MultiMissileSkill");
+    double multiplier = (double)settings["shotMultiplier"];
+    var config = SkillBalanceSystem.Current;
+    var basic = config.Skills["MagicMissileSkill"];
+    var multi = config.Skills["MultiMissileSkill"];
+    Check(multi.BasicShotSource == basic && multi.EnergyCost == 0 && multi.HitCount == 5, "Wrong multi-shot setup");
+    Check(config.GetSkillLevelNodes(multi).SequenceEqual(config.GetSkillLevelNodes(basic)), "Upgrade nodes differ");
+    var caster = new Player();
+    var magic = new DamageClass();
+    foreach (var (bonus,flat) in new[]{(1f,0f), (1.37f,0f), (1.37f,12f)})
+    {
+        caster.DamageMultiplier = bonus;
+        caster.FlatDamage = flat;
+        for (int level = 1; level <= config.GetSkillLevelCap(basic, 90); level++)
+        {
+            Check(SkillBalanceSystem.TryGetPlayerBalance(caster,basic.Id,level,magic,out var one), "Missing missile");
+            Check(SkillBalanceSystem.TryGetPlayerBalance(caster,multi.Id,level,magic,out var group), "Missing multi-shot");
+            double shot = one.BaseCastDamage / one.HitCount * multiplier;
+            Near(group.BaseCastDamage, shot * 5);
+            Near(group.CastDamage / 5, one.CastDamage / one.HitCount * multiplier);
+            Near(group.BaseDps, shot * 5 / multi.BaseCooldown);
+            Check(group.DamagePerHit == SkillBalanceConfig.ToHitDamage(one.CastDamage / one.HitCount * multiplier), "Incorrect shot rounding");
+            Check(SkillBalanceSystem.GetBaseDamage(level,multi.Id) == SkillBalanceConfig.ToHitDamage(shot), "Per-shot split changed damage");
+        }
+    }
+    settings["shotMultiplier"] = 1.2;
+    store.Apply(payload.ToJsonString());
+    Check(SkillBalanceSystem.GetBaseDamage(1,multi.Id) < SkillBalanceSystem.GetBaseDamage(2,multi.Id), "Multi-shot upgrade has no effect");
+    var source = payload["configuration"]["basicAttacks"].AsArray().Single(r => (string)r["id"] == basic.Id);
+    source["interval"] = .6;
+    source["shots"] = 3;
+    source["ratioCurve"] = JsonNode.Parse("[[1,0.5],[90,1.25]]");
+    source["levelsPerPhase"] = 3;
+    store.Apply(payload.ToJsonString());
+    var changed = SkillBalanceSystem.Current;
+    var linked = changed.Skills[multi.Id];
+    Check(changed.GetSkillCharacterLevel(linked,2) == changed.GetSkillCharacterLevel(changed.Skills[basic.Id],2), "Stale growth source");
+    Near(changed.GetSkillDamage(100,linked,1), 100 * .5 * .6 / 3 * 1.2 * 5);
+    source["id"] = "MissingSource";
+    Check(Rejects(payload.ToJsonString()), "Invalid shot source accepted");
+    store.Apply(fixtures[6].GetProperty("json").GetString());
+});
+Test("Official combat skills start at initial DPS and can buy all prior stages immediately", () =>
+{
+    var config = SkillBalanceSystem.Current;
     foreach (var entry in config.Skills.Values.Where(x => x.GrowthStartLevel == 1))
     {
         Check(config.GetSkillCharacterLevel(entry, 1) == 1, entry.Id + " grants unlock-stage damage");
         int cap = config.GetSkillLevelCap(entry, 65);
-        Check(cap == (entry.Kind == SkillBalanceKind.BasicAttack ? 27 : 14), entry.Id + " skipped historical levels");
+        Check(cap == (entry.Kind == SkillBalanceKind.BasicAttack || entry.BasicShotSource != null ? 27 : 14), entry.Id + " skipped historical levels");
         Check(config.GetSkillCharacterLevel(entry, cap) == 65, entry.Id + " cannot catch up immediately");
         var changedUnlock = entry with { UnlockLevel = 86, UnlockStageCap = 90 };
         Check(config.GetSkillLevelNodes(entry).SequenceEqual(config.GetSkillLevelNodes(changedUnlock)), "Unlock changes damage progression");
@@ -395,10 +458,11 @@ namespace Terraria
     public class Player
     {
         public float DamageMultiplier = 1;
-        public StatModifier GetTotalDamage(DamageClass damageClass) => new(DamageMultiplier);
+        public float FlatDamage;
+        public StatModifier GetTotalDamage(DamageClass damageClass) => new(DamageMultiplier, FlatDamage);
         public T GetModPlayer<T>() => throw new Exception("Damage must not query player progression");
     }
-    public readonly record struct StatModifier(float Multiplier) {public float ApplyTo(float value) => value*Multiplier;}
+    public readonly record struct StatModifier(float Multiplier, float Flat) {public float ApplyTo(float value) => value*Multiplier+Flat;}
     public static class Main
     {
         public static bool gameMenu=true, dedServ;

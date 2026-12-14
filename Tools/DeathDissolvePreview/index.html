@@ -1,0 +1,73 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>伊蕾娜 · 化蝶</title>
+  <link rel="stylesheet" href="player.css">
+</head>
+<body>
+<main id="elaina-dusk">
+  <style>
+    #elaina-dusk { display: grid; gap: 12px; min-width: 0; }
+    #elaina-dusk .duo { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 8px; }
+    #elaina-dusk .film { display: block; width: 100%; aspect-ratio: 9/5; border-radius: 12px; }
+    #elaina-dusk .label { display: flex; align-items: center; gap: .6em; }
+    #elaina-dusk .label svg { color: light-dark(#ad486e,#ffadd3); }
+    #elaina-dusk .tracks { display: grid; gap: 2px; }
+    #elaina-dusk .scrub { position: relative; display: flex; align-items: center; }
+    #elaina-dusk .ticks { position: absolute; pointer-events: none; inset-inline: 8px; bottom: 1px; }
+    #elaina-dusk .cue { position: absolute; width: 6px; height: 6px; transform: translate(-50%,-100%) rotate(45deg); background: light-dark(#b03969,#ffadd3); }
+    #elaina-dusk .clock { display: flex; align-items: baseline; gap: 6px; white-space: nowrap; }
+    #elaina-dusk .keys { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; }
+    #elaina-dusk [hidden] { display: none; }
+  </style>
+  <div class="duo">
+    <div class="label">
+      <svg width="25" height="24" viewBox="0 0 26 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+        <path id="elaina-wing" d="M12.6 13C9 7 3 3 1.8 4.3.4 6.3 3 13 7.1 14 3.3 16.5 7 22 10.5 19.7 12.1 18.7 12.4 16.3 12.6 15M7 14Q10 14.8 12 14"/>
+        <use href="#elaina-wing" transform="translate(26) scale(-1 1)"/><path d="M11.3 8.2Q13 10 13 12V18M14.7 8.2Q13 10 13 12"/>
+      </svg>
+      <strong>伊蕾娜 · 化蝶</strong>
+    </div>
+    <div class="viz-controls" role="group" aria-label="死亡场景">
+      <button class="btn" type="button" data-scene="ground" aria-pressed="true">平地</button>
+      <button class="btn" type="button" data-scene="air" aria-pressed="false">高空</button>
+    </div>
+  </div>
+  <canvas class="film" width="864" height="480" role="img" aria-label="伊蕾娜的死亡动作，两秒后身体化成光粒，粉色蝴蝶振翅飘散"></canvas>
+  <div class="tracks">
+    <div class="duo">
+      <label class="clock tabular-nums" for="elaina-death-tick">死亡后 <span data-time>0.00 秒</span></label>
+      <span class="text-small" data-phase aria-live="polite"></span>
+    </div>
+    <div class="scrub">
+      <input class="form-range" type="range" id="elaina-death-tick" min="0" max="372" step="1" value="0" aria-label="死亡后经过时间">
+      <div class="ticks" aria-hidden="true"><span class="cue"></span></div>
+    </div>
+    <div class="keys">
+      <div class="viz-controls">
+        <button type="button" class="btn btn-primary" data-play aria-label="暂停">
+          <svg width="16" height="16" viewBox="0 0 16 16" fill="currentColor" aria-hidden="true"><path d="M3 2h3v12H3zm7 0h3v12h-3z"/></svg>
+          <span>暂停</span>
+        </button>
+        <button type="button" class="btn" data-replay aria-label="从死亡动作开始重播">
+          <svg width="16" height="16" viewBox="0 0 16 16" stroke="currentColor" stroke-width="1.6" fill="none" stroke-linejoin="round" stroke-linecap="round" aria-hidden="true"><path d="M2.6 5.5a5.7 5.7 0 1 1 .4 6M2.4 2v3.8h3.8"/></svg>
+          重播
+        </button>
+      </div>
+      <div class="viz-controls">
+        <button type="button" class="btn" data-start>跳到 2 秒</button>
+        <button type="button" class="btn" data-slow aria-label="半速播放" aria-pressed="false">0.5×</button>
+      </div>
+    </div>
+  </div>
+  <img data-sky src="dusk.png" hidden alt="">
+  <img data-moss src="moss.png" hidden alt="">
+</main>
+<script src="assets.js"></script>
+<script src="../FireTornadoLookPreview/wings.js"></script>
+<script src="effect.js"></script>
+<script src="player.js"></script>
+</body>
+</html>

@@ -1,0 +1,141 @@
+using System.Reflection;
+using System.Runtime.CompilerServices;
+using System.Text.Json;
+using KL.Configs;
+using KL.Drawing.PlayerPoses;
+using Microsoft.Xna.Framework;
+using Microsoft.Xna.Framework.Graphics;
+using ReLogic.Content;
+using SDL2;
+using Terraria;
+using Terraria.Graphics.Light;
+using Terraria.ID;
+using Terraria.ModLoader;
+using 伊蕾娜.ElainaModSkills.Skills.Fire;
+using World = Terraria.Main;
+
+using var capture = new Capture(args[0], args[1]);
+capture.RunOneFrame();
+if (!capture.Done) throw new InvalidOperationException("未导出死亡姿势。");
+
+// 无帽常服只使用基类的身体绘制。按真实腰点绘到透明底，包含腾空转身的中间角度。
+sealed class Capture : Game
+{
+    const BindingFlags Hidden = BindingFlags.Instance | BindingFlags.Static | BindingFlags.NonPublic | BindingFlags.Public;
+    const int Cell = PlayerDeathPose.Cell;
+    const int Floor = 160 * 16;
+    readonly string root, output;
+    public bool Done { get; private set; }
+
+    public Capture(string root, string output)
+    {
+        this.root = root;
+        this.output = output;
+        _ = new GraphicsDeviceManager(this) { PreferredBackBufferWidth = 320, PreferredBackBufferHeight = 180 };
+        IsFixedTimeStep = false;
+        SDL.SDL_HideWindow(Window.Handle);
+        CheckHidden();
+    }
+
+    void CheckHidden()
+    {
+        var flags = (SDL.SDL_WindowFlags)SDL.SDL_GetWindowFlags(Window.Handle);
+        if (!flags.HasFlag(SDL.SDL_WindowFlags.SDL_WINDOW_HIDDEN) || flags.HasFlag(SDL.SDL_WindowFlags.SDL_WINDOW_SHOWN))
+            throw new InvalidOperationException($"预览窗口意外显示 {flags}");
+    }
+
+    protected override void LoadContent()
+    {
+        CheckHidden();
+        Terraria.Program.SavePath = output;
+        World.instance = (World)RuntimeHelpers.GetUninitializedObject(typeof(World));
+        World.maxTilesX = 120;
+        World.maxTilesY = 200;
+        World.tile = (Tilemap)Activator.CreateInstance(typeof(Tilemap), Hidden, null, new object[] { (ushort)World.maxTilesX, (ushort)World.maxTilesY }, null)!;
+        World.tileSolid[TileID.Stone] = true;
+        for (int x = 2; x < World.maxTilesX - 2; x++)
+        {
+            Tile tile = World.tile[x, Floor / 16];
+            tile.HasTile = true;
+            tile.TileType = TileID.Stone;
+        }
+        ContentInstance.Register(new DeathPoseConfig());
+        typeof(Lighting).GetField("_activeEngine", Hidden)!.SetValue(null, new FlatLight());
+        Lighting.GlobalBrightness = 1;
+    }
+
+    protected override void Draw(GameTime gameTime)
+    {
+        CheckHidden();
+        using var file = File.OpenRead(Path.Combine(root, "Items/Armors/新版身体/Death.png"));
+        using var texture = Texture2D.FromStream(GraphicsDevice, file);
+        var strip = (Asset<Texture2D>)Activator.CreateInstance(typeof(Asset<Texture2D>), Hidden, null, new object[] { "Death" }, null)!;
+        typeof(Asset<Texture2D>).GetMethod("SubmitLoadedContent", Hidden)!.Invoke(strip, new object[] { texture, null });
+        using var batch = new SpriteBatch(GraphicsDevice);
+        using var target = new RenderTarget2D(GraphicsDevice, Cell, Cell);
+        var frames = new List<Color[]>();
+
+        int CaptureBody(PlayerDeathPose pose)
+        {
+            CheckHidden();
+            GraphicsDevice.SetRenderTarget(target);
+            GraphicsDevice.Clear(Color.Transparent);
+            batch.Begin(SpriteSortMode.Deferred, BlendState.AlphaBlend, SamplerState.PointClamp, DepthStencilState.None, RasterizerState.CullNone);
+            pose.Draw(batch, pose.Waist - new Vector2(Cell / 2));
+            batch.End();
+            GraphicsDevice.SetRenderTarget(null);
+            var pixels = new Color[Cell * Cell];
+            target.GetData(pixels);
+            if (pixels.Count(c => c.A > 0) < 300) throw new InvalidOperationException($"姿势缺失 {pose.Frame}");
+            int id = frames.FindIndex(f => f.AsSpan().SequenceEqual(pixels));
+            if (id >= 0) return id;
+            frames.Add(pixels);
+            return frames.Count - 1;
+        }
+
+        object Motion(int height)
+        {
+            var player = (Player)RuntimeHelpers.GetUninitializedObject(typeof(Player));
+            player.direction = 1;
+            player.Bottom = new Vector2(960, Floor - height);
+            var pose = new PlayerDeathPose(player, strip);
+            pose.Start();
+            var path = new List<int[]>();
+            int impact = -1;
+            while (pose.Age <= 300)
+            {
+                if (impact == -1 && pose.Grounded) impact = pose.Age;
+                path.Add([(int)MathF.Round(pose.Waist.X) - 960, (int)MathF.Round(pose.Waist.Y) - Floor, CaptureBody(pose)]);
+                if (pose.Frame == DeathPoseFrame.Rest && pose.Velocity == Vector2.Zero) break;
+                pose.Update();
+            }
+            if (pose.Frame != DeathPoseFrame.Rest || (height > 0) != (impact > 120 && impact < 210))
+                throw new InvalidOperationException($"场景未覆盖预期的两秒边界 {height}, {impact}");
+            Console.WriteLine($"height={height}, impact={impact}, settled={pose.Age}, poses={frames.Count}");
+            return new { path, impact };
+        }
+
+        var ground = Motion(0);
+        var air = Motion(70 * 16);
+        using var atlas = new Texture2D(GraphicsDevice, Cell, Cell * frames.Count);
+        atlas.SetData(frames.SelectMany(f => f).ToArray());
+        using var png = new MemoryStream();
+        atlas.SaveAsPng(png, atlas.Width, atlas.Height);
+        var settings = FireButterflyTuning.Capture();
+        var data = new { ground, air, sheet = Convert.ToBase64String(png.ToArray()), cell = Cell,
+            wings = FireButterflyDrawing.BrowserShape(), settings.FlapSpeed, settings.SizeMin, settings.SizeMax };
+        File.WriteAllText(Path.Combine(output, "assets.js"), "// Generated by run.ps1\nconst deathAssets = " + JsonSerializer.Serialize(data) + ";\n");
+        CheckHidden();
+        Done = true;
+        Exit();
+    }
+}
+
+sealed class FlatLight : ILightingEngine
+{
+    public void Rebuild() { }
+    public void AddLight(int x, int y, Vector3 color) { }
+    public void ProcessArea(Rectangle area) { }
+    public Vector3 GetColor(int x, int y) => Vector3.One;
+    public void Clear() { }
+}

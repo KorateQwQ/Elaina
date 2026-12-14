@@ -26,7 +26,7 @@ sealed partial class PosePreview
         else result.BoringSetup(player, new(), new(), new(), player.position, 0, 0, Vector2.Zero);
         return result;
     }
-    void CheckAppearance(SpriteBatch batch)
+    void PrepareAppearanceFixture()
     {
         // Only the host's window/lighting are fixtures. Both native setup paths,
         // the appearance scopes and head/leg drawing below are production code.
@@ -49,7 +49,11 @@ sealed partial class PosePreview
         ArmorIDs.Legs.Sets.HidesBottomSkin[1] = true;
         foreach (var field in new[] { "_head", "_body", "_legs" })
             typeof(ElainaAppearanceSystem).GetField(field, Hidden)!.SetValue(null, 1);
+    }
 
+    void CheckAppearance(SpriteBatch batch)
+    {
+        PrepareAppearanceFixture();
         var wizard = new Item(ItemID.WizardHat);
         var nebulaHead = new Item(ItemID.NebulaHelmet);
         var nebulaBody = new Item(ItemID.NebulaBreastplate);
@@ -71,7 +75,7 @@ sealed partial class PosePreview
                 var original = Equipment(player);
                 var late = Prepare();
                 if (outfit.Item1 == nebulaHead.headSlot) Check(late.headGlowMask >= 0, "Native setup reproduces Nebula's leftover head glow");
-                using (var scope = new ElainaAppearanceSystem.AppearanceScope(player,1,1,1))
+                using (var scope = new PoseEquipmentScope(player,1,1,1))
                 {
                     var fixedDraw = Prepare();
                     Check(fixedDraw.headGlowMask == -1 && fixedDraw.bodyGlowMask == -1 && fixedDraw.armGlowMask == -1 && fixedDraw.legsGlowMask == -1,
@@ -90,7 +94,7 @@ sealed partial class PosePreview
         for (int slot = 0; slot < ArmorIDs.Head.Count; slot++)
         {
             player.head = slot; player.body = player.legs = 1;
-            using (var scope = new ElainaAppearanceSystem.AppearanceScope(player,1,1,1))
+            using (var scope = new PoseEquipmentScope(player,1,1,1))
             {
                 var draw = Prepare();
                 Check(draw.headGlowMask == -1 && !draw.fullHair && !draw.hatHair, "Helmet sweep failed at " + slot);
@@ -98,17 +102,15 @@ sealed partial class PosePreview
             Check(player.head == slot, "Helmet sweep modified equipment " + slot);
         }
         var saved = Equipment(player);
-        try { using var scope = new ElainaAppearanceSystem.AppearanceScope(player,1,1,1); throw new InvalidOperationException("fixture"); }
-        catch (InvalidOperationException) { }
+        ExpectFixtureFailure(error => { using var scope = new PoseEquipmentScope(player,1,1,1); throw error; });
         Check(Equipment(player) == saved, "Exceptions restore appearance");
-        using (var outer = new ElainaAppearanceSystem.AppearanceScope(player,1,1,1))
+        using (var outer = new PoseEquipmentScope(player,1,1,1))
         {
-            using (var inner = new ElainaAppearanceSystem.AppearanceScope(player,2,2,2)) { }
+            using (var inner = new PoseEquipmentScope(player,2,2,2)) { }
             Check(player.head == 1 && player.body == 1, "Nested previews restore the outer appearance");
         }
         Check(Equipment(player) == saved, "Nested previews restore real equipment");
         CheckRendererEntryPoints(outfits[1]);
-        CheckPausedHat();
         RenderAppearance(batch, outfits);
         CheckSleepPortrait(batch);
         Console.WriteLine($"Native appearance setup: {appearanceChecks} checks passed; all {ArmorIDs.Head.Count} helmet slots covered.");
@@ -142,27 +144,24 @@ sealed partial class PosePreview
             Check(Equipment(player) == original && player.armor.SequenceEqual(armor), "Shared renderer restores equipment and leaves inventory slots alone");
         }
         player.GetModPlayer<global::伊蕾娜.ElainaModplayer>().Elaina = true;
-        On_LegacyPlayerRenderer.orig_DrawPlayerInternal failing = (_,_,_,_,_,_,_,_,_,_) => throw new InvalidOperationException("draw fixture");
-        try
+        ExpectFixtureFailure(error =>
         {
+            On_LegacyPlayerRenderer.orig_DrawPlayerInternal failing = (_,_,_,_,_,_,_,_,_,_) => throw error;
             typeof(ElainaAppearanceSystem).GetMethod("DrawPlayerInternal", Hidden)!.Invoke(null,
                 new object[] { failing, null, null, player, player.position, 0f, Vector2.Zero, 0f, 1f, 1f, false });
-        }
-        catch (TargetInvocationException e) when (e.InnerException is InvalidOperationException) { }
+        });
         Check(Equipment(player) == original, "A failed original renderer still restores the player's state");
     }
 
-    void CheckPausedHat()
+    // 同步执行，精确匹配主动注入的异常对象，不能把渲染器自身的异常当成恢复成功。
+    static void ExpectFixtureFailure(Action<Exception> action)
     {
-        var owner = player.GetModPlayer<global::伊蕾娜.ElainaModplayer>();
-        foreach (bool menu in new[] { false, true })
-        {
-            Host.gameMenu = menu; Host.gamePaused = !menu; owner.掉落帽子 = 100;
-            var draw = new PlayerDrawSet { drawPlayer = player, DrawDataCache = new(), colorArmorHead = Color.White };
-            for (int i = 0; i < 120; i++) hatLayer.DrawWithTransformationAndChildren(ref draw);
-            Check(owner.掉落帽子 == 100, "Repeated paused/menu draws cannot advance the falling-hat clock");
-        }
-        owner.掉落帽子 = 0;
+        var expected = new InvalidOperationException("injected draw error");
+        using var test = new Task(() => action(expected));
+        test.RunSynchronously();
+        var actual = test.Exception?.InnerException ?? throw new Exception("未触发注入的绘制异常");
+        if (actual is TargetInvocationException reflection) actual = reflection.InnerException;
+        if (actual != expected) global::System.Runtime.ExceptionServices.ExceptionDispatchInfo.Throw(actual);
     }
 
     void RenderAppearance(SpriteBatch batch, (int Head,int Body,int Legs)[] outfits)
@@ -181,9 +180,9 @@ sealed partial class PosePreview
                 PlayerDrawSet draw;
                 // Row 0 reproduces late replacement. Row 1 selects appearance
                 // before calling native BoringSetup, exactly as the new hooks do.
-                var scope = row==1 ? new ElainaAppearanceSystem.AppearanceScope(player,1,1,1) : default;
+                var scope = row==1 ? new PoseEquipmentScope(player,1,1,1) : default;
                 try { draw=Prepare(); } finally { scope.Dispose(); }
-                using var rendering=new ElainaAppearanceSystem.AppearanceScope(player,1,1,1);
+                using var rendering=new PoseEquipmentScope(player,1,1,1);
                 foreach (int glow in new[] { draw.headGlowMask, draw.bodyGlowMask, draw.armGlowMask, draw.legsGlowMask }.Where(g => g >= 0).Distinct())
                     TextureAssets.GlowMask[glow]=Asset(Content.Load<Texture2D>("Images/Glow_"+glow));
                 alignment.ModifyDrawInfo(ref draw);

@@ -109,8 +109,10 @@ public sealed class SkillBalanceSystem : ModSystem
         if (hits < 1) throw new ArgumentOutOfRangeException(nameof(hitCount));
         int characterLevel = config.GetSkillCharacterLevel(entry, skillLevel);
         double baseline = GetCharacterBaselineDps(characterLevel);
-        double baseDamage = config.GetSkillDamage(baseline, entry, characterLevel);
-        double damage = player.GetTotalDamage(damageClass).ApplyTo((float)baseDamage);
+        double sourceDamage = config.GetSourceDamage(baseline, entry, characterLevel);
+        double baseDamage = entry.ToCastDamage(sourceDamage);
+        // 固定值加成也按同级普攻结算一次，避免五发平分一份加成。
+        double damage = entry.ToCastDamage(player.GetTotalDamage(damageClass).ApplyTo((float)sourceDamage));
         result = new(entry, config.GetSkillDps(baseline, entry, characterLevel), baseDamage, damage, hits,
             SkillBalanceConfig.ToHitDamage(damage, hits), skillLevel, characterLevel);
         return true;

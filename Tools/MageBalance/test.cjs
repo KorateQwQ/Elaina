@@ -59,11 +59,11 @@ test('Cooldown damage ratio reduces only the cooldown-priced skill damage',()=>{
  near(B.progressionBudget(s,x,10).total,150);x.cdRatio=.5;near(B.progressionBudget(s,x,10).total,100);
 });
 test('Explicit DPS ratio prices the full cooldown plus cast cycle',()=>{
- const s=B.defaults(),x={...s.skills[0],energyCost:0,ratio:.2,cd:10,cast:1,k:99};const r=B.progressionBudget(s,x,10);
+ const s=B.defaults(),x={...s.skills[0],energyBudget:0,ratio:.2,cd:10,cast:1,k:99};const r=B.progressionBudget(s,x,10);
  near(r.total,50*.2*11);near(r.dps,10);near(r.ratio,.2);
 });
 test('Active skill curves replace their own coefficient: DPS ratio for ratio skills, K otherwise',()=>{
- const s=B.defaults(),k={...s.skills[0],energyCost:0,cost:100,cd:10,cdRatio:1,cast:1,k:1,ratioCurve:[[1,2],[11,4]]};s.skills[0]=k;
+ const s=B.defaults(),k={...s.skills[0],energyBudget:0,cost:100,cd:10,cdRatio:1,cast:1,k:1,ratioCurve:[[1,2],[11,4]]};s.skills[0]=k;
  near(B.progressionBudget(s,k,1).k,2);near(B.progressionBudget(s,k,6).k,3);near(B.progressionBudget(s,k,50).k,4);
  near(B.progressionBudget(s,k,6).total,B.levelDps(6)*(.04/20*100*10*3));near(B.progressionBudget(s,k,6).coef,3);
  const r={...s.skills[1],ratio:.2,cd:10,cast:1,ratioCurve:[[1,.1],[21,.3]]};s.skills[1]=r;
@@ -74,7 +74,7 @@ test('Active skill curves replace their own coefficient: DPS ratio for ratio ski
  for(const row of [B.newSkill('X','X'),...B.defaults().skills])assert.deepEqual(Array.from(row.ratioCurve),[]);
 });
 test('Fractional mana costs are valid for basic attacks and active skills',()=>{
- const s=B.defaults();s.basicAttacks[0].cost=2.5;s.skills[0].cost=12.5;s.skills[0].energyCost=0;assert.ok(B.validBasics(s));
+ const s=B.defaults();s.basicAttacks[0].cost=2.5;s.skills[0].cost=12.5;s.skills[0].energyBudget=0;assert.ok(B.validBasics(s));
  near(B.progressionBudget(s,s.skills[0],10).total*2,B.progressionBudget(s,{...s.skills[0],cost:25},10).total);
 });
 test('Armor aggregation',()=>{
@@ -383,7 +383,7 @@ async function browserTests(){
   await page.getByRole('button',{name:'删除'+addedName,exact:true}).click();
   assert.equal(await page.locator('#rotationRows tr').count(),B.defaults().skills.length);
   await showManaPricing();await page.locator('#occupyRatio').fill('0.5');near((await stored()).occupyRatio,.5);
-  await page.locator('[data-skill-index="0"][data-skill-field="energyCost"]').fill('0');
+  await page.locator('[data-skill-index="0"][data-skill-field="energyBudget"]').fill('0');
   const waterCurve=page.getByRole('textbox',{name:'水球魔法系数曲线',exact:true}),waterK=page.getByRole('spinbutton',{name:'水球魔法魔力转换率',exact:true});
   assert.equal(await waterCurve.inputValue(),'');assert.equal(await waterK.isDisabled(),false);
   await waterCurve.fill('1:250');await waterCurve.press('Tab');
@@ -391,7 +391,7 @@ async function browserTests(){
   await waterCurve.fill('1:0.5，50：150');await waterCurve.press('Tab');
   assert.equal(await waterCurve.inputValue(),'1:0.5, 50:150');assert.equal(await page.getByRole('spinbutton',{name:'水球魔法魔力转换率',exact:true}).isDisabled(),true);
   assert.deepEqual((await stored()).skills[0].ratioCurve,[[1,.5],[50,150]]);
-  await page.locator('[data-skill-index="0"][data-skill-field="energyCost"]').fill('2');
+  await page.locator('[data-skill-index="0"][data-skill-field="energyBudget"]').fill('2');
   await page.locator('#skillPanel').screenshot({path:path.join(out,'skill-config.png')});
   await page.setViewportSize({width:390,height:844});
   await noOverflow('Skill configuration must not overflow on mobile');

@@ -1,7 +1,7 @@
 import {W,H,source,eyeShift,ease,mix} from './pose.mjs';
 
 // 在线性覆盖率上做预乘采样，透明区的隐藏色不会渗入轮廓。
-function pixel(dst,j,src,u,v) {
+export function pixel(dst,j,src,u,v) {
   if(u<0||u>W-1||v<0||v>H-1)return;
   const x=Math.min(W-2,u|0),y=Math.min(H-2,v|0),i=(x+y*W)*4;
   const f=u-x,g=v-y;

@@ -16,6 +16,6 @@ public sealed class Action_FireTornado : RaisedWandSlashAction
     {
         base.Update(actions, frame, progress);
         int tick = frame - SpawnFrame + 1;
-        ApplyPose(actions, tick, GatherTicks - 1, tick <= GatherTicks ? owner.direction : 0);
+        ApplyPose(actions, frame, tick <= GatherTicks ? owner.direction : 0);
     }
 }

@@ -77,8 +77,13 @@ $skillSource = [IO.File]::ReadAllText((Join-Path $repo '../KL/SkillSystem/Skill.
 $playerSource = [IO.File]::ReadAllText((Join-Path $repo '../KL/SkillSystem/KLSkillModPlayer.cs'))
 $stateSource = [IO.File]::ReadAllText((Join-Path $repo 'System/ElainaStatePlayer.cs'))
 $skillPlayerSource = [IO.File]::ReadAllText((Join-Path $repo 'ElainaModSkills/ElainaSkillModPlayer.cs'))
+$fireSkillSource = [IO.File]::ReadAllText("$repo/ElainaModSkills/Skills/Fire/FireLaserSkill.cs")
 $members = @{
-    '// LIVE_FIRE_DAMAGE_PREVIEW' = [regex]::Match([IO.File]::ReadAllText("$repo/ElainaModSkills/Skills/Fire/FireLaserSkill.cs"), '(?ms)^    public override \(string Label, string Current, string Next, string Unit\)\[\] GetConstellationUpgradePreview\(int nextLevel\)\s*\{.*?^    \}').Value
+    '// LIVE_FIRE_DAMAGE_PREVIEW' = [regex]::Match($fireSkillSource, '(?ms)^    public override \(string Label, string Current, string Next, string Unit\)\[\] GetConstellationUpgradePreview\(int nextLevel\)\s*\{.*?^    \}').Value
+    '// LIVE_FIRE_COOLDOWN' = [regex]::Match($fireSkillSource, '(?m)^    public const float SkillCooldown = [^\r\n]+').Value
+    '// LIVE_FIRE_INTERVAL' = [regex]::Match($fireSkillSource, '(?m)^    private static int IntervalFrames\([^\r\n]+').Value
+    '// LIVE_FIRE_DESCRIPTION' = [regex]::Match($fireSkillSource, '(?ms)^    protected override object\[\] SkillDescriptionArgs\s*\{.*?^    \}').Value
+    '// LIVE_FIRE_CHARGE' = [regex]::Match([IO.File]::ReadAllText("$repo/ElainaModSkills/Skills/Fire/FireLaser.cs"), '(?m)^    internal static int ChargeTicks => [^\r\n]+').Value
     '// LIVE_MAX_LEVEL' = [regex]::Match($modSkillSource, '(?m)^    public virtual int MaxLevel =>[^\r\n]+').Value
     '// LIVE_TRY_LEVEL_UP' = [regex]::Match($modSkillSource, '(?s)    public virtual void TryLevelUp\(\)\s*\{.*?\n    \}').Value
     '// LIVE_SKILL_MAX_LEVEL' = [regex]::Match($skillSource, '(?m)^    public int MaxLevel =>[^\r\n]+').Value

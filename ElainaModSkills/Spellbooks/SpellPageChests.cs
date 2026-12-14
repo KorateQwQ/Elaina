@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
+using KL.Utils.Chests;
 using Terraria.ID;
 using Terraria.ModLoader.IO;
 using 伊蕾娜.ElainaModAlchemy.Gameplay;
@@ -11,13 +12,29 @@ namespace 伊蕾娜.ElainaModSkills.Spellbooks;
 
 public sealed class SpellPageChests : ModSystem
 {
-    private sealed record Site(Chest Chest, bool IsWater, HashSet<string> Readers);
-    private readonly Dictionary<Point, Site> sites = [];
+    private sealed record Site(bool IsWater, HashSet<string> Readers);
+    private readonly NaturalChestRegistry<Site> sites = new();
+
+    public override void Load()
+    {
+        ChestOpeningSystem.BeforeLocalRequest += UpdateReader;
+        ChestOpeningSystem.Opening += OnOpening;
+    }
+
+    public override void Unload()
+    {
+        ChestOpeningSystem.BeforeLocalRequest -= UpdateReader;
+        ChestOpeningSystem.Opening -= OnOpening;
+    }
+
+    private static void UpdateReader(Player player) => player.GetModPlayer<SpellPageReader>().UpdateDiscovery();
+    private static void OnOpening(Player player, int index) => Open(player, Main.chest[index]);
 
     public override void ClearWorld() => sites.Clear();
 
     public override void PostWorldGen()
     {
+        sites.Clear();
         foreach (var chest in Main.chest)
         {
             if (chest == null) continue;
@@ -26,50 +43,39 @@ public sealed class SpellPageChests : ModSystem
             int style = tile.TileFrameX / 36;
             bool water = style == 17;
             if (water || (style is 3 or 4 && WorldGen.genRand.Next(100) < 30))
-                sites.Add(new(chest.x, chest.y), new(chest, water, []));
+                sites.Register(chest, new(water, []));
         }
     }
 
     public override void SaveWorldData(TagCompound tag)
     {
-        tag["SpellPageChests"] = sites.Where(pair => IsOriginalChest(pair.Key, pair.Value.Chest)).Select(pair => new TagCompound
-            {
-                ["X"] = pair.Key.X, ["Y"] = pair.Key.Y, ["Water"] = pair.Value.IsWater,
-                ["Readers"] = pair.Value.Readers.ToList()
-            }).ToList();
-    }
-
-    private static bool IsOriginalChest(Point at, Chest expected)
-    {
-        int index = Chest.FindChest(at.X, at.Y);
-        return index >= 0 && ReferenceEquals(Main.chest[index], expected);
+        tag["SpellPageChests"] = sites.Save(site => new TagCompound
+        {
+            ["Water"] = site.IsWater, ["Readers"] = site.Readers.ToList()
+        });
     }
 
     public override void LoadWorldData(TagCompound tag)
     {
-        sites.Clear();
-        foreach (var entry in tag.GetList<TagCompound>("SpellPageChests"))
-        {
-            Point at = new(entry.GetInt("X"), entry.GetInt("Y"));
-            int index = Chest.FindChest(at.X, at.Y);
-            if (index >= 0) sites.Add(at, new(Main.chest[index], entry.GetBool("Water"), [.. entry.GetList<string>("Readers")]));
-        }
+        sites.Load(tag.GetList<TagCompound>("SpellPageChests"),
+            entry => new(entry.GetBool("Water"), [.. entry.GetList<string>("Readers")]));
     }
 
-    public static bool HasPage(Player player, Chest chest)
+    public static bool HasPage(Player player, Chest chest) => TryGetPage(player, chest, out _);
+
+    private static bool TryGetPage(Player player, Chest chest, out Site site)
     {
+        site = null;
         if (Main.netMode == NetmodeID.MultiplayerClient || player is not { active: true, dead: false } || chest == null) return false;
         var state = player.GetModPlayer<SpellPageReader>();
-        if (!state.Ready || !ModContent.GetInstance<SpellPageChests>().sites.TryGetValue(new(chest.x, chest.y), out var site)
-            || !ReferenceEquals(site.Chest, chest)) return false;
+        if (!state.Ready || !ModContent.GetInstance<SpellPageChests>().sites.TryGet(chest, out site)) return false;
         return site.IsWater ? !state.WaterDiscovered : !site.Readers.Contains(state.CharacterId);
     }
 
     public static void Open(Player player, Chest chest)
     {
-        if (!HasPage(player, chest) || Chest.IsLocked(chest.x, chest.y)) return;
+        if (!TryGetPage(player, chest, out var site) || Chest.IsLocked(chest.x, chest.y)) return;
         var state = player.GetModPlayer<SpellPageReader>();
-        var site = ModContent.GetInstance<SpellPageChests>().sites[new(chest.x, chest.y)];
         if (site.IsWater) state.WaterDiscovered = true;
         else site.Readers.Add(state.CharacterId);
         state.Award(site.IsWater);

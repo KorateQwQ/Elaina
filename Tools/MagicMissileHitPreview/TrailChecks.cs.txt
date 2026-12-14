@@ -104,37 +104,33 @@ static class TrailChecks
         }
         Vector2[] points = [new(350, 150), new(310, 135), new(250, 145), new(180, 160)];
         var geometry = new MagicMissileTrailVisuals(400);
-        foreach (float zoom in new[] { 1f, 2f })
+        int liveCount = geometry.BuildGeometry(points, 1);
+        var live = geometry.Geometry(liveCount).ToArray();
+        for (int i = 0; i < points.Length - 1; i++)
         {
-            int liveCount = geometry.BuildGeometry(points, 1, zoom);
-            var live = geometry.Geometry(liveCount).ToArray();
-            for (int i = 0; i < points.Length - 1; i++)
-            {
-                Vector2 delta = Vector2.Normalize(points[i] - points[i + 1]);
-                Vector2 expected = points[i] + new Vector2(-delta.Y, delta.X)
-                    * MathHelper.Lerp(6, 2, i / (float)points.Length) * zoom;
-                Check(Vector2.Distance(live[3 + i * 6].Position, expected) < .001f, "live width/normals must match KL TrailEffect");
-            }
-            geometry.Expiring = true;
-            int count = geometry.BuildGeometry(points, 1, zoom);
-            var original = geometry.Geometry(count).ToArray();
-            int dyingCount = geometry.BuildGeometry(points, .35f, zoom);
-            var dying = geometry.Geometry(dyingCount);
-            // 末尾一组顶点落在缩短的截断处
-            for (int i = 0; i < dyingCount - 6; i++)
-                Check(dying[i].Color == original[i].Color && dying[i].UV == original[i].UV,
-                    "death must never fade color/alpha or change texture UV");
-            for (int i = 3; i + 2 < dyingCount; i += 6)
-            {
-                if (i + 6 >= dyingCount) break; // 最后一组在截断处
-                Check(Vector2.Distance((dying[i].Position + dying[i + 2].Position) * .5f,
-                    (original[i].Position + original[i + 2].Position) * .5f) < .001f, "centerline must stay still");
-                Check(Vector2.Distance(dying[i].Position, dying[i + 2].Position)
-                    <= Vector2.Distance(original[i].Position, original[i + 2].Position) + .001f, "only the cross section shrinks");
-            }
-            geometry.Expiring = false;
+            Vector2 delta = Vector2.Normalize(points[i] - points[i + 1]);
+            Vector2 offset = new Vector2(-delta.Y, delta.X) * MathHelper.Lerp(6, 2, i / (float)points.Length);
+            Check(Vector2.Distance(live[3 + i * 6].Position, points[i] + offset) < .001f &&
+                Vector2.Distance(live[5 + i * 6].Position, points[i] - offset) < .001f, "live edges use world-space half widths");
         }
-        Console.WriteLine("Trail geometry passed: unchanged HDR/alpha/UV, stationary centerline, live widths at 1x/2x.");
+        geometry.BeginRelease(points, 0f);
+        int count = geometry.BuildGeometry(points, 1);
+        var original = geometry.Geometry(count).ToArray();
+        Check(original[0].Position == live[0].Position && original[1].Position == live[1].Position,
+            "first release frame must meet the live edges at the head");
+        int dyingCount = geometry.BuildGeometry(points, .35f);
+        var dying = geometry.Geometry(dyingCount);
+        for (int i = 0; i < dyingCount - 6; i++)
+            Check(dying[i].Color == original[i].Color && dying[i].UV == original[i].UV,
+                "death must never fade color/alpha or change texture UV");
+        for (int i = 3; i + 6 < dyingCount; i += 6)
+        {
+            Check(Vector2.Distance((dying[i].Position + dying[i + 2].Position) * .5f,
+                (original[i].Position + original[i + 2].Position) * .5f) < .001f, "centerline must stay still");
+            Check(Vector2.Distance(dying[i].Position, dying[i + 2].Position)
+                <= Vector2.Distance(original[i].Position, original[i + 2].Position) + .001f, "only the cross section shrinks");
+        }
+        Console.WriteLine("Trail geometry passed: world-space widths, continuous release edges, unchanged HDR/alpha/UV and stationary centerline.");
         RunFollowing();
     }
 
@@ -160,7 +156,7 @@ static class TrailChecks
                 float width = 1 - visual.FollowProgress(remaining);
                 Check(width <= previousWidth + .0001f, "whole width must narrow monotonically");
                 previousWidth = width;
-                int count = visual.BuildGeometry(path, remaining, 1f);
+                int count = visual.BuildGeometry(path, remaining);
                 if (expectedLength < .01f || remaining <= 0) { Check(count == 0, "nothing may overshoot or survive arrival"); continue; }
                 var vertices = visual.Geometry(count);
                 Vector2 head = (vertices[0].Position + vertices[1].Position) * .5f;
@@ -181,7 +177,7 @@ static class TrailChecks
                 Check(Math.Abs(materialDistance - speed * tick) < .01f,
                     "material itself must advance speed * ticks, not only clip the tail");
                 var savedHead = vertices[0];
-                int repeated = visual.BuildGeometry(path, remaining, 1f);
+                int repeated = visual.BuildGeometry(path, remaining);
                 Check(repeated == count && visual.Geometry(repeated)[0].Position == savedHead.Position,
                     "repeated draws with the same game time must not advance the trail");
             }

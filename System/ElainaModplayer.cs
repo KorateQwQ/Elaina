@@ -34,10 +34,8 @@ namespace 伊蕾娜
         public bool onLight = false;
         public bool 武器流光 = false;
         public int sleep = 0;
-        public float 掉落帽子 = 0;
         public static bool water = true;
         public static bool MissileCamera = true;
-        public bool sittingmount = false;
         public bool BecomeAnimal = false;
         public int CritterID = NPCID.GoldBunny;
         public Vector2 screenposition;
@@ -296,42 +294,11 @@ namespace 伊蕾娜
                 b = 0;
                 a = 0;
             }
-            if (Elaina)
+            if (Elaina && !Player.dead)
             {
                 if (!Main.gamePaused && !Main.gameMenu && drawInfo.shadow == 0)
                 {
                     判定动作状态();
-                }
-                if (Player.dead)
-                {
-                    Player.headVelocity = Vector2.Zero;
-                    Player.bodyVelocity = Vector2.Zero;
-                    Player.legVelocity = Vector2.Zero;
-                    Player.headFrame.X = 0;
-                    Player.headFrame.Y = 0;
-
-                    Player.legFrame.Y = 56;
-                    Player.legFrame.X = 40;
-                    Player.bodyFrame.X = 40;
-                    Player.bodyFrame.Y = 1064;
-                    Player.headFrame.X = 40;
-                    Player.headFrame.Y = 1064;
-
-                    if (掉落帽子 == 0)
-                        掉落帽子 = 150;
-                }
-                else if (掉落帽子 != 0)
-                {
-                    掉落帽子 = 0;
-                    Player.headFrame.X = 0;
-                    Player.headFrame.Y = 0;
-
-                    Player.bodyFrame.X = 0;
-                    Player.bodyFrame.Y = 0;
-                    Player.legFrame.Y = 0;
-                    Player.legFrame.X = 0;
-                    Player.legFrame.Y = 0;
-                    Player.legFrame.X = 0;
                 }
                 if (Player.sleeping.isSleeping)
                 {

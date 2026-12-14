@@ -282,12 +282,12 @@ namespace 伊蕾娜.Items.accessories
                 List<CustomVertexInfo> bars = new();
                 List<CustomVertexInfo> triangleList = new();
                 //连接四个顶点
-                var trans = Main.GameViewMatrix != null ? Main.GameViewMatrix.TransformationMatrix : Matrix.Identity;
-                bars.Add(new CustomVertexInfo(playerpos + normalDir * width * trans.M11, Color.White, new Vector3(0, 1, alpha)));//最后一项纹理坐标.从左到右factor,从上顶点到下顶点1,0
-                bars.Add(new CustomVertexInfo(playerpos + normalDir * -width * trans.M11, Color.White, new Vector3(0, 0, alpha)));
+                Vector2 offset = normalDir * width;
+                bars.Add(new CustomVertexInfo(playerpos + offset, Color.White, new Vector3(0, 1, alpha)));
+                bars.Add(new CustomVertexInfo(playerpos - offset, Color.White, new Vector3(0, 0, alpha)));
 
-                bars.Add(new CustomVertexInfo(targetpos + normalDir * width * trans.M11, Color.White, new Vector3(1, 1, alpha)));//最后一项纹理坐标.从左到右factor,从上顶点到下顶点1,0
-                bars.Add(new CustomVertexInfo(targetpos + normalDir * -width * trans.M11, Color.White, new Vector3(1, 0, alpha)));
+                bars.Add(new CustomVertexInfo(targetpos + offset, Color.White, new Vector3(1, 1, alpha)));
+                bars.Add(new CustomVertexInfo(targetpos - offset, Color.White, new Vector3(1, 0, alpha)));
                 if (bars.Count > 2)
                 {
 
@@ -342,11 +342,12 @@ namespace 伊蕾娜.Items.accessories
                     Main.graphics.GraphicsDevice.DrawUserPrimitives(PrimitiveType.TriangleList, triangleList.ToArray(), 0, triangleList.Count / 3);
                     Main.graphics.GraphicsDevice.RasterizerState = originalState;
                 }
-                bars.Add(new CustomVertexInfo(playerpos + normalDir * width * 3 * trans.M11, Color.White, new Vector3(0, 1, alpha / 3)));//最后一项纹理坐标.从左到右factor,从上顶点到下顶点1,0
-                bars.Add(new CustomVertexInfo(playerpos + normalDir * -width * 3 * trans.M11, Color.White, new Vector3(0, 0, alpha / 3)));
+                Vector2 outerOffset = offset * 3;
+                bars.Add(new CustomVertexInfo(playerpos + outerOffset, Color.White, new Vector3(0, 1, alpha / 3)));
+                bars.Add(new CustomVertexInfo(playerpos - outerOffset, Color.White, new Vector3(0, 0, alpha / 3)));
 
-                bars.Add(new CustomVertexInfo(targetpos + normalDir * width * 3 * trans.M11, Color.White, new Vector3(1, 1, alpha / 3)));//最后一项纹理坐标.从左到右factor,从上顶点到下顶点1,0
-                bars.Add(new CustomVertexInfo(targetpos + normalDir * -width * 3 * trans.M11, Color.White, new Vector3(1, 0, alpha / 3)));
+                bars.Add(new CustomVertexInfo(targetpos + outerOffset, Color.White, new Vector3(1, 1, alpha / 3)));
+                bars.Add(new CustomVertexInfo(targetpos - outerOffset, Color.White, new Vector3(1, 0, alpha / 3)));
                 if (bars.Count > 2)
                 {
 

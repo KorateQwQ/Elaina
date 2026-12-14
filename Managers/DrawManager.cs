@@ -129,9 +129,10 @@ namespace 伊蕾娜.Managers
                     Color color = Color.Lerp(TrailInfo.StartColor, TrailInfo.MidColor, progress1);
                     if (progress >= TrailInfo.Mid) color = Color.Lerp(TrailInfo.MidColor, TrailInfo.EndColor, progress2);
 
-                    var trans = Main.GameViewMatrix != null ? Main.GameViewMatrix.TransformationMatrix : Matrix.Identity;
-                    bars.Add(new CustomVertexInfo(TrailInfo.startPosition + TrailInfo.坐标组[i] + normalDir * width * trans.M11, color * w, new Vector3(factor, 0.5f+(0.5f/TrailInfo.ImageScale.Y), w)));//最后一项纹理坐标.从左到右factor,从上顶点到下顶点1,0
-                    bars.Add(new CustomVertexInfo(TrailInfo.startPosition + TrailInfo.坐标组[i] + normalDir * -width * trans.M11, color * w, new Vector3(factor, 0.5f - (0.5f / TrailInfo.ImageScale.Y), w))); //(float)Math.Sqrt(factor)
+                    Vector2 center = TrailInfo.startPosition + TrailInfo.坐标组[i];
+                    Vector2 offset = normalDir * width;
+                    bars.Add(new CustomVertexInfo(center + offset, color * w, new Vector3(factor, 0.5f+(0.5f/TrailInfo.ImageScale.Y), w)));
+                    bars.Add(new CustomVertexInfo(center - offset, color * w, new Vector3(factor, 0.5f - (0.5f / TrailInfo.ImageScale.Y), w)));
                 }
 
             }
@@ -316,9 +317,9 @@ namespace 伊蕾娜.Managers
                     var factor = i / (float)坐标组2.Length; //(float)坐标组.Length;
                     //var color = new Color(255, 123, 35, 255);//Color.Lerp(Color.White,Color.Red , factor);//Projectile.GetFairyQueenWeaponsColor(0f)//从头部到尾部渐变颜色
                     var w = MathHelper.Lerp(startAlpha, endAlpha, factor);//从头部到尾部越来越透明
-                    var trans = Main.GameViewMatrix != null ? Main.GameViewMatrix.TransformationMatrix : Matrix.Identity;
-                    bars.Add(new CustomVertexInfo(坐标组2[i] + normalDir * width * trans.M11, color * w, new Vector3(factor+ uTimeX, 1, w)));//最后一项纹理坐标.从左到右factor,从上顶点到下顶点1,0
-                    bars.Add(new CustomVertexInfo(坐标组2[i] + normalDir * -width * trans.M11, color * w, new Vector3(factor+ uTimeX, 0, w))); //(float)Math.Sqrt(factor)
+                    Vector2 offset = normalDir * width;
+                    bars.Add(new CustomVertexInfo(坐标组2[i] + offset, color * w, new Vector3(factor+ uTimeX, 1, w)));
+                    bars.Add(new CustomVertexInfo(坐标组2[i] - offset, color * w, new Vector3(factor+ uTimeX, 0, w)));
                 }
 
             }
@@ -404,8 +405,6 @@ namespace 伊蕾娜.Managers
                     var factor = i / (float)坐标组.Length; //(float)坐标组.Length;
                     //var color = new Color(255, 123, 35, 255);//Color.Lerp(Color.White,Color.Red , factor);//Projectile.GetFairyQueenWeaponsColor(0f)//从头部到尾部渐变颜色
                     var w = MathHelper.Lerp(1f, 1f, factor);//从头部到尾部越来越透明
-                    var trans = Main.GameViewMatrix != null ? Main.GameViewMatrix.TransformationMatrix : Matrix.Identity;
-
                     Vector2 UpPos = 坐标组[i] + normalDir * width / 2f * LenthEffect - center;//坐标组[i] - normalDir * width / 2f - center;
                     Vector2 DownPos = 坐标组[i] - normalDir * width / 2f * LenthEffect - center;// 坐标组[i] + normalDir * width / 2f - center;
 
@@ -434,7 +433,6 @@ namespace 伊蕾娜.Managers
                         bars.Add(new CustomVertexInfo(center + UpPos, c * w * alpha, new Vector3(factor, 1, w)));//最后一项纹理坐标.从左到右factor,从上顶点到下顶点1,0
                         bars.Add(new CustomVertexInfo(center + DownPos, c * w * alpha, new Vector3(factor, 0, w))); //(float)Math.Sqrt(factor)
                     }
-                    //bars.Add(new CustomVertexInfo(坐标组[i] + normalDir * width / 2f * trans.M11, c * w * alpha, new Vector3(factor, 0, w))); //(float)Math.Sqrt(factor)
 
                 }
 

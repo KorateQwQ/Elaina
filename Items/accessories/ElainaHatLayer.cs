@@ -29,7 +29,6 @@ namespace 伊蕾娜.Items.accessories
         protected override void Draw(ref PlayerDrawSet drawInfo)
         {
             drawInfo.hatHair = true;
-            Vector2 move = new(-0, 0);
             if (ElainaHatTexture == null) ElainaHatTexture =
                     Mod.Assets.Request<Texture2D>("Items/accessories/ElainHatFrame");
             var alchemy = drawInfo.drawPlayer.GetModPlayer<AlchemyBrewingPlayer>();
@@ -67,34 +66,20 @@ namespace 伊蕾娜.Items.accessories
             {
                 position.Y += 4f;
             }
-            //if (drawInfo.drawPlayer.GetModPlayer<AlchemyBrewingPlayer>().IsBrewing) move += new Vector2(0, -10);
-            //if (drawInfo.drawPlayer.mount.Active) position.Y += drawInfo.drawPlayer.mount.HeightBoost/2;
             int frameHeight = ElainaHatTexture.Height() / 20;
             int startY = 0;
             float rotation = drawInfo.drawPlayer.headRotation;
 
             if (drawInfo.drawPlayer.bodyFrame.Y >= 392) startY = frameHeight * (drawInfo.drawPlayer.legFrame.Y / 56);
 
-            
-            if (drawInfo.drawPlayer.GetModPlayer<ElainaModplayer>().掉落帽子 >= 2)
-            {
-                if (!Main.gamePaused && !Main.gameMenu && drawInfo.drawPlayer.GetModPlayer<ElainaModplayer>().掉落帽子 > 2 && drawInfo.shadow == 0) drawInfo.drawPlayer.GetModPlayer<ElainaModplayer>().掉落帽子--;
-                Vector2 endposition = new(0, 56);
-                move = Vector2.Lerp(endposition, Vector2.Zero, drawInfo.drawPlayer.GetModPlayer<ElainaModplayer>().掉落帽子 / 150f);
-            }
-
-            if (drawInfo.drawPlayer.sitting.isSitting)
-            {
-                //position += new Vector2(0, -5);
-            }
-
             position = position.Floor();
+            position.Y += KL.Drawing.PlayerPoses.PlayerPoseSystem.SeatShift(drawInfo);
 
 
             Rectangle sourceRectangle = new(0, startY, ElainaHatTexture.Width(), frameHeight);
             drawInfo.DrawDataCache.Add(new DrawData(
                 ElainaHatTexture.Value, // The texture to render.
-                position + move, // Position to render at.
+                position, // Position to render at.
                 sourceRectangle, // Source rectangle.
                 drawInfo.colorArmorHead, // Color.
                 rotation, // Rotation.

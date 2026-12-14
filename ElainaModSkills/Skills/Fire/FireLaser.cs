@@ -29,6 +29,8 @@ public class FireLaser : ElainaBasicProjectile
     private int actionToken;
     private float manaPerPulse;
     private int manaTimer;
+    private float singleTargetMultiplier;
+    private bool? singleTargetThisUpdate;
     private bool IsChanneling => Projectile.ai[0] == 1f;
     private Vector2[] windPoints;
     private Vector2[] windPoints2;
@@ -63,10 +65,11 @@ public class FireLaser : ElainaBasicProjectile
         base.SetDefaults();
     }
 
-    public void BindAction(int token, float manaCost, int tickInterval)
+    public void BindAction(int token, float manaCost, int tickInterval, float singleMultiplier)
     {
         actionToken = token;
         manaPerPulse = Math.Max(0f, manaCost);
+        singleTargetMultiplier = singleMultiplier;
         Projectile.localNPCHitCooldown = Math.Max(1, tickInterval);
         Projectile.netUpdate = true;
     }
@@ -115,6 +118,7 @@ public class FireLaser : ElainaBasicProjectile
 
     public override void AI()
     {
+        singleTargetThisUpdate = null;
         if (!Main.dedServ && IsFiring)
         {
             KLBasicDust.SpawnDustsCircle(KLBasicDust.BloomPlacement.BeforeOverPlayers, Projectile.Center,
@@ -580,6 +584,10 @@ public class FireLaser : ElainaBasicProjectile
     
     public override void ModifyHitNPC(NPC target, ref NPC.HitModifiers modifiers)
     {
+        // 只有拥有端结算伤害。首次命中时锁定本帧结果，避免击杀前一个目标后给后一个目标增伤。
+        if (singleTargetMultiplier > 1f && HasAuthority() && FireHitRules.IsEnemy(target)
+            && (singleTargetThisUpdate ??= FireHitRules.IsOnlyTarget(this, target)))
+            modifiers.SourceDamage *= singleTargetMultiplier;
         if (ElementalStatusRules.IsFrozenOrFrostFractured(target))
             modifiers.SourceDamage *= SkillHitBalance.FireLaserFrostDamageMultiplier;
         base.ModifyHitNPC(target, ref modifiers);

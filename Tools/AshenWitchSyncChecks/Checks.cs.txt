@@ -5,6 +5,7 @@ using MonoMod.RuntimeDetour;
 using Terraria;
 using Terraria.ID;
 using Terraria.ModLoader;
+using Terraria.ModLoader.IO;
 using 伊蕾娜;
 using 伊蕾娜.ElainaAttribute;
 using 伊蕾娜.ElainaModSkills;
@@ -114,6 +115,37 @@ static class Checks
         skill.IsEnabled = enabled;
     }
 
+    static TagCompound SaveSkills(int id)
+    {
+        var tag = new TagCompound();
+        Skills(id).SaveData(tag);
+        using var stream = new MemoryStream();
+        TagIO.ToStream(tag, stream);
+        stream.Position = 0;
+        return TagIO.FromStream(stream);
+    }
+
+    static void CheckToggleSaves()
+    {
+        var skills = Skills(0);
+        foreach (bool enabled in new[] { false, true })
+        {
+            foreach (var owned in skills.UnlockedSkill.Values) owned.ModSkill.IsEnabled = enabled;
+            var before = Witch(0);
+            skills.LoadData(SaveSkills(0));
+            Check(!ReferenceEquals(before, Witch(0)) && skills.UnlockedSkill.Count == 3
+                && skills.UnlockedSkill.Values.All(s => s.ModSkill.IsEnabled == enabled),
+                $"All three passives reload on fresh instances with IsEnabled={enabled}");
+        }
+
+        var legacy = SaveSkills(0);
+        foreach (var record in legacy.GetList<TagCompound>("UnlockSkill"))
+            Check(record.GetCompound("modSkillData").Remove("IsEnabled"), "Enabled skills explicitly save their toggle");
+        skills.LoadData(legacy);
+        Check(skills.UnlockedSkill.Count == 3 && skills.UnlockedSkill.Values.All(s => s.ModSkill.IsEnabled),
+            "Old saves without toggles default to enabled");
+    }
+
     static void BarrierState(int id, bool expected)
     {
         var player = GameMain.player[id];
@@ -141,11 +173,19 @@ static class Checks
         At(-1); Sync(0).Load(); // Real KLModPlayer RPC instance registration.
         using var sendHook = new Hook(typeof(ModPacket).GetMethod(nameof(ModPacket.Send))!, (Action<ModPacket, int, int>)Capture);
 
-        At(0); Learn(0, true); LearnBarrier(0, true);
+        At(0);
+        ((ILoadable)new BoolTagSerializer()).Load(mod);
+        new AshenWitchSkill().Load(mod);
+        new MagicBarrierSkill().Load(mod);
+        new NextPageSkill().Load(mod);
+        Learn(0, true); LearnBarrier(0, true);
         Skills(0).UnlockSkill(Skill.NewSkill(typeof(NextPageSkill), mod));
+        CheckToggleSaves();
         var owner0 = Witch(0); Sync(0).OnEnterWorld(); Pump();
         At(-1); Check(!ReferenceEquals(owner0, Witch(0)), "Server owns an independent skill instance"); Stats(0, true, true);
-        At(1); Learn(1, false); LearnBarrier(1, true); Sync(1).OnEnterWorld(); Pump();
+        At(1); Learn(1, false); LearnBarrier(1, true);
+        Skills(1).LoadData(SaveSkills(1));
+        Sync(1).OnEnterWorld(); Pump();
         foreach (int endpoint in worlds.Keys)
         {
             At(endpoint); Stats(0, true, true); Stats(1, true, false);
@@ -153,7 +193,8 @@ static class Checks
             Check(Skills(0).HasUnlockedSkill<MagicBarrierSkill>(), "Owner 0's shield is broadcast");
             Check(Skills(0).TryGetUnlockedModSkill(out NextPageSkill page) && page.IsEnabled
                 && !Skills(1).HasUnlockedSkill<NextPageSkill>(), "Story unlock and toggle belong to the player who learned it");
-            Check(Skills(1).HasUnlockedSkill<MagicBarrierSkill>(), "Shield is synchronized even when its prerequisite is disabled");
+            Check(Skills(1).TryGetUnlockedModSkill(out MagicBarrierSkill shield) && shield.IsEnabled,
+                "The saved shield stays enabled even when its prerequisite is disabled");
         }
         At(0); Check(ReferenceEquals(owner0, Witch(0)), "ClientToAll does not replace the owner's skill");
         int count = sent.Count;

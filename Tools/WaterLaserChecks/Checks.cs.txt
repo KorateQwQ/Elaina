@@ -98,7 +98,7 @@ sealed partial class Checks : Game
         GameMain.dust = Enumerable.Range(0, GameMain.maxDust + 1).Select(_ => new Dust()).ToArray();
         player.inventory[0] = new Item { type = ItemID.Wood, stack = 1 };
         var mods = new ModPlayer[] { new ActionModPlayer(), new ElainaAttributeModPlayer(), new ElainaModplayer(),
-            new ElainaSkillModPlayer(), new ElainaManaElixirPlayer(), new ChargePointPlayer() };
+            new ElainaSkillModPlayer(), new ElainaManaElixirPlayer(), new ChargePointPlayer(), new ElainaOutfitPlayer() };
         for (ushort i = 0; i < mods.Length; i++) {
             Entity(mods[i], player);
             typeof(ModPlayer).GetProperty("Index", All).SetValue(mods[i], i);

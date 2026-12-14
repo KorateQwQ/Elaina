@@ -68,6 +68,9 @@ sealed partial class Checks
 
         foreach (string phase in new[] { "simultaneous", "channel" }) {
             PrepareQuickCast();
+            var points = player.GetModPlayer<ChargePointPlayer>().Points;
+            if (phase == "channel") points.TrySpend(points.Current);
+            int crystals = points.Current;
             if (phase != "simultaneous") Call(actions, "UpdateCurrentAction");
             GameMain.mouseRight = true;
             Check(OwnsRight(), phase + ": quick cast owns right input before wheel opening");
@@ -77,7 +80,7 @@ sealed partial class Checks
                 phase + ": switches in the same action update");
             Check(!beam.Projectile.active && beam.CanDamage() == false, phase + ": old beam stops immediately");
             Check(magic.MagicPoint == 100f && ballSkill.Stack == 0 && ballSkill.CurrentCD == ballSkill.MaxCD
-                && player.GetModPlayer<ChargePointPlayer>().Points.Current == ChargePoints.Maximum - ballSkill.ChargePointCost,
+                && ballSkill.ChargePointCost == 0 && points.Current == crystals,
                 $"{phase}: expected one cast, got mana={magic.MagicPoint}, stacks={ballSkill.Stack}, cooldown={ballSkill.CurrentCD}");
             Check(ElainaSkillModPlayer.CurrentSkillIndex == 0 && OwnsRight(), phase + ": selection retained and wheel stays closed");
 

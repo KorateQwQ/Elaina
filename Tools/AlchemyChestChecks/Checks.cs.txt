@@ -15,6 +15,8 @@ using 伊蕾娜.ElainaModAlchemy.Gameplay;
 using 伊蕾娜.ElainaModAlchemy.item.Recipes;
 using 伊蕾娜.ElainaModAlchemy.Revealing;
 using KL.SkillSystem;
+using KL.Utils.Chests;
+using KL.Items.刻印牌;
 using 伊蕾娜.ElainaModSkills.ElainaSkillUI.ConstellationSkillPanel;
 using 伊蕾娜.ElainaModSkills.Skills.DollControl;
 using 伊蕾娜.ElainaModSkills;
@@ -372,9 +374,17 @@ static class Checks
         On_NetMessage.hook_SendData capture = (orig, msg, remote, ignore, text, number, n2, n3, n4, n5, n6, n7) =>
             delivered.Add((msg, (int)n2, msg == MessageID.SyncChestItem ? GameMain.chest[number].item[(int)n2].type : 0));
         On_NetMessage.SendData += capture;
+        var opening = new ChestOpeningSystem();
+        var plaques = new RunePlaqueChestLoot();
+        var pages = ModContent.GetInstance<SpellPageChests>();
+        opening.Load();
+        plaques.Load();
+        plaques.PostWorldGen();
+        pages.Load();
         World.Load();
         try
         {
+            GameMain.rand = new RollRandom(0);
             var buffer = new MessageBuffer { whoAmI = 0 };
             buffer.readBuffer[0] = MessageID.RequestChestOpen;
             BinaryPrimitives.WriteInt16LittleEndian(buffer.readBuffer.AsSpan(1), 80);
@@ -383,6 +393,8 @@ static class Checks
             Check(message == MessageID.RequestChestOpen, "Real vanilla open request processed");
             Check(delivered.Count(m => m.Message == MessageID.SyncChestItem) == 40, "Initial reply contains all forty slots");
             Check(delivered.Any(m => m.Message == MessageID.SyncChestItem && m.Type == PainType), "Recipe is already in initial contents");
+            Check(delivered.Count(m => m.Message == MessageID.SyncChestItem && m.Type == ModContent.ItemType<无相铭牌>()) == 1,
+                "One shared opening delivers both plaque and recipe in the initial contents");
             int openedAt = delivered.FindIndex(m => m.Message == MessageID.SyncPlayerChest);
             Check(openedAt == 40, "Client receives all finalized contents BEFORE its open message");
             Check(delivered.Skip(openedAt + 1).All(m => m.Message != MessageID.SyncChestItem), "No late recipe slot update/pop-in");
@@ -395,11 +407,17 @@ static class Checks
 
             Player.chest = -1; delivered.Clear();
             var untouched = ChestAt(1, 90, 100); World.PostWorldGen();
+            plaques.PostWorldGen();
             // Unrelated item sync must not trigger a new discovery or spend its opportunity.
-            NetMessage.SendData(MessageID.SyncChestItem, 0, -1, null, 1, 0);
-            Check(!Has(untouched, PainType) && Misses(Pain) == 0, "Ordinary slot synchronization never rolls");
+            NetMessage.TrySendData(MessageID.SyncChestItem, 0, -1, null, 1, 0);
+            Check(!Has(untouched, PainType) && Misses(Pain) == 0 && !Has(untouched, ModContent.ItemType<无相铭牌>()),
+                "Ordinary slot synchronization never rolls");
         }
-        finally { World.Unload(); On_NetMessage.SendData -= capture; }
+        finally
+        {
+            World.Unload(); pages.Unload(); plaques.Unload(); opening.Unload();
+            On_NetMessage.SendData -= capture;
+        }
 
         GameMain.netMode = NetmodeID.MultiplayerClient; State.Initialize();
         byte[] reply = socket.Sent.Single();
@@ -726,6 +744,7 @@ static class Checks
         typeof(Mod).GetField("netID", All)!.SetValue(Mod, (short)0);
         typeof(ModNet).GetField("netMods", All)!.SetValue(null, new Mod[] { Mod });
         Register(new FeatherlightPotionRecipe()); Register(new PainkillerRecipe());
+        Register(new 无相铭牌());
         Register(new BoolTagSerializer());
         Register(new RevealingDustArea()); Register(RevealSystem);
         Register(new SpellPageChests()); Register(new TidewornPage()); Register(new ScorchedPage());
