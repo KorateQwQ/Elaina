@@ -65,6 +65,13 @@ internal sealed partial class ThunderBolt
             if (prev.T >= head) break;
             Vector2 b = p.P + p.Wobble * shake;
             b.Y = Min(path.Life == 0 ? End.Y : Ground(b.X), b.Y);
+            // 贴地电流在抖动后的首次越界处收头，后面的折线即使绕回也不再绘制。
+            if (path.Life > 0 && (b.X < groundLeft || b.X > groundRight))
+            {
+                float edge = b.X < groundLeft ? groundLeft : groundRight;
+                head = Min(head, MathHelper.Lerp(prev.T, p.T, (edge - a.X) / (b.X - a.X)));
+                if (head <= tail) break;
+            }
             if (p.T > tail && p.T > prev.T)
             {
                 float start = Math.Clamp((tail - prev.T) / (p.T - prev.T), 0, 1);

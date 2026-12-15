@@ -7,14 +7,6 @@ import sys
 repo, output = map(Path, sys.argv[1:3])
 check = '--check' in sys.argv
 entries = json.loads((output / 'pixels.json').read_text(encoding='utf-8-sig'))
-# Same generator as the standalone WindVortex material bake.
-from runpy import run_path
-vortex_image = run_path(str(repo / 'Tools/WindBladeVortexPreview/bake_noise.py'))['build_noise']()
-vortex_path = 'ElainaModSkills/Skills/Wind/Assets/CoreNoise.png'
-vortex_pixels = vortex_image.tobytes()
-(output / 'WindVortexNoise.rgba').write_bytes(vortex_pixels)
-entries.append(dict(Path=vortex_path, Width=vortex_image.width, Height=vortex_image.height,
-                    Raw='WindVortexNoise.rgba', Sha256=hashlib.sha256(vortex_pixels).hexdigest(), Encoding='opaque-data'))
 for item in entries:
     raw = (output / item['Raw']).read_bytes()
     path = repo / item['Path']
@@ -34,6 +26,13 @@ if not check:
 # Git may normalize source-file line endings; compare C# text without changing the checked-in file.
 assert table.read_text(encoding='utf-8-sig') == generated.decode('utf-8-sig').replace('\r\n', '\n'), 'Cloud reveal thresholds are stale'
 manifest = repo / 'Effects/Tex/Baked/manifest.json'
+# CoreNoise is an external bake; its original WindBladeVortexPreview generator is not in this checkout.
+# Pin the known source pixels, without treating a changed PNG as its own reference or overwriting it.
+vortex_path = 'ElainaModSkills/Skills/Wind/Assets/CoreNoise.png'
+vortex_sha = '2716c0e348263d0b269df97dc69998b689338a739bb8654f9d94c7856c03f48d'
+with Image.open(repo / vortex_path) as vortex:
+    assert vortex.size == (128, 128) and hashlib.sha256(vortex.convert('RGBA').tobytes()).hexdigest() == vortex_sha, vortex_path
+    entries.append(dict(Path=vortex_path, Width=128, Height=128, Sha256=vortex_sha, Encoding='opaque-data'))
 # FNA shader-derived external bake. Rebuild with Tools/ActionTrailPreview/run.ps1 -BakeHalo.
 halo_path = 'ElainaActions/Assets/WandStarHalo.png'
 with Image.open(repo / halo_path) as halo:

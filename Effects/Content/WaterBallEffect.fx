@@ -51,7 +51,8 @@ float2 FadeTiling = float2(1.0f, 1.0f);
 float FresnelStrength;
 float FresnelPower;
 
-float4 MainPS(float2 texCoord : TEXCOORD0) : COLOR0
+// WaterBall.DrawBall supplies the RGB tint; coverage stays independent of exposure.
+float4 MainPS(float2 texCoord : TEXCOORD0, float4 tint : COLOR0) : COLOR0
 {
     //RotWorldX = iTime*2.0f;
     const float PI = 3.14159265;
@@ -145,7 +146,7 @@ float4 MainPS(float2 texCoord : TEXCOORD0) : COLOR0
     float coverage = 1.0 - smoothstep(1.0 - edgeWidth, 1.0, r2);
     // NonPremultiplied blending: tint the lip and let alpha soften its outer fringe.
     waterColor = lerp(waterColor, RevealTint, revealEdge);
-    return float4(waterColor,
+    return float4(waterColor * tint.rgb,
         frontColor.a > 0.0 ? originalColor.a * coverage * revealAlpha : 0.0);
 }
 

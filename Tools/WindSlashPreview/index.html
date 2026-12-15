@@ -1,0 +1,541 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>风刃 · 动态草案</title>
+<style>
+  :root{color-scheme:dark;--edge:#32303f;--soft:#aaa5be;--fg:#f0edfb;--lilac:#d5b6ff;
+    background:#0d0d13;color:var(--fg);font:14px/1.45 'Microsoft YaHei UI','PingFang SC',system-ui,sans-serif}
+  *{box-sizing:border-box}body,h1,h2{margin:0}button,select,input{font:inherit;color:inherit;accent-color:var(--lilac);cursor:pointer}
+  button,select{background:none;border:none;border-radius:6px;padding:0 10px;display:inline-flex;align-items:center;justify-content:center;min-height:34px;gap:6px;white-space:nowrap}
+  button:hover,select:hover{background:#ece0ff0d;color:white}button:focus-visible,select:focus-visible,input:focus-visible{outline:2px solid var(--lilac);outline-offset:2px}
+  svg{width:18px;height:18px;fill:none;stroke:currentColor;stroke-width:1.6;stroke-linecap:round;stroke-linejoin:round;flex:none}
+  select{background:#201f2a;padding:0 7px}option{color:var(--fg);background:#1d1c25}
+  #app{min-height:100svh;display:grid;place-items:center;background:radial-gradient(ellipse at 40% 20%,#211b30 0,transparent 68%);padding:24px 3vw}
+  main{width:min(100%,1530px,calc(161vh + 18px));min-width:0}
+  header,.row,.tabs,.bar,.mode,.tools{display:flex;align-items:center;gap:12px}header,.row{justify-content:space-between}
+  header{margin-bottom:18px}h1{font-size:24px;font-weight:600;letter-spacing:.14em}h2{font-size:15px;font-weight:500;letter-spacing:.07em}
+  .crest{width:40px;height:42px;color:var(--lilac);stroke-width:1.2;filter:drop-shadow(0 0 6px #bc6dff70)}
+  .sub{color:var(--soft);font-size:13px;letter-spacing:.1em;border-left:1px solid #464351;padding-left:14px}
+  .mode,.tabs{gap:3px;padding:3px;background:#0d0d15;border:1px solid var(--edge);border-radius:9px}
+  .mode button,.tabs button{flex:1;min-height:31px;color:var(--soft)}.mode button{padding:0 15px}
+  button[aria-pressed=true]{background:#353047;color:#f1e2ff}
+  .work{display:grid;grid-template-columns:minmax(0,1fr) 278px;gap:18px;align-items:stretch}
+  .viewer,aside{background:#191821;border:1px solid var(--edge);border-radius:15px;overflow:hidden;min-width:0}
+  .viewer{display:flex;flex-direction:column}.stage{position:relative;flex:auto;isolation:isolate;min-height:385px;aspect-ratio:1.83;overflow:hidden;background:#14111d}
+  #atmosphere,.landscape,#wind,#mesh{position:absolute;inset:0;width:100%;height:100%;display:block}
+  .landscape{display:none;background-position:50% 46%;background-size:cover;image-rendering:pixelated}
+  .stage[data-scene=night] .landscape{display:block;background-image:url('../ShardbindPreview/Assets/ForestNight.png')}
+  .stage[data-scene=day] .landscape{display:block;background-image:url('../ShardbindPreview/Assets/ForestDay.png')}
+  .stage:not([data-scene=studio]) #atmosphere{display:none}.stage[data-scene=black]{background:#08080e}
+  #wind{cursor:pointer}#mesh{pointer-events:none}.overlay{position:absolute;left:16px;top:15px;display:flex;gap:6px}
+  .overlay select{color:#e0deec;background:#100e1dbd;border:1px solid #f0daff24;backdrop-filter:blur(6px);min-height:32px;font-size:13px}
+  .layers{position:absolute;right:16px;top:15px;display:flex;padding:2px;border-radius:8px;border:1px solid #f0daff24;background:#100e1dbd;backdrop-filter:blur(6px)}
+  .layers button{font-size:13px;min-height:27px;color:#d8d4e5}.layers button[aria-pressed=true]{color:white}
+  @media(max-width:560px){.layers{right:10px;top:10px}.layers button{font-size:12px;padding:0 6px;min-height:23px}}
+  .legend{position:absolute;bottom:12px;left:50%;transform:translateX(-50%);padding:6px 12px;border-radius:6px;background:#100e1dd9;white-space:nowrap;font-size:12px;pointer-events:none}
+  .legend span+span{margin-left:14px}.legend i{display:inline-block;border-radius:50%;width:7px;height:7px;margin-right:5px}
+  #error{position:absolute;top:22%;left:7%;right:7%;background:#371d2a;white-space:pre-wrap;padding:16px}#error:empty{display:none}
+  .deck{padding:3px 19px 10px;background:#17161f;border-top:1px solid var(--edge)}.bar{gap:8px}.bar button{min-width:33px;padding:0 7px;color:#d2cde1}
+  .bar button:hover{color:#fff}#play{background:var(--lilac);color:#211832;width:36px;height:36px;border-radius:50%;margin-right:4px}#play:hover{background:#ead7ff}
+  #play svg{fill:currentColor;stroke:none}.push{flex:1}.bar select{min-height:30px;font-variant-numeric:tabular-nums}.time{font:13px ui-monospace,Consolas,monospace;color:var(--soft)}#frame{color:var(--fg)}
+  input[type=range]{width:100%;margin:0;height:20px;background:transparent;appearance:none;display:block;--p:0%}
+  input[type=range]::-webkit-slider-runnable-track{height:3px;border-radius:3px;background:linear-gradient(90deg,var(--lilac) var(--p),#403d4c var(--p))}
+  input[type=range]::-webkit-slider-thumb{appearance:none;width:12px;height:12px;margin-top:-4.5px;border-radius:50%;background:#e7d6ff;box-shadow:0 0 6px #25103960}
+  #seek{height:26px;margin-bottom:3px}.bar button[aria-pressed=true]{color:var(--lilac)}
+  aside{display:flex;flex-direction:column;gap:15px;padding:18px 20px}.reset{color:var(--soft);padding:0 4px;font-size:13px;min-height:26px}.reset svg{width:15px}
+  #sliders,#timing{display:grid;gap:8px}#sliders{align-content:space-between;flex:1}#timing{border-top:1px solid var(--edge);padding-top:12px;gap:10px}
+  .slider{display:block}.slider .row{font-size:13px;margin-bottom:2px}.slider output{font:13px ui-monospace,Consolas,monospace;color:var(--lilac);white-space:nowrap}
+  .palette{gap:6px;display:flex;align-items:center}.palette button{border-radius:50%;padding:4px;min-height:auto;background:transparent;border:1px solid transparent}.palette i{display:block;width:19px;height:19px;background:var(--color);border-radius:50%}.palette button[aria-pressed=true]{border-color:var(--color)}
+  .check{cursor:pointer;display:flex;align-items:center;gap:9px;border-top:1px solid var(--edge);padding-top:14px}.check input{width:16px;height:16px;margin:0}
+  .check small{font:12px ui-monospace,Consolas,monospace;color:var(--soft);margin-left:auto}
+  .viewer:fullscreen .stage{min-height:0;aspect-ratio:auto}.viewer:fullscreen{border:none;border-radius:0}.viewer:fullscreen .deck{padding-bottom:14px}
+  @media(max-width:1080px){#app{padding:18px 2vw}.work{gap:12px;grid-template-columns:minmax(0,1fr) 246px}aside{padding:14px;gap:12px}.bar{gap:4px}.deck{padding:3px 12px 10px}}
+  @media(min-width:881px) and (max-height:800px){aside{padding-block:14px;gap:11px}}
+  @media(max-width:880px){#app{align-items:start}.work{display:flex;flex-direction:column}header{margin-bottom:12px}.stage{aspect-ratio:1.6;min-height:295px}aside{display:grid;grid-template-columns:1fr 1fr;column-gap:22px;align-items:center}#sliders,#timing{grid-column:1/-1;grid-template-columns:1fr 1fr;column-gap:18px}.check{border:0;padding:0}.sub{display:none}}
+  @media(max-width:360px){#timing{grid-template-columns:1fr}}
+  @media(max-width:560px){#app{padding:12px 2.5vw}.stage{min-height:278px;aspect-ratio:1.32}.mode button{padding:0 9px}.tools{gap:6px}h1{font-size:20px}.crest{width:30px;height:34px}.bar{gap:2px}.bar button{padding:0 4px;min-width:26px}.time{font-size:11px}.overlay{top:10px;left:10px}.overlay select,.overlay button{min-height:29px;font-size:12px;padding:0 5px}.bar select{font-size:12px;padding:0 3px}.deck{padding:1px 9px 9px}aside{column-gap:12px;padding:12px}.tabs{grid-column:1/-1}.tabs button{padding:0 5px}aside .palette-row{grid-column:2;grid-row:1;justify-content:flex-end}.palette-row>span,.check small{display:none}.check{grid-column:1/-1}.slider .row{gap:2px}#sliders{column-gap:16px}.wide{display:none}#play{width:30px;height:30px;min-height:30px}}
+</style>
+</head>
+<body>
+<div id="app"><main>
+  <header>
+    <div class="tools">
+      <svg class="crest" viewBox="0 0 44 44" aria-hidden="true"><path d="M5 9C30 1 42 22 29 38C37 17 20 7 5 9Z" fill="currentColor" stroke="none"/><path d="M5 18c12-8 24 1 20 13M13 36c3 2 5 3 10 3"/><path d="M11 21c.6 5 1.7 6.6 6 7-4.3.6-5.4 2-6 7-.7-5-1.7-6.4-6-7 4.3-.4 5.3-2 6-7Z" fill="currentColor" stroke="none"/></svg>
+      <h1>风刃</h1><span class="sub">动态草案</span>
+    </div>
+    <div class="mode" aria-label="观察方式">
+      <button data-mode="close" aria-pressed="true">特写</button><button data-mode="native" aria-pressed="false">原大</button><button data-mode="fly" aria-pressed="false">飞行</button>
+    </div>
+  </header>
+  <div class="work">
+    <section class="viewer" id="viewer" aria-label="风刃预览">
+      <div class="stage" id="stage" data-scene="studio">
+        <canvas id="atmosphere" aria-hidden="true"></canvas><div class="landscape"></div>
+        <canvas id="wind" role="img" aria-label="开口圆环形成双尖弧刃，气流沿整条刃弧向后拉长收尖。"></canvas><canvas id="mesh" aria-hidden="true"></canvas>
+        <div class="overlay">
+          <select id="scene" aria-label="背景"><option value="studio">暗场</option><option value="night">夜林</option><option value="day">白昼</option><option value="black">纯黑</option></select>
+          <select id="angle" aria-label="飞行方向"><option value="0">向右</option><option value="180">向左</option><option value="-32">斜上</option><option value="-90">向上</option></select>
+        </div>
+        <div class="layers" aria-label="分层查看"><button data-layer="both" aria-pressed="true">合成</button><button data-layer="ring" aria-pressed="false">圆环</button><button data-layer="trail" aria-pressed="false">拖尾</button></div>
+        <div class="legend" hidden><span><i style="background:#fff0bc"></i>前缘</span><span><i style="background:#ccb7ff"></i>内环</span><span><i style="background:#88eaea"></i>尾面</span></div>
+        <div id="error" role="alert"></div>
+      </div>
+      <div class="deck">
+        <input id="seek" type="range" min="0" value="32" step="1" aria-label="动画帧">
+        <div class="bar">
+          <button id="play" aria-label="暂停" title="播放 / 暂停（空格）"><svg viewBox="0 0 24 24"><path id="symbol" d="M6 4h4v16H6zM14 4h4v16h-4z"/></svg></button>
+          <button id="prev" aria-label="上一帧" title="上一帧（←）"><svg viewBox="0 0 24 24"><path d="M5 5v14M19 5 9 12l10 7z"/></svg></button>
+          <button id="next" aria-label="下一帧" title="下一帧（→）"><svg viewBox="0 0 24 24"><path d="M19 5v14M5 5l10 7-10 7z"/></svg></button>
+          <div class="time"><output id="frame"></output> / <span id="total"></span> <span class="wide">帧</span></div><div class="push"></div>
+          <select id="speed" aria-label="播放速度"><option value="0.25">0.25×</option><option value="0.5">0.5×</option><option value="1" selected>1.0×</option><option value="1.5">1.5×</option></select>
+          <button id="full" aria-label="全屏" title="全屏（F）"><svg viewBox="0 0 24 24"><path d="M4 9V4h5m6 0h5v5m0 6v5h-5M9 20H4v-5"/></svg></button>
+        </div>
+      </div>
+    </section>
+    <aside>
+      <div class="row"><h2>风刃形态</h2><button id="reset" class="reset"><svg viewBox="0 0 24 24"><path d="M4 11a8 8 0 1 1 2 7M4 5v6h6"/></svg>重置</button></div>
+      <div class="tabs" aria-label="造型方案"><button data-look="0" aria-pressed="true">疾风</button><button data-look="1" aria-pressed="false">薄月</button><button data-look="2" aria-pressed="false">风暴</button></div>
+      <div class="row palette-row"><span>光色</span><div class="palette">
+        <button data-hue="0" style="--color:#bd89ff" aria-label="紫罗兰" title="紫罗兰" aria-pressed="true"><i></i></button>
+        <button data-hue="1" style="--color:#ffafe2" aria-label="原版粉" title="原版粉" aria-pressed="false"><i></i></button>
+        <button data-hue="2" style="--color:#79edd6" aria-label="薄荷青" title="薄荷青" aria-pressed="false"><i></i></button>
+      </div></div>
+      <div id="sliders"></div>
+      <div id="timing"></div>
+      <label class="check"><input type="checkbox" id="wire">显示顶点<small id="count"></small></label>
+    </aside>
+  </div>
+</main></div>
+<script>
+'use strict';
+const $=id=>document.getElementById(id), stage=$('stage'), canvas=$('wind'), overlay=$('mesh');
+window.addEventListener('error',event=>{$('error').textContent=event.message;});
+// 延长阵风的循环，保留刃口和底层风纹原本的流速。
+const fps=60,flowPeriod=144,total=flowPeriod*5;
+$('seek').max=total-1;$('total').textContent=total;
+const maxRate=15,maxDuration=450;
+const shapeFields=[['弧度',48,122],['刃口厚度',40,180],['气流强度',0,165],['尾流长度',30,145],['辉光',0,170],['风纹密度',55,180]];
+const fields=[...shapeFields,['长尾频率',0,maxRate,.5,' 次/秒'],['长尾时长',60,maxDuration,10,' ms']];
+const presets=[[90,100,100,100,94,100,5,160],[105,65,70,79,76,78,3,210],[78,118,119,120,109,139,8.5,130]];
+const settings=presets.map(values=>values.slice());
+const rows=48,extension=8;
+let mode='close',layer='both',look=0,hue=0,time=+$('seek').value,playing=!matchMedia('(prefers-reduced-motion: reduce)').matches;
+let width,height,ratio,dirty=true,previous=performance.now();
+const rangeFill=input=>input.style.setProperty('--p',`${100*(input.value-input.min)/(input.max-input.min)}%`);
+const inputs=fields.map(([label,min,max,step=1],i)=>{
+  const field=document.createElement('label');field.className='slider';
+  field.innerHTML=`<span class="row"><span>${label}</span><output></output></span><input type="range" min="${min}" max="${max}" step="${step}" aria-label="${label}">`;
+  const input=field.querySelector('input');
+  input.oninput=()=>{settings[look][i]=+input.value;syncValues();};
+  $(i<shapeFields.length?'sliders':'timing').append(field);return input;
+});
+function syncValues(){
+  inputs.forEach((input,i)=>{
+    input.value=settings[look][i];rangeFill(input);
+    const value=input.value+(fields[i][4]??'%');
+    input.parentNode.querySelector('output').textContent=value;input.setAttribute('aria-valuetext',value);
+  });
+  dirty=true;
+}
+function choices(key,change){
+  const group=document.querySelectorAll(`[data-${key}]`);
+  group.forEach(button=>button.onclick=()=>{for(const item of group)item.setAttribute('aria-pressed',item===button);change(button.dataset[key]);dirty=true;});
+}
+choices('mode',key=>{mode=key;});choices('look',key=>{look=+key;syncValues();});choices('hue',key=>{hue=+key;});
+function updateLayer(key){
+  layer=key;
+  const vertices=(layer==='ring'?0:tailMesh.vertices)+(layer==='trail'?0:arcMesh.vertices);
+  $('count').textContent=vertices+' 顶点';
+  const labels=document.querySelectorAll('.legend span');
+  labels[1].hidden=layer==='trail';labels[2].hidden=layer==='ring';
+}
+choices('layer',updateLayer);
+$('reset').onclick=()=>{settings[look]=presets[look].slice();syncValues();};
+$('wire').onchange=()=>{document.querySelector('.legend').hidden=!$('wire').checked;dirty=true;};
+$('scene').onchange=()=>{stage.dataset.scene=$('scene').value;dirty=true;};$('angle').onchange=()=>{dirty=true;};
+function play(value){
+  playing=value;previous=performance.now();$('play').setAttribute('aria-label',value?'暂停':'播放');
+  $('symbol').setAttribute('d',value?'M6 4h4v16H6zM14 4h4v16h-4z':'M6 3L21 12 6 21z');
+}
+function jump(frame){play(false);time=(frame+total)%total;dirty=true;}
+$('play').onclick=canvas.onclick=()=>play(!playing);
+$('seek').oninput=()=>jump(+$('seek').value);$('prev').onclick=()=>jump(Math.floor(time)-1);$('next').onclick=()=>jump(Math.floor(time)+1);
+$('full').onclick=async()=>{if(document.fullscreenElement)await document.exitFullscreen();else await $('viewer').requestFullscreen();};
+addEventListener('keydown',e=>{
+  if(e.altKey||e.ctrlKey||e.metaKey||e.target.matches('select,input'))return;
+  if(e.code==='Space'&&!e.target.matches('button')){e.preventDefault();play(!playing);}
+  if(e.key==='ArrowLeft')$('prev').click();if(e.key==='ArrowRight')$('next').click();if(e.code==='KeyF')$('full').click();
+});
+document.addEventListener('visibilitychange',()=>{previous=performance.now();});
+syncValues();play(playing);
+
+function randomStream(seed){return ()=>{seed=(Math.imul(seed,1664525)+1013904223)>>>0;return seed/4294967296;};}
+const smooth=x=>x*x*(3-2*x), mix=(a,b,t)=>a+(b-a)*t;
+
+// 先在最大频率下生成候选，再按随机优先级选取。调高频率只会加入新风纹，原有风纹不换位置或起始帧。
+const gustInterval=fps/maxRate,lifeVariation=.25;
+const gusts=[],gustRandom=randomStream(12455);
+for(let start=0;start<total;start+=gustInterval){
+  let y=1.6*(gustRandom()-.5);
+  if(gusts.length&&Math.abs(y-gusts.at(-1).y)<.22)y+=y>0?-.8:.8;
+  const strength=gustRandom();
+  gusts.push({y,start:start+gustInterval*gustRandom(),length:1.24+1.15*strength,
+    width:.08+.048*strength+.046*gustRandom(),gain:.69+.2*strength+.31*gustRandom(),
+    attack:1.5+.9*gustRandom(),lifeScale:1+lifeVariation*(strength+gustRandom()-1),priority:gustRandom()});
+}
+gusts.sort((a,b)=>a.priority-b.priority);
+// 按两个滑块的上限和最长寿命分配，包含跨循环仍在回缩的长尾。
+const maxLife=maxDuration*fps/1000*(1+lifeVariation);
+const gustCapacity=Math.ceil(maxLife/gustInterval)+1, gustData=new Float32Array(gustCapacity*4);
+function sampleGusts(frame,rate,duration){
+  const count=Math.round(rate*total/fps),baseLife=duration*fps/1000;
+  let i=0;
+  for(let j=0;j<count;j++){
+    const g=gusts[j],age=(frame-g.start+total)%total,life=baseLife*g.lifeScale;
+    if(age<=0||age>=life)continue;
+    const attack=Math.min(g.attack,life*.32);
+    const rise=Math.min(1,age/attack),fall=Math.max(0,(age-attack)/(life-attack));
+    // 两帧左右冲到最远处，随后把尖端收回刃口；亮芯在回缩的大部分时间里仍然可见。
+    const extent=(1-(1-rise)**2)*(1-smooth(fall));
+    gustData[i++]=g.y;
+    gustData[i++]=g.length*extent;
+    gustData[i++]=g.width*(.55+.45*extent);
+    gustData[i++]=g.gain*smooth(rise)*(1-fall*fall);
+  }
+  gustData.fill(0,i);
+  return gustData;
+}
+
+// 原型专用：同一张可平铺噪声的四通道分别提供卷曲、密度、细雾和颗粒。
+function turbulence(size){
+  const data=new Uint8Array(size*size*4),random=randomStream(21422);
+  for(let c=0;c<3;c++){
+    const field=new Float32Array(size*size);let weight=1,sum=0;
+    for(let n=4<<c;n<=size/2;n*=2){
+      const points=Float32Array.from({length:n*n},random);
+      for(let y=0;y<size;y++){
+        const v=y*n/size,iy=Math.floor(v),j=iy*n,k=((iy+1)%n)*n,f=smooth(v-iy);
+        for(let x=0;x<size;x++){
+          const u=x*n/size,i=Math.floor(u),h=(i+1)%n,g=smooth(u-i);
+          field[y*size+x]+=weight*mix(mix(points[j+i],points[j+h],g),mix(points[k+i],points[k+h],g),f);
+        }
+      }
+      sum+=weight;weight*=.59;
+    }
+    for(let i=0;i<field.length;i++)data[i*4+c]=Math.min(255,Math.max(0,128+(field[i]/sum-.5)*322));
+  }
+  for(let i=3;i<data.length;i+=4)data[i]=random()*256;
+  return data;
+}
+const noiseSize=512,noise=turbulence(noiseSize);
+function studio(){
+  const bg=$('atmosphere'),ctx=bg.getContext('2d');bg.width=1024;bg.height=576;
+  const image=ctx.createImageData(bg.width,bg.height),pixels=image.data;
+  for(let y=0;y<bg.height;y++)for(let x=0;x<bg.width;x++){
+    const i=(y*bg.width+x)*4,u=x/bg.width,v=y/bg.height;
+    const idx=4*((Math.floor(y*.84+Math.sin(u*4)*9+10)%512)*512+(x>>1));
+    const sky=1-Math.hypot(u-.58,(v-.45)*.95),mist=noise[idx]/255-.5;
+    const tone=5+sky*23+mist*11+(noise[idx+1]-128)*.035+(noise[idx+3]-128)*.016;
+    pixels[i]=tone*1.1+4;pixels[i+1]=tone*.91+2;pixels[i+2]=tone*1.31+9;pixels[i+3]=255;
+  }
+  ctx.putImageData(image,0,0);
+}
+studio();
+const gl=canvas.getContext('webgl2',{alpha:true,premultipliedAlpha:true,antialias:false,depth:false});
+if(!gl)throw new Error('请在启用硬件加速的浏览器中打开风刃预览（需要 WebGL 2）。');
+function program(vertex,fragment){
+  const p=gl.createProgram();
+  for(const [type,source] of [[gl.VERTEX_SHADER,vertex],[gl.FRAGMENT_SHADER,fragment]]){
+    const shader=gl.createShader(type);gl.shaderSource(shader,'#version 300 es\nprecision highp float;\n'+source);gl.compileShader(shader);
+    if(!gl.getShaderParameter(shader,gl.COMPILE_STATUS))throw new Error(gl.getShaderInfoLog(shader));
+    gl.attachShader(p,shader);gl.deleteShader(shader);
+  }
+  gl.linkProgram(p);if(!gl.getProgramParameter(p,gl.LINK_STATUS))throw new Error(gl.getProgramInfoLog(p));
+  const loc={};for(let i=0;i<gl.getProgramParameter(p,gl.ACTIVE_UNIFORMS);i++){
+    const name=gl.getActiveUniform(p,i).name;loc[name]=gl.getUniformLocation(p,name);
+  }
+  return {p,...loc};
+}
+const position=`
+  uniform vec2 resolution;
+  vec4 project(vec2 point){return vec4(point / resolution * vec2(2.,-2.) + vec2(-1.,1.),0.,1.);}
+`;
+const stripVertex=position+`
+  layout(location=0) in vec2 point;
+  layout(location=1) in vec4 material;
+  out vec4 coord;
+  void main(){gl_Position=project(point);coord=material;}
+`;
+const ring=program(stripVertex, `
+  in vec4 coord;
+  out vec4 result;
+  uniform sampler2D field;
+  uniform float phase,thickness,appear;
+  void main(){
+    float radius=coord.x,theta=coord.y;
+    float tip=1.-smoothstep(1.06,1.89,abs(theta));
+    float depth=max(0.,radius)/(thickness*(.16+.84*cos(.86*theta)*cos(.86*theta)));
+    vec2 flow=vec2(.48*radius-2.*phase,.36*theta+.025*sin(6.2831853*phase+5.*theta));
+    vec2 swirl=texture(field,flow).rg-.5;
+    float grain=texture(field,flow*vec2(1.,1.5)+swirl*.16).g;
+    float wave=depth*(1.+smoothstep(.035,.18,depth)*(.13-.79*swirl.x-.89*(grain-.5)));
+    float heat=(.78*exp(-pow(depth*12.,1.72))+.86*exp(-wave*7.3))*(1.-smoothstep(.18,.55,radius));
+    float accent=.54*exp(-abs(wave-.158)*73.)*smoothstep(.3,.65,grain)*(1.-smoothstep(.2,.52,radius));
+    vec3 color=vec3(.34,.076,.62)*smoothstep(.015,.32,heat);
+    color=mix(color,vec3(.76,.55,.9),smoothstep(.16,.67,heat));
+    color=mix(color,vec3(1.,.96,1.),smoothstep(.53,1.17,heat));
+    color*=mix(vec3(.68,.34,.91),vec3(1.),smoothstep(0.,.035,depth));
+
+    color+=vec3(.76,.62,1.)*accent;
+    float alpha=smoothstep(.05,.63,heat);
+    float aa=smoothstep(0.,max(fwidth(radius),.006),radius);
+    result=vec4(color*.4,alpha)*(appear*tip*aa);
+  }
+`);
+const trail=program(stripVertex,`
+  in vec4 coord;
+  uniform sampler2D field;
+  uniform float phase,power,density,appear,reach;
+  uniform vec4 gusts[${gustCapacity}]; // 固定根部高度、当前长度、宽度、亮度
+  out vec4 result;
+  // 同一张连续尾面上的压缩风纹：根宽、末端锐利。亮度沿纹路移动，根部不离开前缘。
+  float ridge(float y,float t,float width,float grain){
+    float fade=clamp(1.-t,0.,1.);
+    float w=width*fade*(.31+.69*exp(-5.*t))*(.54+.82*grain);
+    float a=max(fwidth(y),.001)+w*.28;
+    float core=clamp(.5+(y+w*.16)/a,0.,1.)-clamp(.5+(y-w*.16)/a,0.,1.);
+    float band=clamp(.5+(y+.78*w)/a,0.,1.)-clamp(.5+(y-.78*w)/a,0.,1.);
+    float glint=.39+.53*smoothstep(.38,.77,grain);
+    return (glint*core+band*(.15+.36*grain))*pow(fade,.63);
+  }
+  void main(){
+    float lag=coord.x,y=coord.y,u=coord.z,x=coord.w;
+    // 尾面各行垂直于刃的长轴。只沿局部 X 轴滚动纹理，噪声不偏移亮芯的 Y 坐标。
+    float d=lag/reach,v=y*density;
+    vec2 uv=vec2(.15*x-2.*phase,.75*v);
+    vec3 coarse=texture(field,uv).rgb;
+    vec3 fine=texture(field,vec2(.125*x-2.*phase,3.7*v+.075*coarse.r)).rgb;
+    float grain=smoothstep(.16,.81,.63*fine.g+.37*coarse.b);
+    float strand=smoothstep(.42+.21*d,.59+.23*d,.58*coarse.g+.28*fine.g+.14*fine.b);
+    float sweep=0.;
+    for(int i=0;i<gusts.length();i++){
+      vec4 g=gusts[i];
+      if(g.w>0.)sweep+=ridge(y-g.x,d/max(.001,g.y),g.z,grain)*g.w;
+    }
+    // 各段风纹从同一弧面生长。纵向噪声随时间变换峰值，沿速度方向收紧阈值而非把尾面割开。
+    vec2 fiber=texture(field,vec2(.052*x-phase,1.83*v)).rg;
+    float barb=smoothstep(.37+.31*d,.49+.31*d,.54*fiber.g+.31*fiber.r+.15*fine.g);
+    float root=exp(-d*6.4)*(.68+.34*grain);
+    float brush=(.38*strand+.51*barb)*exp(-1.49*d)*(.32+.76*grain);
+    float wind=sweep*(.6+.61*grain);
+    float envelope=(1.-smoothstep(.7,1.,u))*(1.-smoothstep(.81,1.,abs(y)));
+    float aa=smoothstep(0.,max(.006,fwidth(lag)),lag);
+    vec3 color=vec3(.48,.17,.91)*root+vec3(.65,.42,1.)*brush+vec3(.85,.76,1.06)*wind;
+    float alpha=clamp(.86*root+.6*brush+.77*wind,0.,1.);
+    float gain=envelope*aa*appear*power;
+    result=vec4(color*.4*gain,min(1.,alpha*gain));
+  }
+`);
+const compose=program(`
+  out vec2 uv;
+  void main(){uv=vec2((gl_VertexID<<1)&2,gl_VertexID&2);gl_Position=vec4(uv*2.-1.,0.,1.);}
+`,`
+  in vec2 uv;
+  uniform sampler2D source;
+  uniform float level,gain;
+  uniform int hue;
+  out vec4 result;
+  vec3 blur(float lod){
+    vec2 stepUV=exp2(lod)*.55/vec2(textureSize(source,0));
+    vec3 sum=textureLod(source,uv,lod).rgb*4.;
+    sum+=textureLod(source,uv+stepUV,lod).rgb+textureLod(source,uv-stepUV,lod).rgb;
+    stepUV.x=-stepUV.x;
+    sum+=textureLod(source,uv+stepUV,lod).rgb+textureLod(source,uv-stepUV,lod).rgb;
+    return sum*.3125;
+  }
+  void main(){
+    vec4 sample0=textureLod(source,uv,0.);
+    vec3 sharp=sample0.rgb*2.5;
+    vec3 near=blur(max(0.,level-1.9)),far=blur(level),aura=blur(level+1.95);
+    vec3 glow=vec3(.58,.16,1.)*(near.g*.52+far.r*.73+aura.r*1.21)*gain;
+    vec3 color=sharp+glow*(1.-.87*sample0.a);
+    color=mix(color,near,.12);
+    if(hue==1)color=vec3(color.b,color.g+.06*(color.b-color.g),mix(color.r,color.b,.61));
+    if(hue==2)color=vec3(mix(color.g,color.r,.25),color.b,mix(color.r,color.b,.72));
+    result=vec4(min(color,1.),min(1.,sample0.a+.35*glow.b));
+  }
+`);
+function texture(wrap){
+  const tex=gl.createTexture();gl.bindTexture(gl.TEXTURE_2D,tex);
+  gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_WRAP_S,wrap);gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_WRAP_T,wrap);
+  gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MIN_FILTER,gl.LINEAR_MIPMAP_LINEAR);gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MAG_FILTER,gl.LINEAR);
+  return tex;
+}
+const field=texture(gl.REPEAT);
+gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA,noiseSize,noiseSize,0,gl.RGBA,gl.UNSIGNED_BYTE,noise);gl.generateMipmap(gl.TEXTURE_2D);
+const light=texture(gl.CLAMP_TO_EDGE),target=gl.createFramebuffer();
+gl.bindFramebuffer(gl.FRAMEBUFFER,target);gl.framebufferTexture2D(gl.FRAMEBUFFER,gl.COLOR_ATTACHMENT0,gl.TEXTURE_2D,light,0);
+const lines=overlay.getContext('2d');
+function resize(){
+  const rect=stage.getBoundingClientRect();ratio=Math.min(2,window.devicePixelRatio);
+  width=Math.round(rect.width*ratio);height=Math.round(rect.height*ratio);
+  if(!width||!height)return;
+  overlay.width=canvas.width=width;overlay.height=canvas.height=height;
+  gl.viewport(0,0,width,height);gl.bindTexture(gl.TEXTURE_2D,light);
+  gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA,width,height,0,gl.RGBA,gl.UNSIGNED_BYTE,null);
+  gl.bindFramebuffer(gl.FRAMEBUFFER,target);
+  if(gl.checkFramebufferStatus(gl.FRAMEBUFFER)!==gl.FRAMEBUFFER_COMPLETE)throw new Error('无法创建风刃绘制目标。');
+  dirty=true;
+}
+new ResizeObserver(resize).observe(stage);window.addEventListener('resize',resize);resize();
+let pointer=null,nearest;
+canvas.onpointermove=e=>{
+  if(!$('wire').checked)return;
+  pointer=[e.offsetX*ratio,e.offsetY*ratio];dirty=true;
+};
+canvas.onpointerleave=()=>{pointer=null;dirty=true;};
+function mesh(segments,columns){
+  const stride=columns.length,vertices=(segments+1)*stride,grid=new Float32Array(vertices*6),indices=[];
+  for(let r=0;r<segments;r++)for(let j=0;j<stride-1;j++){
+    const v=r*stride+j;
+    indices.push(v,v+1,v+stride,v+stride,v+1,v+stride+1);
+  }
+  const vao=gl.createVertexArray();gl.bindVertexArray(vao);
+  const buffer=gl.createBuffer();gl.bindBuffer(gl.ARRAY_BUFFER,buffer);gl.bufferData(gl.ARRAY_BUFFER,grid.byteLength,gl.DYNAMIC_DRAW);
+  gl.vertexAttribPointer(0,2,gl.FLOAT,false,24,0);gl.enableVertexAttribArray(0);
+  gl.vertexAttribPointer(1,4,gl.FLOAT,false,24,8);gl.enableVertexAttribArray(1);
+  gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER,gl.createBuffer());gl.bufferData(gl.ELEMENT_ARRAY_BUFFER,new Uint16Array(indices),gl.STATIC_DRAW);
+  gl.bindVertexArray(null);
+  function draw(){
+    gl.bindVertexArray(vao);gl.bindBuffer(gl.ARRAY_BUFFER,buffer);gl.bufferSubData(gl.ARRAY_BUFFER,0,grid);
+    gl.drawElements(gl.TRIANGLES,indices.length,gl.UNSIGNED_SHORT,0);
+  }
+  return {grid,indices,columns,stride,vertices,draw};
+}
+const arcMesh=mesh(rows+2*extension,[0,.14,.36,.62]);
+const tailMesh=mesh(rows,[0,.09,.34,.68,1]);
+updateLayer(layer);
+
+// 调试层只读 GPU 收到的坐标，实线是纵横截面，虚线是三角形的对角线。
+function drawMesh(surface,scale,angle,originX,originY){
+  const {grid,vertices,stride}=surface;
+  const isRing=surface===arcMesh;
+  lines.save();lines.lineWidth=ratio*.85;
+  function segment(i,j){lines.moveTo(grid[i*6],grid[i*6+1]);lines.lineTo(grid[j*6],grid[j*6+1]);}
+  lines.beginPath();lines.strokeStyle='#d4c9ff4a';
+  for(let i=0;i<vertices;i++)if(i%stride<stride-1)segment(i,i+1);
+  lines.stroke();lines.beginPath();lines.strokeStyle='#cfbaff31';lines.setLineDash([2*ratio,3*ratio]);
+  for(let i=0;i<vertices-stride;i++)if(i%stride<stride-1)segment(i+1,i+stride);
+  lines.stroke();lines.setLineDash([]);
+  for(let j=0;j<stride;j++){
+    const edge=j===0||j===stride-1,color=j===0?'#fff0bc':isRing?'#ccb7ff':'#88eaea';
+    lines.strokeStyle=color+(edge?'cc':'66');lines.beginPath();
+    for(let i=j;i<vertices-stride;i+=stride)segment(i,i+stride);
+    lines.stroke();lines.fillStyle=color;lines.strokeStyle='#211938cc';
+    for(let i=j;i<vertices;i+=stride){
+      const x=grid[i*6],y=grid[i*6+1];
+      lines.beginPath();lines.arc(x,y,(edge?2.35:1.5)*ratio,0,2*Math.PI);lines.fill();lines.stroke();
+      hitPoint((isRing?'环':'尾')+i,x,y,scale,angle,originX,originY);
+    }
+  }
+  lines.restore();
+}
+function hitPoint(i,x,y,scale,angle,originX,originY){
+  if(!pointer)return;
+  const dist=Math.hypot(pointer[0]-x,pointer[1]-y);
+  if(dist>=12*ratio||(nearest&&dist>=nearest.dist))return;
+  // 沿飞行方向为 +X，刃口中央为原点；显示未缩放时的局部位置。
+  const dx=(x-originX)*80/scale,dy=(y-originY)*80/scale;
+  const localX=dx*Math.cos(angle)+dy*Math.sin(angle),localY=dy*Math.cos(angle)-dx*Math.sin(angle);
+  nearest={x,y,dist,text:`#${i}   (${localX.toFixed(1)}, ${localY.toFixed(1)}) px`};
+}
+function inspectPoint(){
+  const {x,y,text}=nearest;
+  lines.save();lines.scale(ratio,ratio);lines.font='13px Consolas,monospace';
+  lines.beginPath();lines.arc(x/ratio,y/ratio,5,0,2*Math.PI);lines.fillStyle='#ffe7b3';lines.fill();
+  const w=lines.measureText(text).width+18,left=Math.max(4,Math.min(x/ratio+10,width/ratio-w-5)),top=Math.max(5,y/ratio-34);
+  lines.fillStyle='#131122f5';lines.fillRect(left,top,w,27);lines.fillStyle='#fff3cb';lines.fillText(text,left+9,top+18);lines.restore();
+}
+function shape(ox,oy,scale,angle,curve,reach){
+  const dx=Math.cos(angle)*scale,dy=Math.sin(angle)*scale;
+  function point(mesh,row,col,x,y,u,v){
+    const i=6*(row*mesh.stride+col),p=mesh.grid;
+    p[i]=ox+dx*x-dy*y;p[i+1]=oy+dy*x+dx*y;
+    p[i+2]=u;p[i+3]=v;p[i+4]=mesh.columns[col];p[i+5]=-x;
+  }
+  // 第一层：开口圆环按半径向内取样。第二层：前半环的每个顶点沿飞行反方向扫出尾面。
+  for(let r=-extension;r<=rows+extension;r++){
+    const theta=Math.PI*(r/rows-.5),cos=Math.cos(theta),sin=Math.sin(theta);
+    const front=curve*(cos-1);
+    for(let j=0;j<arcMesh.stride;j++){
+      const depth=arcMesh.columns[j];
+      point(arcMesh,r+extension,j,front-curve*cos*depth,sin*(1-depth),depth,theta);
+    }
+    if(r<0||r>rows)continue;
+    const back=-curve-reach*(1.72-.26*sin*sin);
+    for(let j=0;j<tailMesh.stride;j++){
+      const u=tailMesh.columns[j],lag=(front-back)*u;
+      point(tailMesh,r,j,front-lag,sin,lag,sin);
+    }
+  }
+}
+function drawBlade(ox,oy,scale,angle,frame,alpha,values){
+  const [curve,thickness,power,reach,,density,rate,duration]=values;
+  const phase=(frame%flowPeriod)/flowPeriod;
+  shape(ox,oy,scale,angle,curve,reach);
+  gl.bindTexture(gl.TEXTURE_2D,field);
+  function bind(shader){
+    gl.useProgram(shader.p);gl.uniform2f(shader.resolution,width,height);gl.uniform1i(shader.field,0);
+    gl.uniform1f(shader.phase,phase);gl.uniform1f(shader.appear,alpha);
+  }
+  if(layer!=='ring'){
+    bind(trail);gl.uniform1f(trail.reach,reach);gl.uniform1f(trail.density,density);gl.uniform1f(trail.power,power);
+    gl.uniform4fv(trail['gusts[0]'],sampleGusts(frame,rate,duration));
+    tailMesh.draw();
+    if($('wire').checked)drawMesh(tailMesh,scale,angle,ox,oy);
+  }
+  if(layer!=='trail'){
+    bind(ring);gl.uniform1f(ring.thickness,thickness);
+    arcMesh.draw();
+    if($('wire').checked)drawMesh(arcMesh,scale,angle,ox,oy);
+  }
+}
+function render(){
+  dirty=false;const frame=Math.floor(time),values=settings[look].map((v,i)=>i<shapeFields.length?v/100:v);
+  $('frame').textContent=String(frame+1).padStart(3,'0');$('seek').value=frame;rangeFill($('seek'));
+  const angle=Number($('angle').value)*Math.PI/180,dx=Math.cos(angle),dy=Math.sin(angle);
+  const sx=Math.abs(dx),sy=Math.abs(dy),half=80*ratio;
+  const camera=Math.min(width/(2.4+sx*(.6+values[3])),height/(2.62+sy*(.52+values[3])));
+  const scale=mode==='close'?camera:Math.min(half,camera);
+  nearest=null;gl.bindFramebuffer(gl.FRAMEBUFFER,target);gl.clearColor(0,0,0,0);gl.clear(gl.COLOR_BUFFER_BIT);
+  gl.enable(gl.BLEND);lines.clearRect(0,0,width,height);
+  function launch(pos,bladeFrame,alpha,size){
+    gl.blendFunc(gl.ONE,gl.ONE_MINUS_SRC_ALPHA);
+    drawBlade(width*.5+pos*dx,height*.5+pos*dy,scale*size,angle,bladeFrame,alpha,values);
+  }
+  if(mode==='fly'){
+    // 使用技能的 20 像素/tick、24 tick 连发间隔和前 10 tick 显现。这里只演示飞行。
+    const distance=Math.min(width/Math.max(sx,.001),height/Math.max(sy,.001));
+    for(let age=time%24;age*20*ratio<distance+4*scale;age+=24){
+      const alpha=smooth(Math.min(age/10,1)),size=.78+.22*alpha;
+      // 每发使用不同的起始相位，避免连续发射的风刃在同一个位置重复长出亮线。
+      const start=time-age;
+      launch(-distance*.5+(age*20+51*size)*ratio,(age-start+total)%total,alpha,size);
+    }
+  }else launch(scale*(.39+.4*values[3]),time,1,1);
+  if(nearest)inspectPoint();
+  gl.bindVertexArray(null);gl.disable(gl.BLEND);gl.bindFramebuffer(gl.FRAMEBUFFER,null);
+  gl.bindTexture(gl.TEXTURE_2D,light);gl.generateMipmap(gl.TEXTURE_2D);gl.useProgram(compose.p);
+  gl.uniform1i(compose.source,0);gl.uniform1i(compose.hue,hue);gl.uniform1f(compose.level,Math.log2(scale*.088));gl.uniform1f(compose.gain,values[4]);
+  gl.drawArrays(gl.TRIANGLES,0,3);
+}
+function loop(now){
+  if(playing&&!document.hidden)time=(time+Math.min(100,Math.max(0,now-previous))*fps/1000*Number($('speed').value))%total;
+  previous=now;if(!document.hidden&&(dirty||playing))render();requestAnimationFrame(loop);
+}
+render();requestAnimationFrame(loop);
+</script>
+</body>
+</html>

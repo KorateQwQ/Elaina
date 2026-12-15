@@ -23,24 +23,41 @@ internal sealed partial class ThunderBolt
     private static float SparkSpeed => .5f;
     private static float Gravity => 1280f;
     private static float MaxDrop => 88f;
+    private static float MaxGroundStep => 32f;
     private static float GroundSpan => 460f;
     private float[] ground = [];
-    private float firstX;
+    private float firstX, groundLeft, groundRight;
 
-    // 从云端查到每列的顶面。仅在接地附近查找会把超过搜索高度的坡顶误当悬崖底。
-    // 一次采样供短弧、沿地电流、冲击波共用，相邻格之间按位置插值。
+    // 从接地点逐格跟随同一层地表，既能爬长坡，也不会把头顶的悬台接到脚下。
     private void SampleGround()
     {
         int half = (int)Ceiling(GroundSpan * Size / 16f) + 1;
         int count = half * 2 + 1;
         if (ground.Length != count) ground = new float[count];
         firstX = End.X - half * 16;
-        for (int i = 0; i < count; i++)
-        {
-            float x = Math.Clamp(firstX + i * 16, 0, Terraria.Main.maxTilesX * 16 - 1);
-            ground[i] = ThunderTerrain.Surface(x, Source.Y, End.Y + MaxDrop);
-        }
         ground[half] = End.Y;
+        groundLeft = FollowGround(half, -1);
+        groundRight = FollowGround(half, 1);
+    }
+
+    private float FollowGround(int center, int side)
+    {
+        // Surface 未命中时返回查询下界，多查一像素以区分空列和恰好可达的台阶。
+        float step = MaxGroundStep, range = step + 1, bottom = End.Y + MaxDrop;
+        for (int i = center + side; i >= 0 && i < ground.Length; i += side)
+        {
+            float x = firstX + i * 16, previous = ground[i - side];
+            float y = ThunderTerrain.Surface(x, Max(Source.Y, previous - range), previous + range);
+            if (Abs(y - previous) > step || y > bottom)
+            {
+                // 空中的冲击波仍可越过边缘，但不再向另一层地形弯折。
+                if (side < 0) Array.Fill(ground, previous, 0, i + 1);
+                else Array.Fill(ground, previous, i, ground.Length - i);
+                return (Floor(x / 16) + (side < 0 ? 1 : 0)) * 16;
+            }
+            ground[i] = y;
+        }
+        return side < 0 ? firstX : firstX + (ground.Length - 1) * 16;
     }
 
     private float Ground(float x)
@@ -191,6 +208,7 @@ internal sealed partial class ThunderBolt
             if (age <= 0 || age >= arc.Life) continue;
             float f = age / arc.Life, march = Out(f / .79f, 2.6f);
             float x = End.X + arc.Offset.X * (.26f + .74f * march);
+            if (x < groundLeft || x > groundRight) continue;
             float y = Ground(x) + Min(0, arc.Offset.Y) * march - arc.Radius.Y * .45f;
             int frame = arc.Frame + (int)(age * arc.Rate);
             float power = Smooth(0, .038f, age) * (1 - Smooth(.24f, 1, f));

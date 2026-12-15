@@ -26,7 +26,8 @@ public sealed class LightningSkill : ElainaSkill
 
     private int StrikeDamage(int? level = null) => ThunderRules.StrikeDamage(GetConfiguredDamage(hitCount: 1, skillLevel: level));
     protected override object[] SkillDescriptionArgs =>
-        [ThunderRules.DurationTicks / 60f, SkillValueText.Damage(StrikeDamage(), SkillValueKind.Lightning)];
+        [ThunderRules.DurationTicks / 60f, SkillValueText.Damage(StrikeDamage(), SkillValueKind.Lightning),
+            ThunderRules.LockChance * 100f];
 
     public override (string Label, string Current, string Next, string Unit)[] GetConstellationUpgradePreview(int nextLevel) =>
         [(UIText.LocalizeUI("Damage"), StrikeDamage(Math.Max(1, nextLevel - 1)).ToString(), StrikeDamage(nextLevel).ToString(), "")];

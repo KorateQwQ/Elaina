@@ -24,7 +24,7 @@ internal static class WindVortexSettings
     internal static float CoreTension => 0.85f;
     internal static float RotationSpeed => -8f;
     internal static float DistortionFrequency => 4f;
-    internal static float BloomStrength => 2f;
+    internal static float BloomStrength => 3f;
 
     // 以黑洞为圆心的渐变暗底，让亮背景下也有明暗层次。透明度为 0 时关闭。
     internal static float DarkBaseRadius => 760f;    // 黑洞局部像素，随 CoreScale 和开合缩放

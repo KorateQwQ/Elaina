@@ -101,7 +101,7 @@ sealed class Probe : Game
                 .GetField("effect", BindingFlags.NonPublic | BindingFlags.Instance).GetValue(flightRenderer))
                 .Parameters["TextureScrollSpeed"].GetValueSingle();
         """ + string.Concat(tree.DescendantNodes().OfType<PropertyDeclarationSyntax>()
-            .Where(p => p.Identifier.Text.StartsWith("Reveal", StringComparison.Ordinal)).Select(p => p.ToFullString()))
+            .Where(p => p.Identifier.Text == "BloomTint" || p.Identifier.Text.StartsWith("Reveal", StringComparison.Ordinal)).Select(p => p.ToFullString()))
             + method.ToFullString()
             + tree.DescendantNodes().OfType<MethodDeclarationSyntax>().Single(m => m.Identifier.Text == "DrawFlightFlow").ToFullString()
             + tree.DescendantNodes().OfType<MethodDeclarationSyntax>().Single(m => m.Identifier.Text == "PreDraw").ToFullString()
@@ -147,6 +147,18 @@ sealed class Probe : Game
         using var target = new RenderTarget2D(GraphicsDevice, Width, Height, false, SurfaceFormat.Color, DepthFormat.None);
         using var pixel = new Texture2D(GraphicsDevice, 1, 1);
         pixel.SetData(new[] { Color.White });
+        // Compare the raw material before the shared KL blur and screen blend.
+        Color[] normal = new Color[Width * Height], tinted = new Color[Width * Height];
+        foreach (bool bloom in new[] { false, true })
+        {
+            PreviewAssets.DrawSystem.Bloom = bloom;
+            Render(3f, 0, 2f, Color.Transparent, bloom ? "sphere-bloom-source" : "sphere-normal-source", false);
+            target.GetData(bloom ? tinted : normal);
+        }
+        PreviewAssets.DrawSystem.Bloom = false;
+        if (normal.Where((p, i) => p.A != tinted[i].A).Any() ||
+            !normal.Where((p, i) => p.A == 255 && p.R > tinted[i].R && p.G > tinted[i].G).Any())
+            throw new Exception("Sphere exposure must reduce RGB without changing coverage.");
         foreach (int duration in new[] { 40, 60 })
         for (int tick = 0; tick <= duration; tick++)
             Render(tick / 60f, 7, 1f, new Color(22, 34, 49), $"fast-{duration}-{tick:000}", duration: duration);
@@ -306,6 +318,11 @@ sealed class Probe : Game
 
 public static class PreviewAssets
 {
+    public static class DrawSystem
+    {
+        public static bool Bloom;
+        public static bool GetShouldBloom() => Bloom;
+    }
     public static string Root;
     public static GraphicsDevice Device;
     public static SpriteBatch Batch;

@@ -44,9 +44,14 @@ public class MagicMissleSpawner : KLProjectile
     private static Texture2D circleNoise;
     private static Texture2D ballTexture;
     private static Effect ballEffect;
-    private static Vector4 BallOuterColor => new(2.16f, .93f, 1.78f, 1f);
-    private static Vector4 BallCoreColor => new(2.16f, 2.22f, 2.18f, 1f);
-    private static Vector3 StarHdrColor => new(1.17f, .89f, 1.12f);
+    // 全色 Bloom 下白芯会照亮粉色外圈，给外圈的绿色通道留出余量。
+    private static Vector4 BallOuterColor => DrawSystem.GetShouldBloom()
+        ? new(1.08f, .34f, .84f, 1f) : new(2.16f, .93f, 1.78f, 1f);
+    private static Vector4 BallCoreColor => DrawSystem.GetShouldBloom()
+        ? new(1.12f, .94f, 1.06f, 1f) : new(2.16f, 2.22f, 2.18f, 1f);
+    private static Vector3 StarHdrColor => DrawSystem.GetShouldBloom()
+        ? new(.68f, .43f, .62f) : new(1.17f, .89f, 1.12f);
+    private static float RingBrightness => DrawSystem.GetShouldBloom() ? 1.25f : 2.5f;
 
     public override void Load()
     {
@@ -294,7 +299,7 @@ public class MagicMissleSpawner : KLProjectile
         float length =MathHelper.Lerp(1, 0, startTime / 20f);
         
         EndBeginDraw(1,1);
-        CircleRingEffect(0.06f,outerRadius:radius,ringColor:new Vector4(color.ToVector3()*2.5f,1),texScale:new Vector2(0.5f,4),
+        CircleRingEffect(0.06f,outerRadius:radius,ringColor:new Vector4(color.ToVector3()*RingBrightness,1),texScale:new Vector2(0.5f,4),
             swapUV:true,noiseTex:noise,edgeNoiseStrength:noiseStr);
         DrawInWorld(line,Projectile.Center);
 

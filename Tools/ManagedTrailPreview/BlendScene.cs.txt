@@ -1,51 +1,33 @@
 namespace KL.Drawing {
     public static class PreviewEffectExtensions {
         public static float ToRotation(this Vector2 v) => MathF.Atan2(v.Y, v.X);
-        public static void SetValue(this Effect e, string name, float value) => e.Parameters[name].SetValue(value);
-        public static void SetValue(this Effect e, string name, bool value) => e.Parameters[name].SetValue(value);
-        public static void SetValue(this Effect e, string name, Vector2 value) => e.Parameters[name].SetValue(value);
-        public static void SetValue(this Effect e, string name, Vector4 value) => e.Parameters[name].SetValue(value);
-        public static void SetTexture(this Effect e, int slot, Texture2D value) => Main.graphics.GraphicsDevice.Textures[slot] = value;
-        public static void Apply(this Effect e, int index = 0) {
-            WindContourChecks.CurrentEffect = e;
-            e.CurrentTechnique.Passes[index].Apply();
-        }
-    }
-    public static partial class DrawHelper {
-        public static void DrawInWorld(Texture2D texture, Vector2 position, Color color, Vector2 scale, float rotation) {
-            WindContourChecks.RecordSprite(texture, position, scale, rotation);
-            Main.spriteBatch.Draw(texture, position-Main.screenPosition, null, color, rotation,
-                new Vector2(texture.Width, texture.Height)*.5f, scale, SpriteEffects.None, 0);
-        }
     }
 }
 namespace Preview {
     public partial class WindSlash : KLProjectile {
         public static int PreviewLayer;
-        public WindSlash(Effect crescent, Effect arc, Texture2D[] textures) {
-            crescentFan = crescent; fringeEffect = arc;
-            fadeTexture = textures[0]; arcMaterial = textures[1]; arcNoise = textures[2];
-            windNoiseTexture = textures[3];
+        public WindSlash(Effect shader, Texture2D noise) {
+            windEffect = shader; flowTexture = noise;
             Projectile.Center = new Vector2(560, 320); Projectile.localAI[0] = 30;
-            OnSpawn_AllClient();
         }
         public void DrawOnly() { DrawTail(); DrawWind(); }
-        public void ValidateContour() => WindContourChecks.Validate(TrailHalfWidth, TrailLengthBehindCenter);
     }
     public static class BlendChecks {
         public static int WindCalls;
         static WindSlash wind, other;
         static readonly List<(WindSlash instance, bool tail)> sequence = new();
-        public static void Note(WindSlash instance, bool tail) {
+        public static bool Note(WindSlash instance, bool tail) {
             sequence.Add((instance, tail));
             if (!tail) WindCalls++;
+            return WindSlash.PreviewLayer == 0 || WindSlash.PreviewLayer == (tail ? 2 : 1);
         }
         static Texture2D patch;
         static readonly DrawSystem renderer = new();
+        public static float Zoom = 1;
         public static void DrawWindLayer(int layer, int age, float rotation, bool bloom) {
             sequence.Clear();
-            WindContourChecks.Reset(layer == 0);
             WindSlash.PreviewLayer = layer;
+            Main.GameViewMatrix.TransformationMatrix = Matrix.CreateTranslation(-480,-320,0) * Matrix.CreateScale(Zoom,Zoom,1) * Matrix.CreateTranslation(480,320,0);
             wind.Projectile.localAI[0] = age;
             wind.Projectile.Center = new Vector2(480, 320);
             wind.Projectile.velocity = Vector2.UnitX.RotatedBy(rotation);
@@ -56,13 +38,15 @@ namespace Preview {
             Main.spriteBatch.Begin();
             Color color = Color.White; wind.PreDraw(ref color);
             Main.spriteBatch.End(); renderer.RunForeground();
-            if (layer == 0) wind.ValidateContour();
-            WindContourChecks.Reset(false);
+            if (!sequence.SequenceEqual(new[] { (wind,true), (wind,false) })) throw new Exception("Wrong wind callback order");
+            if (layer == 0) WindSlashDrawing.ValidateContour();
             WindSlash.PreviewLayer = 0;
+            Main.GameViewMatrix.TransformationMatrix = Matrix.Identity;
         }
-        public static void Setup(Effect crescent, Effect arc, Texture2D[] textures) {
-            wind = new WindSlash(crescent, arc, textures);
-            other = new WindSlash(crescent, arc, textures);
+        public static void Setup(Effect shader, Texture2D texture) {
+            wind = new WindSlash(shader, texture);
+            other = new WindSlash(shader, texture);
+            other.Projectile.identity = 1;
             other.Projectile.Center += new Vector2(-90, 8);
             other.Projectile.velocity = -Vector2.UnitX;
             patch = new Texture2D(Main.instance.GraphicsDevice, 1, 1, false, SurfaceFormat.Vector4);
@@ -109,6 +93,7 @@ namespace Preview {
                         Patch(1, new Vector4(.1f,.15f,.05f,.3f), new Rectangle(450,310,100,70));
                         break;
                     case "opaque": Patch(2, new Vector4(.03f,.02f,.04f,1), new Rectangle(350,250,260,140)); break;
+                    case "black": Patch(2, new Vector4(0,0,0,1), new Rectangle(350,250,260,140)); break;
                 }
             };
             LayerDrawRequestSystem.RequestBloom(kind, LayerDrawRequestSystem.DrawTargetLayer.Projectiles, LayerDrawRequestSystem.DrawTiming.After, visual);
@@ -117,51 +102,50 @@ namespace Preview {
         }
     }
 
-    public static class WindContourChecks {
-        public static Effect CurrentEffect;
-        static bool enabled;
-        static readonly List<(Vector2 Center, Vector2 Radii, float Rotation)> arcs = new();
-        static readonly List<(Vector2[] Points, Vector2 Center, float Rotation)> meshes = new();
-        public static void Reset(bool active) { enabled = active; arcs.Clear(); meshes.Clear(); }
-        public static void RecordSprite(Texture2D texture, Vector2 position, Vector2 scale, float rotation) {
-            if (!enabled) return;
-            Vector2 size = new Vector2(texture.Width, texture.Height) * scale;
-            bool crescent = CurrentEffect.Parameters["InnerRadius"] != null;
-            float radius = CurrentEffect.Parameters["OuterRadius"].GetValueSingle();
-            float radiusY = CurrentEffect.Parameters["OuterRadiusY"].GetValueSingle();
-            Vector2 center = position;
-            if (!crescent) center += ((CurrentEffect.Parameters["ArcCenter"].GetValueVector2() - new Vector2(.5f)) * size).RotatedBy(rotation);
-            arcs.Add((center, new Vector2(crescent ? radius : radiusY, crescent ? radiusY : radius) * size, rotation));
-        }
-        public static void RecordMesh(Vector2[] points, Vector2 center, float rotation) {
-            if (enabled) meshes.Add((points, center, rotation));
-        }
-        public static void Validate(float halfWidth, float tailLength) {
-            if (arcs.Count != 2 || meshes.Count != 1) throw new Exception("Expected two shader arcs and one central wind trail");
-            var a = arcs[0]; var b = arcs[1]; var mesh = meshes[0];
-            float scale = a.Radii.Y / 80f;
-            var points = mesh.Points;
-            for (int i = 0; i < points.Length / 2; i++) {
-                    float t = i / (points.Length / 2f - 1);
-                    float x = MathHelper.Lerp(76f, -tailLength, t*t);
-                    float u = MathHelper.Clamp(x / 76f, 0f, 1f);
-                    float y = Math.Min(halfWidth, 80f * MathF.Sqrt(1f - u*u));
-                    if (Vector2.Distance(points[2*i], new Vector2(x,y)*scale) > .001f ||
-                        Vector2.Distance(points[2*i+1], new Vector2(x,-y)*scale) > .001f)
-                        throw new Exception($"Central wind trail geometry changed at section {i}");
+    internal static partial class WindSlashDrawing {
+        public static void ValidateContour() {
+            int edge = Array.IndexOf(Ring.Columns, 0f);
+            for (int i = 0; i <= Rows; i++) {
+                Vector2 front = Ring.Vertices[(i + Extension) * Ring.Columns.Length + edge].Position;
+                Vector2 q = new(front.X / Curve + 1, front.Y);
+                if (MathF.Abs(q.LengthSquared() - 1) > .00001f || front != Tail.Vertices[i * Tail.Columns.Length].Position)
+                    throw new Exception($"Wind layers detached from ellipse at row {i}");
+                for (int j = 1; j < Tail.Columns.Length; j++) {
+                    var v = Tail.Vertices[i * Tail.Columns.Length + j];
+                    if (v.Position.Y != front.Y || v.Coord.Y != front.Y || v.Position.X >= front.X ||
+                        Math.Abs(v.Coord.X - (front.X - v.Position.X)) > .00001f)
+                        throw new Exception($"Tilted or reversed wind row {i}");
+                }
             }
-            float centerError = Math.Max(Vector2.Distance(a.Center,b.Center),Vector2.Distance(a.Center,mesh.Center));
-            float radiusError = Vector2.Distance(a.Radii,b.Radii);
-            float tipError = Vector2.Distance(a.Center + new Vector2(a.Radii.X,0).RotatedBy(a.Rotation),
-                mesh.Center + mesh.Points[0].RotatedBy(mesh.Rotation));
-            float maxCurveError = 0;
-            foreach (Vector2 p in mesh.Points.Where(p => p.X >= 0 && Math.Abs(p.Y) < halfWidth * scale - .001f)) {
-                Vector2 q = p/a.Radii;
-                maxCurveError = Math.Max(maxCurveError,Math.Abs(q.LengthSquared()-1));
+        }
+
+        public static void CheckGusts() {
+            // Reference: the bright streaks in the approved HTML frame 651 (zero-based time 650).
+            SampleGusts(650);
+            var data = MemoryMarshal.Cast<Vector4, float>(GustData.AsSpan());
+            int peaks = 0, born = 0, maxActive = 0;
+            for (int lane = 0; lane < data.Length; lane += 16)
+            for (int j = lane; j < lane + 4; j++) {
+                if (Math.Abs(data[j] + .518049f) < .00001f && Math.Abs(1 / data[j+4] - 2.088848f) < .0001f && Math.Abs(data[j+12] - .907762f) < .0001f) peaks++;
             }
-            if (centerError > .001f || radiusError > .001f || tipError > .001f || maxCurveError > .0005f ||
-                Math.Abs(a.Rotation-b.Rotation) > .0001f || Math.Abs(a.Rotation-mesh.Rotation) > .0001f)
-                throw new Exception($"Wind contour mismatch: center={centerError}, radii={radiusError}, tip={tipError}, ellipse={maxCurveError}");
+            if (peaks != 1) throw new Exception("Wind no longer matches reference streak at frame 651");
+            var previous = new Dictionary<float, (float length, bool returning)>();
+            for (int frame = 0; frame <= Cycle; frame++) {
+                SampleGusts(frame % Cycle);
+                var current = new Dictionary<float, (float length, bool returning)>();
+                for (int lane = 0; lane < data.Length; lane += 16)
+                for (int j = lane; j < lane + 4; j++) {
+                    if (data[j+12] == 0) continue;
+                    float y = data[j], len = 1 / data[j+4];
+                    if (!previous.TryGetValue(y, out var last) && frame > 0) born++;
+                    if (last.returning && len > last.length + .00001f) throw new Exception("Streak rebounded");
+                    current.Add(y, (len, last.returning || len < last.length));
+                }
+                maxActive = Math.Max(maxActive, current.Count);
+                previous = current;
+            }
+            if (born != 180 || maxActive != 9) throw new Exception($"Unexpected gust timeline: {born} / {maxActive}");
+            Console.WriteLine($"PASS 720 ticks: {born} fixed-root gusts, up to {maxActive} simultaneous; frame 651 matches HTML");
         }
     }
 }

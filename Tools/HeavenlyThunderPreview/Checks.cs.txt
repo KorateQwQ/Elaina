@@ -100,6 +100,12 @@ sealed partial class PosePreview : Game
         Main.myPlayer = 0;
         Main.gameMenu = Main.dedServ = false;
         Main.rand = new UnifiedRandom(227);
+        for (int i = 0; i < Main.npc.Length; i++) Main.npc[i] = new NPC { whoAmI = i };
+        var wet = new KL.Buffs.ElementalDebuff.ElementalAffliction_Wet();
+        typeof(ModBuff).GetProperty("Type", Hidden).SetValue(wet, (int)BuffID.Count);
+        ContentInstance.Register(wet);
+        ContentInstance.Register(new 伊蕾娜.ElainaModSkills.ElainaDamageClass.ElainaBasicDamage());
+        ContentInstance.Register(new KL.Utils.TimeStopManager.TimeStopGlobalProjectile());
         Main.maxTilesX = 256;
         Main.maxTilesY = 180;
         Main.tile = (Tilemap)Activator.CreateInstance(typeof(Tilemap), Hidden, null, [(ushort)Main.maxTilesX, (ushort)Main.maxTilesY], null);
@@ -172,7 +178,8 @@ sealed partial class PosePreview : Game
         float rate = strikes * 120f / (4096 * DurationTicks);
         Console.WriteLine($"4096 次雷暴，每 2 秒 {rate:0.000} 道，间隔 {gaps.Min()}–{gaps.Max()} 帧");
         Check(rate is > 2 and < 3 && gaps.Count > 20, "随机频率");
-        Check(Darkness(0, 15) == 0 && Darkness(.6f, 14) == 1 && Darkness(15, 0) == 0, "天色先暗后亮");
+        Check(Darkness(0, 15) == 0 && Darkness(1, 14) is > .4f and < .6f && Darkness(2, 13) == 1
+            && Darkness(15, 0) == 0 && FirstStrikeTicks - DescentTicks == 120, "渐暗两秒后首雷开始下落");
         foreach (int side in new[] { -1, 1 })
         {
             int fired = 0;
@@ -255,11 +262,17 @@ sealed partial class PosePreview : Game
         var arrivals = new List<int>();
         using var spawn = new Hook(typeof(Projectile).GetMethod("NewProjectile", Hidden, null,
             [typeof(IEntitySource),typeof(Vector2),typeof(Vector2),typeof(int),typeof(int),typeof(float),typeof(int),typeof(float),typeof(float),typeof(float)],null),
-            (Func<IEntitySource,Vector2,Vector2,int,int,float,int,float,float,float,int>)((_,position,_,_,value,_,owner,seed,top,life) =>
+            (Func<IEntitySource,Vector2,Vector2,int,int,float,int,float,float,float,int>)((_,position,_,_,value,_,owner,seed,top,aimY) =>
             {
-                int elapsed = DurationTicks - projectile.timeLeft;
+                int elapsed = (int)projectile.ai[0] - projectile.timeLeft;
                 arrivals.Add(elapsed + DescentTicks);
-                Check(value == damage && owner == 0 && seed > 0 && life + elapsed <= DurationTicks, "落雷伤害、归属和收尾");
+                Check(value == damage && owner == 0 && seed > 0 && aimY == 0, "无目标时使用随机落雷");
+                if (projectile.timeLeft == DescentTicks + 1)
+                {
+                    var last = SpawnStrike(position, seed, top, aimY);
+                    Check(last.Projectile.timeLeft == StrikeLifetime, "末帧接地的雷拥有独立寿命");
+                    last.OnKill(0);
+                }
                 Check(Math.Abs(position.X - player.Center.X) <= HorizontalReach && top < position.Y, "落点跟随施法者");
                 return 0;
             }));
@@ -270,7 +283,15 @@ sealed partial class PosePreview : Game
             Check(storm.CanDamage() == false, "雷暴本身无接触伤害");
         }
         Check(arrivals.Count > 1 && arrivals[0] == FirstStrikeTicks && arrivals[^1] < DurationTicks, "首尾雷击时点");
+        // 让首雷恰好在雷暴最后一帧接地，确保其余光不被剩余时间截断。
         int count = arrivals.Count;
+        projectile.ai[0] = FirstStrikeTicks + 1;
+        projectile.ai[1] = 0;
+        storm.OnSpawn_AllClient();
+        for (; projectile.timeLeft > 0; projectile.timeLeft--) storm.AI();
+        Check(arrivals.Count == count + 1 && arrivals[^1] == FirstStrikeTicks, "末帧接地的雷仍完整播放");
+        arrivals.RemoveAt(count);
+        projectile.ai[0] = DurationTicks;
         Main.myPlayer = 255;
         Main.netMode = NetmodeID.Server;
         projectile.ai[1] = DurationTicks / 2;
@@ -322,7 +343,7 @@ sealed partial class PosePreview : Game
         Bind(strike, projectile);
         projectile.ai[0] = 73411;
         projectile.ai[1] = 150;
-        projectile.ai[2] = StrikeLifetime;
+        projectile.ai[2] = 660;
         strike.OnSpawn_AllClient();
         for (int i = 0; i < StrikeLifetime; i++)
         {
@@ -341,6 +362,8 @@ sealed partial class PosePreview : Game
         CheckTiming();
         CheckTerrain();
         CheckSkill();
+        CheckTargeting();
+        CheckChannels();
         CheckRunningAttack(batch);
         Frames(batch);
         CheckHidden();

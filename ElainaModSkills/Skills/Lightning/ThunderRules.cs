@@ -13,9 +13,12 @@ internal static class ThunderRules
     internal static int DurationTicks => Math.Max(1, (int)MathF.Round(DurationSeconds * 60));
     internal static int MeanInterval => 48;
     internal static int IntervalJitter => 33;
-    internal static int FirstStrikeTicks => 48;
+    // 首雷在天色完全转暗后才开始下落，接地再计入下落时间。
+    internal static int FirstStrikeTicks => (int)MathF.Ceiling(SkyFadeEnd * 60) + DescentTicks;
     internal static int DescentTicks => 4;
     internal static int StrikeLifetime => DescentTicks + 65;
+    internal static float LockChance => .75f;
+    internal static int WetTargetWeight => 4;
     internal static float HorizontalReach => 790f;
     internal static float AboveCaster => 1152f;
     internal static float BelowCaster => 960f;
@@ -25,11 +28,11 @@ internal static class ThunderRules
     internal static float ContactRadius => 76f;
     internal static float ChannelRadius => 12f;
     internal static float SkyRadius => 1700f;
-    internal static float SkyFadeStart => .09f;
-    internal static float SkyFadeEnd => .44f;
+    internal static float SkyFadeStart => 0f;
+    internal static float SkyFadeEnd => 2f;
     internal static float ClearSeconds => .95f;
-    internal static Vector3 SkyTint => new(.30f, .37f, .57f);
-    internal static Vector3 DaylightTint => new(.62f, .68f, .84f);
+    internal static Vector3 SkyTint => new(.25f, .31f, .48f);
+    internal static Vector3 DaylightTint => new(.55f, .60f, .75f);
     internal static Color Shade(Color color, Vector3 tint, float power) =>
         new(new Vector4(color.ToVector3() * Vector3.Lerp(Vector3.One, tint, power), color.A / 255f));
 

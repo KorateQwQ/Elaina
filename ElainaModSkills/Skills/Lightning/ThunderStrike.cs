@@ -34,8 +34,8 @@ public sealed class ThunderStrike : ElainaBasicProjectile
 
     public override void OnSpawn_AllClient()
     {
-        Projectile.timeLeft = (int)Projectile.ai[2];
-        Bolt = ThunderBolt.Rent((uint)Projectile.ai[0], Projectile.Center, Projectile.ai[1], !Main.dedServ);
+        // ai[2] 是锁定途经点的世界高度，0 表示随机落雷。寿命由 SetDefaults 独立设置。
+        Bolt = ThunderBolt.Rent((uint)Projectile.ai[0], Projectile.Center, Projectile.ai[1], !Main.dedServ, Projectile.ai[2]);
     }
 
     public override void AI()

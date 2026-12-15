@@ -28,6 +28,7 @@ foreach ($name in @('Rules','Bolt','Terrain','Renderer','Channel','Opening','Imp
 }
 $null = Add-ThunderItem Compile "$repo/Tools/PlayerPosePreview/RunningAttackChecks.cs.txt"
 $null = Add-ThunderItem Compile "$PSScriptRoot/Checks.cs.txt"
+$null = Add-ThunderItem Compile "$PSScriptRoot/Targeting.cs.txt"
 $null = Add-ThunderItem Compile "$PSScriptRoot/Frames.cs.txt"
 $null = Add-ThunderItem Compile "$PSScriptRoot/Bloom.cs.txt"
 $path = Join-Path $output 'Thunder.csproj'

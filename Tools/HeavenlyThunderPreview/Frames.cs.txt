@@ -64,6 +64,66 @@ sealed partial class PosePreview
         return tip;
     }
 
+    void CheckLedge(SpriteBatch batch, ThunderRenderer renderer, ThunderBatch geometry)
+    {
+        const int edge = 512, upper = 240, lower = 624;
+        using var target = new RenderTarget2D(GraphicsDevice, 1024, 704);
+        foreach (int side in new[] { 1, -1 })
+        {
+            for (int x = 0; x < Main.maxTilesX; x++)
+            {
+                var floor = Main.tile[x, lower / 16];
+                floor.TileType = Terraria.ID.TileID.Stone;
+                floor.HasTile = true;
+                var ledge = Main.tile[x, upper / 16];
+                ledge.TileType = Terraria.ID.TileID.Stone;
+                ledge.HasTile = (x < edge / 16) == (side == 1);
+            }
+            foreach (float offset in new[] { .5f, -.5f, 0f, 64f, -64f })
+            {
+                float x = edge + offset * side;
+                var bolt = ThunderBolt.Rent(1541, new(x, ThunderTerrain.Surface(x, -320, 880)), -320, true);
+                bool spread = false;
+                for (int tick = 1; tick <= 38; tick++)
+                {
+                    geometry.Begin(1);
+                    if (side == 1 && Math.Abs(offset) == .5f && tick is 4 or 12)
+                    {
+                        GraphicsDevice.SetRenderTarget(target);
+                        GraphicsDevice.Clear(new Color(18, 42, 76));
+                        batch.Begin();
+                        batch.Draw(TextureAssets.MagicPixel.Value, new Rectangle(0, upper, edge, 16), Color.SlateGray);
+                        batch.Draw(TextureAssets.MagicPixel.Value, new Rectangle(0, lower, target.Width, target.Height - lower), Color.DarkSlateGray);
+                        batch.End();
+                        bolt.Draw(geometry, tick);
+                        DrawThunder(renderer, geometry, Matrix.Identity);
+                        Save(target, $"ledge-{bolt.End.Y}-{tick:D2}");
+                        geometry.Begin(1);
+                    }
+                    bolt.ImpactOnly(geometry, tick);
+                    Check(geometry.Lines.All(line => Math.Abs(line.Rect.Y - line.Rect.W) < 96 &&
+                        Math.Max(line.Rect.Y, line.Rect.W) <= bolt.End.Y + .01f), $"平台边缘拉线 {bolt.End} 第 {tick} 帧");
+                    // 只限制贴地电流和短弧，空中的半圆冲击波可以越过边缘。
+                    var currents = geometry.Lines.Where(bolt.IsCurrent);
+                    if (bolt.End.Y == upper)
+                    {
+                        Check(geometry.Sprites.Where(q => q.Info.Y == 5).All(q => (q.Rect.X - edge) * side <= 0), "短弧不能跳到下层");
+                        Check(currents.All(q => (q.Rect.X - edge) * side <= .01f && (q.Rect.Z - edge) * side <= .01f), "贴地电流在断层处收头");
+                        spread |= currents.Any(q => (q.Rect.Z - x) * side < -32);
+                    }
+                    else spread |= currents.Any(q => (q.Rect.Z - edge) * side < -32);
+                }
+                Check(spread, "连续地面及悬台下方仍有贴地电流");
+                bolt.Return();
+            }
+        }
+        for (int x = 0; x < Main.maxTilesX; x++)
+        {
+            Main.tile[x, upper / 16].ClearEverything();
+            Main.tile[x, lower / 16].ClearEverything();
+        }
+    }
+
     void Frames(SpriteBatch batch)
     {
         using var kl = new ContentManager(Services, Path.Combine(repo, "../KL/Effects/Content"));
@@ -122,6 +182,7 @@ sealed partial class PosePreview
             }
         }
         armFix.Unload();
+        CheckLedge(batch, renderer, geometry);
         // 使用森林参考图右侧的湖岸，手工标定瓦片高度，水面在 y=584。左右两道强制错开，便于对照。
         for (int x = 0; x < Main.maxTilesX; x++)
         {
@@ -132,6 +193,7 @@ sealed partial class PosePreview
         }
         var land = ThunderBolt.Rent(1541, new(240, ThunderTerrain.Surface(240, -320, 880)), -320, true);
         var water = ThunderBolt.Rent(2312, new(966, ThunderTerrain.Surface(966, -320, 880)), -320, true);
+        Check(land.GroundAt(672) == 37 * 16, "连续爬升八格后仍贴合坡顶");
         geometry.Begin(1);
         land.Draw(geometry, 17);
         Check(geometry.Lines.All(line => line.Rect.Y <= 752.1f && line.Rect.W <= 752.1f), "沿地电流不能在坡顶折入地下");
@@ -167,8 +229,9 @@ sealed partial class PosePreview
         }
         using (var pair = new RenderTarget2D(GraphicsDevice, 1440, 1080))
         {
-            var a = ThunderBolt.Rent(1107, land.End, -320, true);
-            var b = ThunderBolt.Rent(2106, water.End, -320, true);
+            var a = ThunderBolt.Rent(1107, land.End, -320, true, 320);
+            var b = ThunderBolt.Rent(2106, water.End, -320, true, 200);
+            Check(a.Hits(new(224, 304, 32, 32)) && b.Hits(new(950, 184, 32, 32)), "岸边双雷分别经过空中锁定点");
             GraphicsDevice.SetRenderTarget(pair);
             batch.Begin();
             batch.Draw(forest, new Rectangle(0, 0, pair.Width, pair.Height), new Rectangle(2000, 880, 1152, 864), Shade(Color.White, SkyTint, 1));
@@ -194,5 +257,15 @@ sealed partial class PosePreview
         CheckBloom(renderer, geometry);
         land.Return();
         water.Return();
+    }
+}
+
+namespace 伊蕾娜.ElainaModSkills.Skills.Lightning
+{
+    internal sealed partial class ThunderBolt
+    {
+        internal void ImpactOnly(ThunderBatch batch, int tick) => DrawImpact(batch, tick / 60f);
+        internal bool IsCurrent(ThunderBatch.Quad line) => currents.Any(path => path.Field == line.Info.W);
+        internal float GroundAt(float x) => Ground(x);
     }
 }

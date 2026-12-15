@@ -356,6 +356,9 @@ public class WaterBall : ElainaBasicProjectile
 
     }
 
+    // 全色 Bloom 会扩散整片水体；保留蓝色，降低水纹和光圈叠加后的亮度。
+    private static Color BloomTint => new(164, 172, 204);
+
     // 凝聚显形的光边。宽度以近似屏幕像素计，颜色用线性数值 RGB（0–1）。
     private static float RevealHaloWidth =>0.5f;       // 透明侧的柔光宽度
     private static float RevealEdgeWidth => 1.0f;       // 水面侧的亮边宽度
@@ -446,7 +449,8 @@ public class WaterBall : ElainaBasicProjectile
         effect.SetValue("FadeTiling", new Vector2(1f));
         
         effect.Apply();
-        DrawInWorld(waterNoise.Value,Projectile.Center,color:Color.White*0.9f,scale:new Vector2(drawWidth,drawHeight)*radius*0.35f/sphereDrawSize,rotation:Projectile.rotation);
+        Color tint = DrawSystem.GetShouldBloom() ? BloomTint : Color.White;
+        DrawInWorld(waterNoise.Value,Projectile.Center,color:tint,scale:new Vector2(drawWidth,drawHeight)*radius*0.35f/sphereDrawSize,rotation:Projectile.rotation);
 
         EndBeginDraw();
     }

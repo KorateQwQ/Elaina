@@ -117,10 +117,11 @@ sealed partial class Probe : Game
             var behind = type.Members.OfType<MethodDeclarationSyntax>().Single(m => m.Identifier.Text == "DrawBehind");
             var registration = behind.DescendantNodes().OfType<InvocationExpressionSyntax>().Single(i => i.Expression.ToString() == "TrailManager.CreateOrUpdateTrail");
             // Sweep layer/timing independently of the user's current selection; keep consumer data and callback intact.
-            var arguments = registration.ArgumentList.Arguments.Take(5).Concat(new[] {
-                SyntaxFactory.Argument(SyntaxFactory.ParseExpression("Checks.TrailLayer")).WithNameColon(SyntaxFactory.NameColon("layer")),
-                SyntaxFactory.Argument(SyntaxFactory.ParseExpression("Checks.TrailTiming")).WithNameColon(SyntaxFactory.NameColon("timing")),
-                SyntaxFactory.Argument(SyntaxFactory.ParseExpression("true")).WithNameColon(SyntaxFactory.NameColon("bloom")) });
+            var arguments = registration.ArgumentList.Arguments.Select(arg => arg.NameColon?.Name.Identifier.Text switch {
+                "layer" => arg.WithExpression(SyntaxFactory.ParseExpression("Checks.TrailLayer")),
+                "timing" => arg.WithExpression(SyntaxFactory.ParseExpression("Checks.TrailTiming")),
+                _ => arg
+            });
             behind = behind.ReplaceNode(registration, registration.WithArgumentList(SyntaxFactory.ArgumentList(SyntaxFactory.SeparatedList(arguments))));
             source += behind.ToFullString();
             source += type.Members.OfType<MethodDeclarationSyntax>().Single(m => m.Identifier.Text == "PreDraw").ToFullString();
@@ -131,7 +132,7 @@ sealed partial class Probe : Game
             source += callback.ToFullString() + "}}";
         }
         source += BlendSource();
-        source = "global using 伊蕾娜.ElainaModSkills.Skills.MagicMissile;\n" + source;
+        source = "global using 伊蕾娜.ElainaModSkills.Skills.MagicMissile;\nglobal using 伊蕾娜.ElainaModSkills.UICore;\nglobal using System.Runtime.InteropServices;\n" + source;
         source += File.ReadAllText(Path.Combine(root, "Tools/ManagedTrailPreview/IceBreakScene.cs.txt"));
 
         var trail = helper.DescendantNodes().OfType<MethodDeclarationSyntax>().Single(m => m.Identifier.Text == "TrailEffect" &&
@@ -153,6 +154,7 @@ sealed partial class Probe : Game
         File.WriteAllText(Path.Combine(output, "replay.cs.txt"), source);
 
         var trees = new[] { source, File.ReadAllText(Path.Combine(root, "ElainaModSkills/Skills/MagicMissile/MagicMissileTrailVisuals.cs")), File.ReadAllText(Path.Combine(kl, "Projectiles/TrailManager.cs")),
+            File.ReadAllText(Path.Combine(root, "ElainaModSkills/UICore/UIBatch.cs")),
             File.ReadAllText(Path.Combine(kl, "Drawing/LayerDrawRequestSystem.cs")) }.Select(s => CSharpSyntaxTree.ParseText(s));
         var refs = ((string)AppContext.GetData("TRUSTED_PLATFORM_ASSEMBLIES")).Split(Path.PathSeparator)
             .Append(typeof(GraphicsDevice).Assembly.Location).Distinct().Select(p => MetadataReference.CreateFromFile(p));
@@ -198,6 +200,7 @@ sealed partial class Probe : Game
         using var target = new RenderTarget2D(GraphicsDevice, Width, Height, false, SurfaceFormat.Color, DepthFormat.None);
         var checks = replay.GetType("Preview.Checks");
         void Frame(int frame, bool alive, string name = null) {
+            AssertHidden();
             GraphicsDevice.SetRenderTarget(target); GraphicsDevice.Clear(new Color(33, 48, 64));
             checks.GetMethod("Frame").Invoke(null, [frame, alive]);
             GraphicsDevice.SetRenderTarget(null);
@@ -218,7 +221,8 @@ sealed partial class Probe : Game
         Console.WriteLine($"Empty later bloom layer: {darkened} darkened pixels; alpha min before={before.Min(p => p.A)}, after={after.Min(p => p.A)}");
         if (darkened > 0) throw new Exception("An empty later bloom layer darkened the existing scene");
         checks.GetMethod("CheckSamplingGates").Invoke(null, null);
-        for (int age = 1; age <= 10; age++) Frame(12 + age, false, age is 3 or 8 or 10 ? $"expired-{age:00}" : null);
+        int expiryTicks = (int)checks.GetProperty("ExpiryTicks").GetValue(null);
+        for (int age = 1; age <= expiryTicks; age++) Frame(12 + age, false, age is 3 or 8 or 10 || age == expiryTicks ? $"expired-{age:00}" : null);
         checks.GetMethod("CheckAllLayerTimings").Invoke(null, null);
         checks.GetMethod("CheckBloomOrder").Invoke(null, null);
         foreach (bool bloom in new[] { false, true })

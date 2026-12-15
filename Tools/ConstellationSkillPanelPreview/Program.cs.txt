@@ -168,7 +168,8 @@ internal sealed class PanelGame : Game
             : ["new", "passive", "passive-stats", "active", "equipped", "cooldown-shake", "missing", "off", "empty", "bottom", "editor", "editor-moved", "maxed", "growth", "growth-poor", "growth-long", "growth-maxed"];
         var sizes = EquipPickerOnly ? new[] { (1366, 768, 1f), (1920, 1080, 1.125f), (3840, 2160, 2f) }
             : FireOnly ? new[] { (1920, 1080, 1f), (1366, 768, 1f), (1280, 720, 1f), (1600, 1000, 1.25f), (3840, 2160, 2f) }
-            : DetailSectionsOnly || TermsOnly || ThunderOnly ? new[] { (1920, 1080, 1f), (1920, 1080, 1.25f), (3840, 2160, 2f) }
+            : ThunderOnly ? new[] { (1920, 1080, 1f), (1366, 768, 1f), (1920, 1080, 1.25f), (3840, 2160, 2f) }
+            : DetailSectionsOnly || TermsOnly ? new[] { (1920, 1080, 1f), (1920, 1080, 1.25f), (3840, 2160, 2f) }
             : new[] { (1600, 1000, 1f), (1280, 720, 1f), (1600, 1000, 1.25f) };
         foreach (var (w, h, scale) in sizes)
         foreach (string scene in scenes)

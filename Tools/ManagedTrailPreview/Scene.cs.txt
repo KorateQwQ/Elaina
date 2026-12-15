@@ -104,6 +104,7 @@ namespace KL.Drawing {
         public void DrawLayers(Action preDraw) {
             On_Main_DrawCachedProjs((_, _, _) => {}, Main.instance, Main.instance.DrawCacheProjsBehindProjectiles, true);
             On_Main_DrawProjectiles(_ => preDraw(), Main.instance);
+            On_Main_DrawCachedProjs((_, _, _) => {}, Main.instance, Main.instance.DrawCacheProjsOverPlayers, true);
         }
         public void RunLayer(LayerDrawRequestSystem.DrawTargetLayer layer, Action original) {
             var main = Main.instance;
@@ -127,8 +128,8 @@ namespace KL.Drawing {
 }
 namespace Preview {
     public static class Checks {
-        public static LayerDrawRequestSystem.DrawTargetLayer TrailLayer = LayerDrawRequestSystem.DrawTargetLayer.Projectiles;
-        public static LayerDrawRequestSystem.DrawTiming TrailTiming = LayerDrawRequestSystem.DrawTiming.After;
+        public static LayerDrawRequestSystem.DrawTargetLayer TrailLayer = SkillProjectileBloom.Layer;
+        public static LayerDrawRequestSystem.DrawTiming TrailTiming = SkillProjectileBloom.Timing;
         public static Texture2D IceTexture;
         static Texture2D marker;
         static Texture2D missileTexture, spawnerTexture;
@@ -139,6 +140,8 @@ namespace Preview {
         static readonly List<string> events = new();
         static readonly Dictionary<string, (Vector2[] Points, float Ratio)> drawn = new();
         static readonly Dictionary<string, float> fullLengths = new();
+        const int ShrinkTicks = 10;
+        public static int ExpiryTicks => Math.Max(ShrinkTicks, MagicMissileTrailVisuals.FadeTicks);
         static float Length(Vector2[] points) => points.Zip(points.Skip(1)).Sum(p => Vector2.Distance(p.First, p.Second));
         static void Require(bool value, string message) { if (!value) throw new Exception(message); }
         public static void Setup(GraphicsDevice device, SpriteBatch batch, Texture2D ice, Texture2D missile, Texture2D spawner) {
@@ -177,17 +180,22 @@ namespace Preview {
             for (int i = 0; i < projectiles.Length; i++) {
                 var p = projectiles[i]; string name = p.GetType().Name;
                 Require(p.OldCenter.SequenceEqual(snapshots[i]), name + " was sampled again in PreDraw");
-                if (frame == 0 || frame >= 22) { Require(!drawn.ContainsKey(name), name + " unexpected empty/expired trail"); continue; }
+                int lifetime = p is MagicMissile ? MagicMissileTrailVisuals.FadeTicks : ShrinkTicks;
+                int age = frame - 12;
+                if (frame == 0 || !alive && age >= lifetime) { Require(!drawn.ContainsKey(name), name + " unexpected empty/expired trail"); continue; }
                 Require(drawn.TryGetValue(name, out var entry), name + " trail missed its target layer");
                 if (alive) {
                     Require(entry.Points[0] == p.Projectile.Center, name + " trail head is one frame behind");
                     Require(entry.Ratio == 1f && entry.Points.SequenceEqual(p.OldCenter), name + " live trail was shortened");
+                    Require(events.Count(e => e == name + ":body") == 1, name + " body missing or duplicated");
                     Require(events.IndexOf(name + ":trail") < events.IndexOf(name + ":body"), name + " body rendered before trail");
                     fullLengths[name] = Length(entry.Points);
                 } else {
-                    float ratio = (22 - frame) / 10f;
+                    float ratio = (lifetime - age) / (float)lifetime;
                     Require(Math.Abs(entry.Ratio - ratio) < .0001f, name + " decay lifetime mismatch");
-                    Require(Math.Abs(Length(entry.Points) - fullLengths[name] * ratio) < .01f, name + " path did not shrink correctly");
+                    // The missile callback animates along the intact path; the other two use manager shrinkage.
+                    float pathRatio = p is MagicMissile ? 1f : ratio;
+                    Require(Math.Abs(Length(entry.Points) - fullLengths[name] * pathRatio) < .01f, name + " expired path length mismatch");
                 }
             }
             if (verbose) Console.WriteLine($"frame {frame:00} alive={alive}: {string.Join(", ", drawn.Select(p => p.Key + "=" + p.Value.Ratio.ToString("0.0")))}");

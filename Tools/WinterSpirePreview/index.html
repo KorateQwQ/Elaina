@@ -66,7 +66,7 @@
         </div>
       </div>
     </header>
-    <div class="picture"><canvas width="1600" height="800" role="img" aria-label="光玉从山林升起，冰塔穿云砸碎冰原。白光散去，山林间飘落余雪。"></canvas><div id="error" role="alert"></div></div>
+    <div class="picture"><canvas width="1600" height="800" role="img" aria-label="冰雾凝成一束星光，升入云海。冰塔穿云砸碎冰原，白光散去，山林间飘落余雪。"></canvas><div id="error" role="alert"></div></div>
     <div class="deck">
       <div class="track">
         <input id="seek" aria-label="播放位置" type="range" min="0" value="0" step="1">
@@ -95,7 +95,14 @@
 <script id="winter-renderer">
 'use strict';
 // 所有动态层只依赖播放位置。倒放检查、跳帧和慢放共用同一条时间轴。
-const spireTiming={lift:2.43,reveal:2.65,cut:4.34,passTail:.24,plunge:.17,hit:5.15,crush:1.6,tail:1.55};
+const spireTiming={firstCloud:2.43,cloudFlight:1,passTail:.24,plunge:.17,strikeSpan:1.6,whiteIn:1.5,fogTail:1.55,tail:2.35,
+  get lift(){return this.firstCloud+this.cloudFlight},
+  get reveal(){return this.lift+.22},
+  get cut(){return this.lift+1.91},
+  get hit(){return this.cut+.81},
+  get blows(){return [0,.34,.625,.81].map(k=>k*this.strikeSpan)},
+  get crush(){return Math.round((this.blows.at(-1)+.055)*60)/60+this.whiteIn}
+};
 function winterSpire(canvas,flakeAtlas) {
   const gl = canvas.getContext('webgl2',{alpha:false,antialias:false,depth:false,powerPreference:'high-performance'});
   if (!gl) throw new Error('无尽冰塔需要 WebGL 2。请开启浏览器硬件加速后重新打开。');
@@ -103,12 +110,11 @@ function winterSpire(canvas,flakeAtlas) {
   const clamp=x=>min(1,max(0,x)), mix=(a,b,x)=>a+(b-a)*x;
   const smooth=(a,b,x)=>{const k=clamp((x-a)/(b-a));return k*k*(3-2*k)};
   const phase=(a,b,t)=>clamp((t-a)/(b-a));
-  const {hit,cut,lift,reveal,passTail,plunge,crush,tail}=spireTiming;
+  const {hit,cut,firstCloud,cloudFlight,lift,reveal,passTail,plunge,strikeSpan,whiteIn,crush,tail,blows}=spireTiming;
   const whiteout=hit+crush;
+  const inkEnd=.078;
   // 从破云到掠镜，风压一次比一次更快地压上来。
-  const airBeats=[3.01,3.42,3.74,3.99];
-  // 地裂、压入、喷雪和镜头的重音共用同一组时刻，后半段逐渐收紧。
-  const blows=[0,.34*crush,.625*crush,.81*crush];
+  const airBeats=[.36,.77,1.09,1.34].map(offset=>reveal+offset);
   const focal=970;
   let seed=71291;
   function rand(){seed=(Math.imul(1664525,seed)+1013904223)>>>0;return seed/4294967296}
@@ -315,14 +321,14 @@ function winterSpire(canvas,flakeAtlas) {
   out vec4 frag;
   uniform sampler2D noiseTex,landTex,iceTex;
   uniform float t,world,air,pure,drop,veil,compression,impact,peak,drive,outro;
-  uniform float residue; // 白屏后由时间轴给出的残雾和冰点强度
+  uniform float residue; // 白屏后的贴地残雾强度，浮光和余雪各自淡出
   uniform float passage; // 相对机位切换的秒数；负值为云海，正值为冰原，前景冰壁连续经过
   uniform vec2 opticalCenter; // 每帧由镜头给出的投影中心，云层、塔身与冰尘共享震动
   uniform vec4 cam;   // 素材中心世界 X、地表屏幕 Y、景别、震屏 X
   uniform vec4 tower; // 投影锚点 XY、锚点到相机距离、画面内倾角
   uniform vec4 lens;  // 轴线与视线夹角、绕轴转角、埋入深度、焦距
   uniform vec4 waves; // 最近四次冲击的年龄
-  uniform vec4 orb;   // 光玉屏幕 XY、半径、亮度
+  uniform vec4 magic; // 聚光点屏幕 XY、凝聚强度、入云前的闪光
   const float PI=3.14159265;
   const vec3 cold=vec3(.35,.85,1.);
   float sat(float x){return clamp(x,0.,1.);}
@@ -457,12 +463,7 @@ function winterSpire(canvas,flakeAtlas) {
     float fracture=(body*.39+line*.85)*(.27+.66*frost)*near;
     ice+=vec3(.42,.85,1.)*fracture;
     ice+=vec3(.17,.48,.59)*bell(p.x/183.)*(.29+stria*.56);
-    // 冰壁退去时已是完整冰面。只有受压后的裂隙和风吹积雪随冲击出现。
-    float a=atan(p.y*4.,p.x);
-    float r=length(q);
-    float ray=abs(fract(a*3.82+frost*.61+.05*grain)-.5)*r;
-    float shock=sm(.0,.25,impact)*sm(1750.,20.,r)*near;
-    ice+=vec3(.55,1.,1.34)*(pulse(ray,7.)+.39*pulse(ray,21.))*shock;
+    // 冲击只照亮冰面已有的裂隙，不从塔底另画放射线。
     ice+=vec3(.19,.57,.97)*peak*bell(p.x/456.)*(.42+.91*body);
     float snow=sm(.44,.67,.68*stria+.32*frost+.05*grain)*(.11+.38*compression);
     ice=mix(ice,vec3(.72,.89,1.1)*(.78+.36*stria),snow);
@@ -662,40 +663,31 @@ function winterSpire(canvas,flakeAtlas) {
     gl.bindVertexArray(null);
   }
   const action=`
-  vec3 pearl(vec3 c,vec2 s){
-    vec2 r=s-orb.xy;float d=length(r),a=atan(r.y,r.x);
-    float z=d/max(1.,orb.z),f=fbm(r*.058+vec2(.35*t,.13*t));
-    float shell=1.+.021*sin(a*3.+t*4.5)+.011*cos(a*5.-t*5.);
-    vec3 hue=.65+.34*cos(a+a+f*4.+vec3(.2,2.7,4.5)+t*3.);
-    vec3 light=vec3(.38,.87,1.25);
-    float lume=dot(c,vec3(.3,.5,.2));
-    vec3 surround=mix(c,c*vec3(.27,.55,.78),(.36+.52*sat(lume))*bell(d/143.));
-    vec3 body=mix(.52*surround+vec3(.036,.16,.235),vec3(.056,.32,.587)+.18*c,sm(.31,.9,z));
-    body+=.13*hue*sm(.36,.93,z);
-    body+=vec3(.21,.48,.81)*bell(z*3.1)*.73;
-    body+=vec3(.55,.8,1.)*pulse(z-shell,.17)*.22;
-    body+=vec3(.49,.92,1.)*bell((z-.81)*14.)*sm(.35,.79,f)*.6;
-    vec3 glow=mix(light,hue, .34);
-    vec3 col=mix(surround,body,sm(shell+.045,shell-.009,z));
-    col+=glow*(.96*pulse(z-shell,.038)+.37*pulse(z-shell,.106)+.12*pulse(z-shell,.53));
-    col+=(light*.42*exp(-d*.018)+vec3(.15,.47,1.)*.38*exp(-d*.009))*sm(.77,1.16,z);
-    col+=vec3(.76,.39,.91)*pulse(z-.76,.075)*sm(.84,.98,cos(a-.59));
-    float arc=sm(.62,.92,cos(a+2.2-.08*sin(t*4.)));
-    col+=vec3(1.12,1.09,1.)*arc*pulse(z-.864,.065);
-    col+=vec3(.28,.61,.94)*sm(.7,1.,cos(a-.99))*pulse(z-.892,.094);
-    col+=vec3(.88,.97,1.25)*star(turn(.13+t*.31)*r,44.,3.7);
-    col+=vec3(.94,1.,1.)*star(r-vec2(-.5,-.69)*orb.z,41.,2.9);
-    col+=vec3(.25,.58,1.)*pulse(r.y,1.25)*pulse(r.x,126.)*.5;
-    // 淡淡的伴生泡膜会在光玉上升时从后方剥离。
-    for(int i=0;i<5;i++){
-      float k=float(i),u=fract(t*.93+k*.2),a=k*4.3+t*1.78;
-      vec2 b=r-vec2(sin(a)*(36.+u*46.)-u*56.*sm(1.34,.61,t),cos(a)*27.+u*88.);
-      float radius=2.2+4.3*abs(cos(k*6.8));
-      float da=abs(length(b)-radius);
-      float fade=sm(.0,.21,u)*sm(1.,.58,u)*sm(orb.z+.8,orb.z+5.,d);
-      col+=vec3(.76,.89,1.)*fade*(.69*pulse(da,1.)+.13*pulse(da,3.));
+  vec3 gatherLight(vec3 c,vec2 s){
+    vec2 r=(s-magic.xy)/cam.z;
+    float d=length(r),power=magic.z,flash=magic.w;
+    // 两股薄雾向亮处卷入。只让雾气染冷背景，中心不画外壳或实心图案。
+    float span=135.-38.*power+115.*flash;
+    if(d<span*3.){
+      vec2 p=turn(.9*exp(-d/95.)+.27*sin(2.4*t))*r;
+      vec2 drift=p/max(35.,d)*t*1.43;
+      float eddy=fbm(p*.015+drift-vec2(.65*t,.42*t));
+      vec2 flow=p*vec2(.012,.029)+drift+vec2(.47*t,1.16*t);
+      float vapor=fbm(flow+2.9*eddy);
+      float fringe=fbm(flow*1.76+vec2(-t,2.6*vapor));
+      float wisp=sm(.32,.76,.61*vapor+.39*fringe);
+      float haze=bell(length(p*vec2(.77,1.17))/span)*sm(3.,2.,d/span);
+      if(pure<.5)c*=1.-vec3(.77,.5,.22)*haze*(.52+.44*eddy);
+      c+=mix(vec3(.016,.13,.41),vec3(.39,.84,1.24),wisp)*haze*(.15+.83*wisp)*(.76+.52*power);
     }
-    return mix(c,col,orb.w);
+    // 十字星的光芒逐渐消隐，入云一拍只拉长光线，不放大一个实体。
+    vec2 q=r/(power+.63*flash);
+    float rays=pulse(q.y,1.04)*pulse(q.x,125.+130.*flash)+pulse(q.x,1.35)*pulse(q.y,66.+84.*flash);
+    float gleam=star(q*vec2(.92,.77),105.,2.35);
+    c+=vec3(.09,.48,1.)*exp(-length(q)*.042);
+    c+=cold*(.69+.49*flash)*rays;
+    c+=vec3(1.26,1.46,1.63)*gleam;
+    return c;
   }
   vec3 streaks(vec2 s){
     vec2 p=s-vanishing();float r=length(p);
@@ -707,7 +699,7 @@ function winterSpire(canvas,flakeAtlas) {
   void main(){
     vec2 s=screen(),p=groundSpace(s);
     vec3 c=scenery(s,p);
-    if(orb.w>0.)c=pearl(c,s);
+    if(magic.z>0.)c=gatherLight(c,s);
     if(air>.5&&passage<0.)c+=streaks(s)*sm(-.028,-.14,passage);
     frag=vec4(c*.32,1.);
   }`;
@@ -717,14 +709,14 @@ function winterSpire(canvas,flakeAtlas) {
   void main(){
     vec2 p=groundSpace(screen());vec3 c=vec3(0);
     if(outro>=0.){
-      // 现实里的薄雾只掠过草地，两股气流从落点分开，上方保留正常天色。
+      // 战场两侧的薄雾随同一股风贴地掠过，上方保留正常天色。
       vec2 q=p-vec2(cam.x,0.);
       float drift=outro*(165.-outro*34.);
       float curl=fbm(q*vec2(.004,.023)-vec2(.39*outro,.18*outro));
-      float wisp=fbm(vec2(.006*(abs(q.x)-drift),q.y*.031)+1.4*curl);
+      float wisp=fbm(vec2(.006*(q.x-drift),q.y*.031)+1.4*curl);
       float h=q.y+42.+outro*29.+(curl-.5)*157.;
       float fog=bell(h/83.)*(.23+.46*sm(.32,.68,wisp))+bell((h-66.)/54.)*.24;
-      float alpha=fog*residue*bell(q.x/578.)*sm(.0,.87,residue);
+      float alpha=fog*residue*(.54+.38*curl)*sm(.0,.87,residue);
       frag=vec4(vec3(.63,.91,1.16)*(.78+.36*curl)*alpha*.32,alpha);return;
     }
     float d=abs(p.x),y=p.y,u=impact;
@@ -768,15 +760,8 @@ function winterSpire(canvas,flakeAtlas) {
     c+=vec3(.41,.711,.957)*wave*sm(.1,-.12,outro);
     float core=exp(-abs(y+3.)*.021)*exp(-sq(d/398.));
     c+=vec3(.58,.89,1.19)*place*core*(1.32+1.12*disp+peak);
-    if(y>0.){
-      vec2 g=vec2(p.x,y*4.7);float radius=length(g);
-      float a=atan(g.y,g.x)*8.8+frost*.4+.094*noise(g*.053);
-      float fissure=abs(fract(a)-.5)*radius;
-      float crack=(pulse(fissure,7.)+.32*pulse(fissure,26.))*sm(20.,112.,radius);
-      c+=vec3(.23,.63,.92)*crack*place*sm(u*2920.,u*2920.-170.,radius)*(.76+peak);
-    }
     // 最后一道雪墙先遮住底部，再贴着镜头卷过塔身。
-    float last=sm(-.73,.0,outro);
+    float last=sq(sm(-.73,.0,outro));
     float front=sm(.26,.85,(y+60.)*.00145+.61*disp+last*1.31+.22*windward);
     vec3 white=mix(vec3(.26,.51,.76),vec3(.96,1.,1.04),sm(.24,.79,frost*.64+disp*.46));
     // 爆心在冰片后方：先把冲击光打进雾层，再让飞来的薄片挡住它。
@@ -858,7 +843,14 @@ function winterSpire(canvas,flakeAtlas) {
       float type=brush.x,seed=brush.y,a=brush.z;
       vec2 q=abs(p);float d=dot(p,p);
       vec3 c=vec3(.69,.926,1.24);
-      if(type<.5){
+      if(type>8.5){
+        // 贴地的雪浪：根部连片，朝喷发方向很快收细。只写覆盖率，不画晶面或描边。
+        float u=p.x*.5+.5;
+        float span=min(7.*u,(1.-u)*(1.-.52*u)),side=abs(p.y-seed*span);
+        float aa=.76*fwidth(p.y);
+        a*=smoothstep(0.,.12,u)*(smoothstep(-aa,aa,span-side)-smoothstep(-aa,aa,-span-side));
+        c=vec3(0.);
+      }else if(type<.5){
         // 光尘与曳尾
         a*=exp2(-6.2*d)*1.4;
         c=mix(vec3(.24,.61,1.22),vec3(.97,1.18,1.24),seed);
@@ -905,12 +897,15 @@ function winterSpire(canvas,flakeAtlas) {
     batch[n++]=x;batch[n++]=y;batch[n++]=rx;batch[n++]=ry;
     batch[n++]=a;batch[n++]=type;batch[n++]=m;batch[n++]=alpha;batch[n++]=defocus;
   }
-  function spray(add){
+  function spray(add,wave=false){
     if(!n)return;
     if(n>batch.length)throw new RangeError('单批粒子超过缓冲区容量');
     gl.bindVertexArray(attrib);gl.bindBuffer(gl.ARRAY_BUFFER,stream);
     gl.bufferSubData(gl.ARRAY_BUFFER,0,batch,0,n);gl.enable(gl.BLEND);
-    gl.blendFunc(gl.SRC_ALPHA,add?gl.ONE:gl.ONE_MINUS_SRC_ALPHA);
+    // 冲击波只写覆盖率。碎冰可以遮挡雪尘，叠加的发光细线不在雪尘上挖洞。
+    if(wave)gl.blendFuncSeparate(gl.ZERO,gl.ONE,gl.ZERO,gl.ONE_MINUS_SRC_ALPHA);
+    else if(add)gl.blendFuncSeparate(gl.SRC_ALPHA,gl.ONE,gl.ZERO,gl.ONE);
+    else gl.blendFuncSeparate(gl.SRC_ALPHA,gl.ONE_MINUS_SRC_ALPHA,gl.ONE,gl.ONE_MINUS_SRC_ALPHA);
     gl.drawArraysInstanced(gl.TRIANGLE_STRIP,0,4,n/stride);
     gl.disable(gl.BLEND);gl.bindVertexArray(null);n=0;
   }
@@ -919,6 +914,38 @@ function winterSpire(canvas,flakeAtlas) {
   const impactScale=1.18;
   // 第一波沿冰塔底部崩开，随后收回到持续碾压的接触面。两层共用出生范围。
   const contactWidth=at=>mix(344,250,smooth(.11,.46,at));
+  // 沿塔底一圈错峰翻起雪尘。底部密而低，少数喷流从浪沿拔高。
+  const plumes=[],waveInterval=.087,plumeCount=94;
+  seed=5713;
+  for(let at=-waveInterval;at<crush;at+=waveInterval){
+    const phase=rand();
+    for(let j=0;j<plumeCount;j++){
+      const angle=(j+phase+range(-.27,.27))*TAU/plumeCount;
+      const x=sin(angle),depth=cos(angle);
+      if(depth<0&&abs(x)<.76)continue; // 后半圈的中央被冰山遮挡。
+      const rise=range(49,105)+150*pow(rand(),8);
+      plumes.push({x,depth,rise,start:at+range(0,.04),life:range(.21,.265),
+        lean:.78*x+range(-.14,.14),width:range(13,27),slant:range(-.24,.24)});
+    }
+  }
+  function shockFront(impact,X,Y,peak){
+    if(impact<0)return;
+    function sprayUp(x,y,height,w,slope,slant,opacity){
+      const dy=height*.5,dx=dy*slope;
+      dab(x+dx,y-dy,Math.hypot(dx,dy),w,Math.atan2(-dy,dx),9,slant,opacity);
+    }
+    for(const {x,depth,rise,start,life,lean,width,slant} of plumes){
+      const f=(impact-start)/life;
+      if(f<=0||f>=1)continue;
+      const radius=472+110*f,ox=X(x*radius),oy=Y(depth*radius*.14-5);
+      const h=rise*(1-pow(1-f,5))*(1+.17*peak)*(.84+.16*abs(depth));
+      const light=smooth(0,.14,f)*smooth(1,.45,f)*(depth<0?.58:1);
+      sprayUp(ox,oy,h,width*(1-.42*f),lean,slant,.93*light);
+      sprayUp(ox+width*.58,oy,h*(.56+slant),width*.46,lean+slant,slant,.87*light);
+      sprayUp(ox-width*.55,oy,h*(.4-slant),width*.39,lean-slant,slant,.76*light);
+    }
+    spray(true,true);
+  }
   // 小片群只随冲击短暂崩出。持续喷流只出单块，避免九片组在塔底叠成整片亮边。
   const bursts=[],spraySeeds=[];
   seed=36917;
@@ -975,8 +1002,8 @@ function winterSpire(canvas,flakeAtlas) {
     for(let i=flybys.length-1;i>=0;i--){
       const [root,dx,dy,radius,frame]=flybys[i];
       // 按抵达镜头的时刻排程，而不是只加快生成。相邻重音由约 12 帧收紧到 4 帧。
-      const phase=i/(flybys.length-1),arrival=crush*(.17+.66*phase*(1.6-.6*phase));
-      const flight=min(arrival-.016,crush*mix(.218,.155,phase));
+      const phase=i/(flybys.length-1),arrival=strikeSpan*(.17+.66*phase*(1.6-.6*phase));
+      const flight=min(arrival-.016,strikeSpan*mix(.218,.155,phase));
       const u=1+(impact-arrival)/flight;
       if(u<=0||u>=1.24)continue;
       // 只跟随接触点震动。两轴共用同一个透视进度，镜头变焦不再横向拉偏起点。
@@ -998,26 +1025,46 @@ function winterSpire(canvas,flakeAtlas) {
     }
     spray(false);
   }
-  // 白屏后轻雪往下飘，冰蓝色的魔力光点从薄雾中往上浮。粒子的寿命各自错开。
-  function snowRemnants(age,strength,ground){
+  // 每颗粒子各自换向、淡出。随机参数只取一次，拖动进度条仍沿同一条曲线运动。
+  seed=47329;
+  const snowCount=440,glowCount=540;
+  const drifts=Array.from({length:snowCount+glowCount},()=>({
+    end:tail-range(0,1.08),fade:range(.42,.78),
+    wind:range(-.35,1.15),sway:range(13,31),rate:range(3.1,5.4),
+    turn:range(0,TAU),flutter:range(6.2,9.3)
+  }));
+  function drift(age,phase,z,path){
+    const {end,fade,wind,sway,rate,turn,flutter}=path;
+    const a=phase+age*rate,b=turn+age*flutter;
+    const dx=age*wind*(40+52*z)+(.72+.48*z)*(sway*sin(a)+6*sin(b));
+    const dy=9*cos(a)+4*cos(b);
+    return [dx,dy,smooth(end,end-fade,age)];
+  }
+  // 白光退去时整片战场已被余雪和浮光笼罩，画外也有粒子随风飘入。
+  function snowRemnants(age,ground){
     seed=17683;
-    for(let i=0;i<370;i++){
+    for(let i=0;i<snowCount;i++){
       const z=rand(),phase=rand()*TAU,r=(.78+z*z*3.1)*(i%9===0?3.5:1);
-      const x=range(-984,854)+age*(39+z*70)+sin(phase+age*2.7)*24;
-      const y=range(-241,690)+age*(67+z*126)+cos(phase+age*2.5)*12;
-      const fade=strength*smooth(810,ground-28,y)*(.4+.56*z)*(.79+.21*sin(phase+age*4.));
+      const [dx,dy,opacity]=drift(age,phase,z,drifts[i]);
+      const x=range(-1040,920)+dx;
+      const y=range(-340,810)+age*(67+z*126)+dy;
+      const fade=opacity*smooth(810,ground-28,y)*(.4+.56*z)*(.79+.21*sin(phase+age*4.));
       dab(x,y,r,r,phase+age*(z-.5)*1.5,i%9===0?7:4,z,fade);
     }
     spray(false);
     seed=52261;
-    for(let i=0;i<145;i++){
-      const u=age+range(-.55,.65),d=range(-1,1),phase=rand()*TAU;
-      const x=d*(398+134*u)+sin(phase+u*3.4)*14;
-      const y=ground+range(-72,78)-u*range(86,317),r=range(1.7,5.3);
-      const power=strength*smooth(0,.24,u)*smooth(1.76,.94,u)*(.37+.63*pow(.5+.5*cos(u*9+phase),3));
+    // 高处已有远近错落的浮光，草地上另有一层更亮的余辉；两层都不以落点为圆心。
+    for(let i=0;i<glowCount;i++){
+      const low=i>=360,z=rand(),phase=rand()*TAU,u=age+range(-.2,.58);
+      const [dx,dy,opacity]=drift(age,phase,z,drifts[snowCount+i]);
+      const x=range(-1000,940)+dx;
+      const y=(low?ground+range(-86,214):range(-90,1050))-age*(49+z*(low?177:104))+dy;
+      const r=(1.65+3.6*z*z)*(low?1:.87);
+      const flicker=.41+.59*pow(.5+.5*cos(u*(5+4*z)+phase),3);
+      const power=opacity*smooth(0,.22,u)*flicker*(low?1:.54+.36*z);
       dab(x,y,5*r,5*r,0,0,.04,.48*power);
       dab(x,y,r,r,0,0,.74,1.3*power);
-      if(i%5===0)dab(x,y,r*3.3,r*5.7,.11,1,.49,power);
+      if(z>.8)dab(x,y,r*3.3,r*5.7,.11,1,.49,power);
     }
     spray(true);
   }
@@ -1078,7 +1125,42 @@ function winterSpire(canvas,flakeAtlas) {
     }
     spray(false);
   }
-  function particles({t,world,cam,tower,orb,air,pure,impact,drop,lens,opticalCenter,drive,compression,peak,outro,residue}){
+  function castIce(t,[cx,cy,power,flash],X,Y,zoom){
+    seed=801;
+    // 雾中的微光沿弧线向内加速，只有零星几颗凝出雪花，靠近星芒时化开。
+    for(let i=0;i<116;i++){
+      const u=(rand()+t*range(.68,1.26))%1,key=rand();
+      const a=key*TAU+(i%2?1:-1)*(.91*u*u+t*.24);
+      const distance=(1-u*u)*range(52,163)*zoom*(1+.65*flash);
+      const x=cx+distance*cos(a),y=cy+distance*sin(a)*.84;
+      const r=range(1.1,3.3)*zoom,alpha=smooth(0,.34,u)*smooth(1,.82,u)*(.53+.34*cos(t*8+key*27));
+      dab(x,y,r,r,a,0,key,alpha);
+      if(i%17===0){
+        const size=zoom*(9+5*key);
+        dab(x,y,size,size,.7*a,7,key,alpha*.79);
+      }else if(i%9===0)dab(x,y,13,20,0,1,key,alpha*.83);
+    }
+    // 沿升空轨迹留下散开的雾光和星尘，不连成固定的线。
+    seed=961;
+    for(let i=0;i<188;i++){
+      const age=(rand()+t)%1,birth=t-age,[x,y]=lightWorld(birth),key=rand();
+      const a=range(0,TAU)+age*2.4,spread=range(4,22)+age*range(16,89);
+      const px=X(x+cos(a)*spread),py=Y(y+sin(a)*spread*.68+age*age*64);
+      const fade=smooth(-.08,.09,birth)*smooth(.92,.12,age)*smooth(9,47,Math.hypot(px-cx,py-cy));
+      const r=range(1.1,3.6)*zoom,alpha=fade*(.38+.44*abs(sin(a+age*6)));
+      dab(px,py,r,r*1.28,a,0,key,alpha);
+      if(i%39===0)dab(px,py,12,12,a,7,key,alpha*.75);
+      else if(i%11===0)dab(px,py,13,21,0,1,key,alpha);
+    }
+    for(let i=0;i<54;i++){
+      const u=i/54,k=t-u*.54,[x,y]=lightWorld(k);
+      const w=zoom*(23+u*63),a=k*13+u*4;
+      const fade=smooth(0,.13,k)*smooth(1,.12,u)*smooth(0,.17,u);
+      dab(X(x+u*31*sin(a)),Y(y+u*16*cos(a)),w,w*.74,a,0,.05,.061*fade*power);
+    }
+    spray(true);
+  }
+  function particles({t,world,cam,tower,magic,air,pure,impact,drop,lens,opticalCenter,drive,compression,peak,outro,residue}){
     const [cx,cy,zoom,dx]=cam,[tx,ty,,angle]=tower;
     gl.useProgram(sprites.p);
     gl.uniform2f(sprites.u.lightOrigin,air&&t<cut?tx:dx,air&&t<cut?ty:cy);
@@ -1109,25 +1191,8 @@ function winterSpire(canvas,flakeAtlas) {
       }
       spray(true);
     }
-    if(outro>=0){snowRemnants(outro,residue,cy);return;}
-    if(t<lift){
-      seed=801;
-      for(let i=0;i<300;i++){
-        const a=rand(),v=rand(),since=a*.85,now=t-since;
-        const prev=pearlWorld(now),p=sin(a*22-t*3),w=range(-1,1),o=range(-1,1);
-        const r=(1-a)*range(2,7),x=X(prev[0]+w*(7+62*a)+since*69),y=Y(prev[1]+o*(5+45*a)+a*a*38);
-        const alpha=(1-a)*smooth(-.2,.04,now)*smooth(2.93,2.14,t)*(.34+.51*abs(p))*smooth(orb[2]*.67,orb[2]*1.07,Math.hypot(x-orb[0],y-orb[1]));
-        dab(x,y,r,r*1.27,a,0,v,alpha);
-        if(i%21===0)dab(x,y,13*v+8,25*v+8,p*.28,1,v,alpha);
-      }
-      for(let strand=0;strand<3;strand++)for(let i=0;i<235;i++){
-        const u=i/234,k=t-u*(.78+.113*strand),[x,y]=pearlWorld(k),a=k*9.15+strand*2.094;
-        const fade=pow(1-u,1.37)*smooth(-.31,.02,k)*smooth(2.73,2.13,t)*smooth(orb[2]*.83,orb[2]*1.17,Math.hypot(X(x)-orb[0],Y(y)-orb[1]));
-        const m=sin(u*PI)*(.56+strand*.34);
-        dab(X(x+m*32*cos(a)),Y(y+m*21*sin(a)),3+u,3+u,0,0,.5,.44*fade);
-      }
-      spray(true);
-    }
+    if(outro>=0){snowRemnants(outro,cy);return;}
+    if(t<lift)castIce(t,magic,X,Y,zoom);
     if(air&&t<cut){
       seed=202;
       const clear=smooth(cut-.075,cut-.15,t);
@@ -1164,6 +1229,7 @@ function winterSpire(canvas,flakeAtlas) {
         }
         spray(true);
       }
+      shockFront(impact,X,Y,peak);
       // 只有落点周围的地面碎屑受重力回落。按各自出发时刻解析弹道。
       for(const {start,x,first,side,vx,vy,radius,key,group} of bursts){
         const age=impact-start;
@@ -1234,15 +1300,21 @@ function winterSpire(canvas,flakeAtlas) {
   uniform sampler2D image;
   uniform float cloudTime;
   uniform float blur,split;
-  vec3 bank(vec3 c,vec2 s,float at,float dir){
+  vec3 bank(vec3 c,vec2 s,float at,float layer){
+    if(abs(at)>=1.06)return c;
     vec2 q=vec2(s.x,s.y-400.)/800.;
-    q.y=dir*q.y+q.x*.19+at*1.81;
-    q.x+=at*.41;
-    float n=fbm(q*vec2(2.68,3.1)+dir*11.);
+    q.y=-q.y+q.x*(.19+.24*sin(layer*4.))+at*1.81;
+    q.x+=at*.41+layer*3.7;
+    float n=fbm(q*vec2(2.68,3.1)-11.);
     float curl=fbm(q*4.53+vec2(n,.5*n)*1.57);
     float core=abs(q.y)+(n-.5)*.59+(curl-.5)*.33;
     float edge=1.-sm(.69,1.28,core);
     float alpha=max(edge,sm(.235,.045,abs(at)))*sm(1.06,.78,abs(at));
+    // 相邻云层的薄雾交叠，云边掠过后仍有雾气，星芒附近保持通透。
+    if(layer>0.){
+      alpha=max(alpha,.48*sm(.86,.33,abs(at)));
+      alpha*=.76-.34*pulse(length(s-magic.xy),135.);
+    }
     vec3 color=mix(vec3(.34,.57,.834),vec3(.965,.997,1.05),sm(.055,.89,n*.71+curl*.56));
     color+=.15*vec3(.71,.89,1.)*sm(.48,.91,core);
     return mix(c,color,alpha);
@@ -1252,14 +1324,14 @@ function winterSpire(canvas,flakeAtlas) {
     float isol=smoothstep(.74,1.44,dot(color,vec3(.22,.63,.15)));
     return max(vec3(0.),color-vec3(.52,.56,.57))*isol;
   }
-  vec3 breach(vec3 c,vec2 s){
+  vec3 breach(vec3 c,vec2 s,float age){
     // 云幕被冰塔从里面撕开。新场景已经存在，亮区从中央向外扫清，露出塔尖。
     vec2 v=(s-vec2(5,346))*vec2(.00115,.00185);
     float n=fbm(3.2*v+vec2(.36,-t*.37));
-    float edge=length(v)+n*.46-(t-2.685)*4.76;
-    float burst=sm(2.49,2.656,t)*sm(3.13,2.96,t);
+    float edge=length(v)+n*.46-(age-.035)*4.76;
+    float burst=sm(-.16,.006,age)*sm(.48,.31,age);
     vec3 mist=mix(vec3(.25,.62,.93),vec3(.9,1.,1.1),n);
-    mist+=vec3(.8,1.,1.)*(.98*pulse(edge-.15,.34)+.84*pulse(t-2.671,.085));
+    mist+=vec3(.8,1.,1.)*(.98*pulse(edge-.15,.34)+.84*pulse(age-.021,.085));
     c=mix(c,mist,burst*sm(-.24,.11,edge));
     c+=vec3(.69,.92,1.1)*burst*pulse(edge,.12);
     return c;
@@ -1302,8 +1374,9 @@ function winterSpire(canvas,flakeAtlas) {
     vec2 pivot=vec2(.5+focus.x/1600.,1.-focus.y/800.);
     vec2 axis=uv-pivot;
     vec2 ray=axis*blur;
-    vec3 c=textureLod(image,uv,0.).rgb*3.125;
-    bool crushing=impact>=.078&&compression>0.;
+    vec4 source=textureLod(image,uv,0.);
+    vec3 c=source.rgb*3.125;
+    bool crushing=impact>=${inkEnd}&&compression>0.;
     if(!crushing&&blur>.00001){
       vec3 b=vec3(0);
       // 高速掠镜时按采样间距选 mip，避免一条亮棱被拉成七道重影。
@@ -1317,17 +1390,6 @@ function winterSpire(canvas,flakeAtlas) {
       c.r=mix(c.r,textureLod(image,uv+offset,0.).r*3.125,.81);
       c.b=mix(c.b,textureLod(image,uv-offset*.54,0.).b*3.125,.49);
     }
-    if(crushing){
-      // 冰片、雪雾和地裂在同一张画面上做径向拖影。色散在前，避免再把清晰的
-      // 红蓝通道盖回运动的轮廓。近端权重更高，保留薄片中心的暗部。
-      float lod=log2(max(1.,length(ray*vec2(textureSize(image,0)))/15.));
-      vec3 sweep=vec3(0);
-      for(int i=0;i<12;i++){
-        float u=(float(i)+.5)/12.;
-        sweep+=textureLod(image,uv-ray*u,lod).rgb*(1.55-1.1*u);
-      }
-      c=mix(c,sweep*(3.125/12.),.73+.08*peak);
-    }
     float level=log2(float(textureSize(image,0).x)/1600.);
     c+=(.68+.15*sm(2.13,2.86,t)-.27*sm(.1,.6,impact))*(.24*bloom(uv,1.42+level)+.34*bloom(uv,3.2+level)+.28*bloom(uv,4.54+level)+.16*bloom(uv,6.14+level));
     if(air>.5){
@@ -1338,11 +1400,20 @@ function winterSpire(canvas,flakeAtlas) {
       float n=noise(vec2(a*13.,drop));
       c+=vec3(.42,.78,1.)*drive*sm(.38,.83,n)*pulse(ring+23.*n,3.4)*sm(180.,239.,r)*sm(575.,495.,r);
     }
-    if(abs(cloudTime)<1.06)c=bank(c,s,cloudTime,-1.);
-    if(t>2.49&&t<3.13)c=breach(c,s);
+    if(magic.z>0.){
+      float flight=t-${firstCloud};
+      c=bank(c,s,flight/.39,1.);
+      c=bank(c,s,(flight-${cloudFlight*.32})/.34,2.);
+      c=bank(c,s,(flight-${cloudFlight*.67})/.42,3.);
+    }
+    c=bank(c,s,cloudTime,0.);
+    float breachAge=t-${reveal};
+    if(breachAge>-.16&&breachAge<.48)c=breach(c,s,breachAge);
     float corners=dot((uv-.5)*vec2(1.09,1.),(uv-.5)*vec2(1.09,1.));
     if(pure<.5)c*=1.-.41*sm(.069,.636,corners);
-    if(impact>=-.067&&impact<.078)c=impactInk(c,s);
+    if(impact>=-.067&&impact<${inkEnd})c=impactInk(c,s);
+    // 背光雪尘盖住一部分爆心，保留交叠的平面剪影；前景冰片已从遮罩中扣除。
+    if(crushing)c=mix(c,vec3(.22,.65,1.08),1.-source.a);
     c=mix(c,vec3(1.72,1.81,1.94),veil);
     // 肩部压缩令极亮的蓝、青、白仍能分出层次。
     c=max(c,vec3(0));
@@ -1354,7 +1425,32 @@ function winterSpire(canvas,flakeAtlas) {
     c+=dither*(pure>.5?.002:.014);
     frag=vec4(mix(c,soft,defocus),1.);
   }`);
-  let image=null;const buffer=gl.createFramebuffer(),depth=gl.createRenderbuffer();
+  // 在色散、辉光、冲击圈和亮度压缩之后拉伸整张成片，防止暗色碎冰的拖影被高光冲掉。
+  const radial=program(tri,common+`
+  uniform sampler2D composite;
+  uniform float blur;
+  void main(){
+    vec2 pivot=vec2(.5+cam.w/1600.,1.-cam.y/800.);
+    vec2 ray=(uv-pivot)*blur;
+    const int taps=32;
+    float stepPx=length(ray*vec2(textureSize(composite,0)))/float(taps);
+    float lod=log2(max(1.,stepPx*.68));
+    vec3 base=textureLod(composite,uv,0.).rgb;
+    vec3 streak=vec3(0.);
+    float total=0.;
+    for(int i=0;i<taps;i++){
+      float u=(float(i)+.5)/float(taps);
+      vec3 sampleColor=textureLod(composite,uv-ray*u,lod).rgb;
+      // 高光背景上细小的背光碎冰只占一小段采样区间，增加暗部权重以保住向外的残影。
+      float shade=1.-smoothstep(.12,.65,dot(sampleColor,vec3(.24,.62,.14)));
+      float weight=(1.35-.7*u)*(1.+2.65*shade*smoothstep(.18,.63,base.g));
+      streak+=sampleColor*weight;
+      total+=weight;
+    }
+    frag=vec4(mix(base,streak/total,(.79+.1*peak)*(1.-veil)),1.);
+  }`);
+  let image=null,composite=null;
+  const buffer=gl.createFramebuffer(),resolved=gl.createFramebuffer(),depth=gl.createRenderbuffer();
   function resize(){
     const pixelWidth=canvas.getBoundingClientRect().width*devicePixelRatio;
     const width=max(2,Math.round(pixelWidth/2)*2);
@@ -1368,6 +1464,11 @@ function winterSpire(canvas,flakeAtlas) {
     gl.renderbufferStorage(gl.RENDERBUFFER,gl.DEPTH_COMPONENT24,width,width/2);
     gl.framebufferRenderbuffer(gl.FRAMEBUFFER,gl.DEPTH_ATTACHMENT,gl.RENDERBUFFER,depth);
     if(gl.checkFramebufferStatus(gl.FRAMEBUFFER)!==gl.FRAMEBUFFER_COMPLETE)throw new Error('场景渲染目标不可用');
+    if(composite)gl.deleteTexture(composite);
+    composite=texture(width,width/2,null,true,false);
+    gl.bindFramebuffer(gl.FRAMEBUFFER,resolved);
+    gl.framebufferTexture2D(gl.FRAMEBUFFER,gl.COLOR_ATTACHMENT0,gl.TEXTURE_2D,composite,0);
+    if(gl.checkFramebufferStatus(gl.FRAMEBUFFER)!==gl.FRAMEBUFFER_COMPLETE)throw new Error('碾压合成目标不可用');
     gl.bindFramebuffer(gl.FRAMEBUFFER,null);gl.viewport(0,0,width,width/2);
   }
   function drawPass(pass,values,textures,vertices=3){
@@ -1386,25 +1487,28 @@ function winterSpire(canvas,flakeAtlas) {
     }
     gl.drawArrays(gl.TRIANGLES,0,vertices);
   }
-  function pearlWorld(t){
-    const u=phase(0,lift,t);
-    return [-428+541*(1-pow(1-u,1.83))+59*sin(2.19*PI*u)-137*smooth(1.29,lift,t),
-      -129-u*318-817*pow(u,3.81)+sin(u*11.9)*24];
+  function lightWorld(t){
+    // 入云后沿入云时的速度继续攀升，星尘按各自的出生时刻采样同一条轨迹。
+    const u=phase(0,firstCloud,t),flight=max(0,t-firstCloud);
+    return [-428+541*(1-pow(1-u,1.83))+59*sin(2.19*PI*u)-137*smooth(1.29,firstCloud,t)+42*sin(3.3*flight),
+      -129-u*318-817*pow(u,3.81)+sin(u*11.9)*24-1320*flight];
   }
   function composition(t,pure){
     const impact=t-hit,outro=t-whiteout,passage=t-cut;
-    const residue=outro>=0?smooth(tail,.43,outro):0;
+    const residue=outro>=0?smooth(spireTiming.fogTail,.43,outro):0;
     const air=+(t>=lift&&passage<passTail),cloudTime=(t-lift)/.39;
     // 白屏内恢复原来的场景、机位和环境光。风、云、落叶在循环接缝处连续。
     const world=outro>=0?outro-tail:min(t,cut)+max(0,impact-.09);
-    const veil=smooth(-.38,0,outro)*smooth(.49,.06,outro);
-    const [px,py]=pearlWorld(t);
-    const rise=outro>=0?0:smooth(.13,lift,t),up=outro>=0?0:smooth(1.18,lift,t);
+    const veil=smooth(-whiteIn,0,outro)*smooth(.49,.06,outro);
+    const [px,py]=lightWorld(t);
+    const rise=outro>=0?0:smooth(.13,firstCloud,t),up=outro>=0?0:smooth(1.18,firstCloud,t);
     let cx=mix(-177,0,rise),cy=645+up*951,z=1.46-.405*rise,dx=0;
+    if(t<lift)cy=mix(cy,400-70*(t-firstCloud)-py*z,smooth(firstCloud-.31,firstCloud,t));
     let tx=0,ty=0,distance=focal,angle=0,pitch=1.43,spin=.17,sink=0,zoomLens=focal;
-    const orb=air?[0,0,0,0]:
-      [(px-cx)*z,py*z+cy,(21+1.9*sin(t*4.7))*z*(1+smooth(0,.28,t)*.32),smooth(2.68,2.26,t)];
     const pulse=u=>exp(-u*u);
+    // 星芒在云下先收细，再向两侧闪开，云幕接住余光。
+    const power=.53+.44*smooth(0,.36,t)+.08*sin(t*11)-.31*pulse((t-1.73)/.16);
+    const magic=t>=lift?[0,0,0,0]:[(px-cx)*z,py*z+cy,power,smooth(1.82,2.08,t)*smooth(2.37,2.12,t)];
     const opticalCenter=[0,400];
     const waves=[-1,-1,-1,-1];
     const compression=smooth(-.01,.16,impact)*smooth(0,-.18,outro);
@@ -1418,19 +1522,19 @@ function winterSpire(canvas,flakeAtlas) {
         thrust+=smooth(at-.055,at+.095,t);
       }
       const flight=phase(reveal,cut,t),glide=mix(flight*(.64+.36*flight),thrust/airBeats.length,.35);
-      const breach=1-pow(1-phase(reveal,3.3,t),2.5),rush=pow(phase(cut-.62,cut,t),2.8);
+      const breach=1-pow(1-phase(reveal,reveal+.65,t),2.5),rush=pow(phase(cut-.62,cut,t),2.8);
       const advance=164*breach+147*glide+368*rush;
       distance=1242-548*breach-247*glide-354*rush;
       drop=1.02*breach+1.62*glide+1.58*rush;
 
       // 破云脉冲交给持续风压；每次受压短暂加强模糊和色散。
-      const burst=.12+.75*pulse((t-2.95)/.27),surge=smooth(cut-.57,cut-.16,t);
-      const pressure=mix(burst,.5+.32*flight,smooth(2.95,3.27,t));
+      const burst=.12+.75*pulse((t-reveal-.30)/.27),surge=smooth(cut-.57,cut-.16,t);
+      const pressure=mix(burst,.5+.32*flight,smooth(reveal+.30,reveal+.62,t));
       drive=mix(pressure+.25*kick,1.33,surge);
       blur=.045*drive*drive;split=3.8*mix(burst+.38*kick,1.33,surge);
 
       // 整幅画面受压震动，山体另有一层斜向震颤，不改变视角或回退推进距离。
-      const shake=smooth(reveal,2.91,t)*(8.5+5.5*kick+4.5*surge);
+      const shake=smooth(reveal,reveal+.26,t)*(8.5+5.5*kick+4.5*surge);
       opticalCenter[0]+=shake*(.76*sin(t*51)+.37*sin(t*97));
       opticalCenter[1]+=shake*(.78*cos(t*63)+.38*cos(t*112));
       const shudder=shake*(.62*sin(t*76.5)+.32*sin(t*139+.4));
@@ -1448,31 +1552,35 @@ function winterSpire(canvas,flakeAtlas) {
         blur*=trail;split*=trail;
       }
     }else if(t>=cut&&outro<0){
-      const fall=phase(-plunge,0,impact),pressure=clamp(impact/crush),elapsed=crush*pressure;
-      let kick=0;
+      const fall=phase(-plunge,0,impact),pressure=clamp(impact/strikeSpan),elapsed=max(0,impact);
+      let kickX=0,kickY=0;
       for(const [j,at] of blows.entries()){
         const age=impact-at;
         if(age<0)break;
         waves.pop();waves.unshift(age);
         const force=j===0?1:j===blows.length-1?.92:.49+.043*j;
         peak+=force*pulse((age-(j===0?.105:.055))/.078);
-        kick+=force*exp(-age*6.8);
+        // 每次冲击都从向下的重拍开始，再反弹衰减；横向交替甩动，不靠持续震颤的相位碰运气。
+        const kick=(.54+.46*force+.09*j)*exp(-age*7);
+        kickX+=(j%2?-1:1)*kick*(.68*sin(87*age)+.32*sin(149*age));
+        kickY+=kick*(.8*cos(72*age)+.2*cos(109*age));
         sink+=(j===0?461:137+j*7)*(1-exp(-age*(j===0?6.7:10.)));
       }
       sink+=elapsed*522;
-      const shock=kick*28+(4.3+3.2*pressure)*compression;
+      // 重击的头几帧让位给下压，避免底震反向抵消终击。
+      const rumble=(8+6.5*pressure)*compression*smooth(0,.085,waves[0]);
       const push=smooth(.06,.4,impact),settle=smooth(.34,.84,pressure);
       z=.725+.256*push+.16*settle+.133*peak;
-      cx=0;dx=shock*(.63*sin(94*elapsed)+.44*sin(151*elapsed));
-      cy=634+20*push+shock*(.83*cos(99*elapsed)+.43*cos(157*elapsed));
+      cx=0;dx=42*kickX+rumble*(.63*sin(94*elapsed)+.44*sin(151*elapsed));
+      cy=634+20*push+64*kickY+rumble*(.83*cos(99*elapsed)+.43*cos(157*elapsed));
       tx=dx;ty=mix(-42,cy,pow(fall,1.27));distance=focal/(z*1.17);
       spin=.24;pitch=1.48-.096*push;
       blur=.079*peak+.013*compression+.035*pulse((impact+.066)/.059);
-      blur+=smooth(.078,.16,impact)*(.066*compression+.038*peak);
+      blur+=smooth(inkEnd,.105,impact)*((.172+.038*pressure)*compression+.123*peak);
       split=8.1*peak+2.1*compression+5.6*pulse((impact+.059)/.054);
     }
     return {t,world,air,pure:+pure,impact,residue,outro,opticalCenter,cam:[cx,cy,z,dx],tower:[tx,ty,distance,angle],
-      lens:[pitch,spin,sink,zoomLens],orb,drop,cloudTime,passage,veil,peak,blur,compression,split,waves,drive};
+      lens:[pitch,spin,sink,zoomLens],magic,drop,cloudTime,passage,veil,peak,blur,compression,split,waves,drive};
   }
   return (time,pure)=>{
     resize();const data=composition(time,pure);
@@ -1488,9 +1596,15 @@ function winterSpire(canvas,flakeAtlas) {
       drawPass(pressureCloud,data,{noiseTex:noise});gl.disable(gl.BLEND);
     }
     particles(data);
-    gl.bindFramebuffer(gl.FRAMEBUFFER,null);
+    const crushing=data.impact>=inkEnd&&data.compression>0;
+    gl.bindFramebuffer(gl.FRAMEBUFFER,crushing?resolved:null);
     gl.bindTexture(gl.TEXTURE_2D,image);gl.generateMipmap(gl.TEXTURE_2D);
     drawPass(finish,data,{noiseTex:noise,image});
+    if(crushing){
+      gl.bindFramebuffer(gl.FRAMEBUFFER,null);
+      gl.bindTexture(gl.TEXTURE_2D,composite);gl.generateMipmap(gl.TEXTURE_2D);
+      drawPass(radial,data,{composite});
+    }
   };
 }
 </script>
@@ -1498,10 +1612,10 @@ function winterSpire(canvas,flakeAtlas) {
 window.addEventListener('load',() => {
   'use strict';
   const root=document.getElementById('spire'),get=selector=>root.querySelector(selector),canvas=get('canvas');
-  const {cut,hit,crush,tail}=spireTiming;
+  const {reveal,cut,hit,strikeSpan,crush,tail}=spireTiming;
   const seek=get('#seek'),fps=60,duration=hit+crush+tail,track=get('.track');
   seek.max=Math.round(duration*fps);get('#total').textContent=duration.toFixed(2).padStart(5,'0');
-  const chapters=[[0,'光玉','升空'],[2.95,'冰塔','穿云'],[cut-.34,'迎面','急坠'],[hit,'触地','震荡'],[hit+crush*.56,'持续','碾压'],[hit+crush+.75,'余雪','消散']];
+  const chapters=[[0,'星光','升空'],[reveal+.30,'冰塔','穿云'],[cut-.34,'迎面','急坠'],[hit,'触地','震荡'],[hit+strikeSpan*.56,'持续','碾压'],[hit+crush+.75,'余雪','消散']];
   let t=0,playing=!matchMedia('(prefers-reduced-motion: reduce)').matches,loop=true,pure=false,rate=1,last=0,frame=0,idle=0;
   window.addEventListener('error',e=>{get('#error').textContent=e.message});
   window.addEventListener('unhandledrejection',e=>{get('#error').textContent=String(e.reason)});
@@ -1564,7 +1678,7 @@ window.addEventListener('load',() => {
     if(key==='f')get('#full').click();if(key==='r')get('#replay').click();
   });
   new ResizeObserver(()=>{if(!playing)paint()}).observe(canvas);
-  if(!playing)t=3.48;paint();run(playing);
+  if(!playing)t=reveal+.83;paint();run(playing);
 },{once:true});
 </script>
 <!-- 由 bake-flakes.py 生成，保持本页离线独立运行。 -->

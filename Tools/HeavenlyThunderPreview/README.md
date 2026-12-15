@@ -13,7 +13,10 @@
 - 数值编辑器 `Tools/MageBalance/index.html` 的天雷行可填写“持续秒”。留空使用 `ThunderRules.DurationSeconds` 的 15 秒默认值，也可直接在 `SkillBalance.json` 的 `prototype.Lightning` 行写入 `durationSeconds`。Debug 读取源码配置，Release 读取打包配置。
 - `cast` 控制角色占手时间。默认 2 秒中，第 26 帧举到斜上方，第 90 帧星爆，开始计雷暴持续时间。收势按角色动作推进，星爆保留世界坐标，后续落雷围绕施法者当前位置。
 - `SkillHitBalance.LightningStrikeDamageMultiplier` 控制每道雷占技能整次伤害的比例，默认 0.05。消耗、冷却、结晶与伤害预算都来自原技能行。大小改变雷道宽度与接地覆盖范围，接地帧对每个命中目标结算一次。分叉、冲击波和余电只负责表现。
-- `ThunderRules.MeanInterval` 和 `IntervalJitter` 控制独立落雷间隔。只有施法者抽取间隔、落点和种子。客户端与专服用同一种子还原主干，专服省略粒子。落点受实心砖、半砖、斜坡和各类液面限制，主干按折线检查液体，接地前复查一次。
+- 星爆后按 `ThunderRules.SkyFadeEnd` 渐暗，默认 2 秒后首雷才开始下落。`MeanInterval` 和 `IntervalJitter` 控制后续间隔。雷暴结束不截断已生成的雷。
+- 仅施法者在生成每道雷时按 `LockChance`（默认 75%）决定是否索敌。普通敌人权重为 1，KL 潮湿状态用 `WetTargetWeight`（默认 4）。同一元素主体共用一次抽签，未找到合格目标时按原范围随机落雷。
+- 用 `DescentTicks` 预判一次，瞄准目标露出部分的中心。落点受实心砖、半砖、斜坡和各类液面限制。`ThunderStrike.ai[0..2]` 依次为种子、起始高度、与落点同列的途经高度（0 表示未锁定）。各端在主干裁剪前按弧长平滑变形，之后不再追踪 NPC，也不保证命中。
+- 接地前复查液面。创建主干或液体截短时更新水平范围和每 8 段的包围盒，精判仍使用原始逐段判定，范围更大的接地圆单独检查。
 
 ## 后台检查
 
@@ -26,6 +29,8 @@ pwsh -File Tools/ConstellationSkillPanelPreview/run.ps1 -Culture en-US -ThunderO
 ```
 
 `.vissandbox/thunder` 中，`cast-*.png` 是起手、蓄力、爆裂、收势，`thunder-running.png` 是双向 13 帧步态，`shore.png` 和 `strike-*.png` 是岸边双雷及其消散。星图截图在 `.vissandbox/constellation-skill-panel/output/<语言>`。
+
+`Targeting.cs.txt` 通过实际排程和弹幕生成参数检查普通目标、潮湿权重、体节、遮挡、预判及位移躲避，并对比客户端与专服路径。用未分组的参考实现对照 102400 组碰撞，其中包含液体截断和对象池复用。排程和碰撞分别计时，预热后取 21 批中位数；前者含弹幕生成拦截，不含实际建雷，后者使用已经建好的路径，不含绘制。`shore.png` 的两道雷分别锁定预览世界坐标 (240,320)、(966,200)。
 
 检查使用实际模组 DLL 的技能、角色动作和图层，直接链接正式路径与绘制源码，加载正式 XNB。隔离宿主拦截弹幕生成以记录参数，单独推进弹幕和缺失弹幕的角色动作。森林截图、手工标定的岸线、白色角色光照和手动指定的双雷时间用于检查外观。实际客户端日光、声音、其他模组叠加以及跨机器联机仍需进游戏验证。
 

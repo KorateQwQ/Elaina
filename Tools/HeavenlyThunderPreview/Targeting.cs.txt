@@ -1,0 +1,222 @@
+using System.Diagnostics;
+using KL.Buffs.ElementalDebuff;
+using MonoMod.RuntimeDetour;
+using Terraria.DataStructures;
+using Terraria.ID;
+using Terraria.Utilities;
+
+sealed partial class PosePreview
+{
+    static ThunderStrike SpawnStrike(Vector2 end, float seed, float top, float aimY)
+    {
+        var strike = new ThunderStrike();
+        var p = new Projectile { type = 1, active = true, owner = 0 };
+        typeof(Projectile).GetField("_globals", Hidden).SetValue(p,
+            new GlobalProjectile[] { new KL.Utils.TimeStopManager.TimeStopGlobalProjectile() });
+        Bind(strike, p);
+        strike.SetDefaults();
+        p.Center = end;
+        (p.ai[0], p.ai[1], p.ai[2]) = (seed, top, aimY);
+        strike.OnSpawn_AllClient();
+        return strike;
+    }
+
+    void CheckTargeting()
+    {
+        Main.dedServ = true;
+        Main.rand = new UnifiedRandom(419);
+        var storm = new HeavenlyThunder();
+        var projectile = new Projectile { owner = 0, active = true, damage = 100, Center = player.Center };
+        Bind(storm, projectile);
+        projectile.ai[0] = DurationTicks;
+        var shot = (end: Vector2.Zero, seed: 0f, top: 0f, aim: 0f);
+        int shots = 0;
+        using var spawn = new Hook(typeof(Projectile).GetMethod("NewProjectile", Hidden, null,
+            [typeof(IEntitySource),typeof(Vector2),typeof(Vector2),typeof(int),typeof(int),typeof(float),typeof(int),typeof(float),typeof(float),typeof(float)],null),
+            (Func<IEntitySource,Vector2,Vector2,int,int,float,int,float,float,float,int>)((_,end,_,_,_,_,_,seed,top,aim) =>
+            {
+                shot = (end, seed, top, aim);
+                return ++shots;
+            }));
+        void Roll()
+        {
+            int before = shots;
+            projectile.ai[1] = FirstStrikeTicks - DescentTicks;
+            storm.OnSpawn_AllClient();
+            storm.AI();
+            Check(shots == before + 1, "每次排程只生成一道雷");
+        }
+        NPC Enemy(int i, float x)
+        {
+            var npc = new NPC { active = true, whoAmI = i, chaseable = true, width = 32, height = 32,
+                life = 300, lifeMax = 300, realLife = -1, Center = new(x, 1024), buffImmune = new bool[BuffID.Count + 1] };
+            return Main.npc[i] = npc;
+        }
+        Enemy(0, 2304).friendly = true;
+        Enemy(1, 2352).dontTakeDamage = true;
+        Enemy(2, player.Center.X + HorizontalReach + 64);
+        Enemy(3, 2400).life = 0;
+        Enemy(4, 2512);
+        Main.tile[157, 56].LiquidAmount = 255;
+        Enemy(5, 2560);
+        var roof = Main.tile[160, 56];
+        roof.HasTile = true;
+        roof.TileType = TileID.Stone;
+        for (int i = 0; i < 128; i++) { Roll(); Check(shot.aim == 0, "友方、无敌、死亡、越界、液面或屋顶下目标不锁定"); }
+        // 同一主体的前一节在屋顶下，后一节只有上半身露出水面。
+        Enemy(6, 2208).realLife = 5;
+        Main.tile[138, 64].LiquidAmount = 255;
+        int exposed = 0;
+        for (int i = 0; i < 64; i++)
+        {
+            Roll();
+            if (shot.aim == 0) continue;
+            exposed++;
+            Check(shot.end == new Vector2(2208, 1024) && shot.aim == 1016, "共享主体锁定露出水面的部分");
+        }
+        Check(exposed > 0, "遮挡体节不排除同主体的其他可见体节");
+        Main.tile[138, 64].ClearEverything();
+        Main.tile[157, 56].ClearEverything();
+        Main.tile[160, 56].ClearEverything();
+        Main.npc[4].active = Main.npc[5].active = false;
+
+        NPC dry = Enemy(6, 1800);
+        dry.velocity = new(10, -2);
+        Vector2 predicted = dry.Center + DescentTicks * dry.velocity;
+        int locked = 0, wetLocks = 0;
+        const int trials = 12000;
+        for (int i = 0; i < trials; i++)
+        {
+            Roll();
+            if (shot.aim == 0) continue;
+            locked++;
+            Check(shot.end.X == predicted.X && shot.aim == predicted.Y, "普通敌人按下落时间预判");
+            if (locked > 64) continue;
+            // 真实弹幕收到的只有种子、柱顶和途经高度。随后移动目标，不允许各端再索敌。
+            dry.position.X += 600;
+            var strike = SpawnStrike(shot.end, shot.seed, shot.top, shot.aim);
+            for (int tick = 0; tick <= DescentTicks; tick++) strike.AI();
+            Check(strike.Projectile.timeLeft == StrikeLifetime && strike.Colliding(default, new((int)predicted.X-16, (int)predicted.Y-16, 32, 32)) == true,
+                "同步途经点命中，寿命独立于途经高度");
+            Check(strike.Colliding(default, dry.Hitbox) == false, "位移后不强制命中");
+            dry.position.X -= 600;
+            strike.OnKill(0);
+        }
+        float rate = locked / (float)trials;
+        Check(Math.Abs(rate - LockChance) < .02f, "无潮湿敌人也按配置概率锁定");
+        NPC wet = Enemy(7, 2180);
+        wet.buffType[0] = ModContent.BuffType<ElementalAffliction_Wet>();
+        wet.buffTime[0] = 300;
+        for (int i = 8; i < 14; i++) Enemy(i, 2180).realLife = wet.whoAmI;
+        locked = 0;
+        for (int i = 0; i < trials; i++)
+        {
+            Roll();
+            if (shot.aim == 0) continue;
+            locked++;
+            if (shot.end.X == wet.Center.X) wetLocks++;
+        }
+        float share = wetLocks / (float)locked;
+        Check(Math.Abs(share - WetTargetWeight / (1f + WetTargetWeight)) < .02f, "潮湿加权且多体节不重复加权");
+        Console.WriteLine($"普通目标锁定率 {rate:P2}；一干一湿时潮湿目标占锁定 {share:P2}");
+        for (int i = 0; i < Main.maxNPCs; i++) Enemy(i, player.Center.X + (i - Main.maxNPCs / 2) * 7);
+        double scheduling = MedianCost(Roll, 64);
+        Console.WriteLine($"{Main.maxNPCs} 个候选：单次排程（含概率抽取、选点和生成拦截）{scheduling:F2} μs");
+        for (int i = 0; i < Main.maxNPCs; i++) Main.npc[i].active = false;
+        Main.dedServ = false;
+    }
+
+    static double MedianCost(Action run, int repeats)
+    {
+        var samples = new double[21];
+        for (int i = -5; i < samples.Length; i++)
+        {
+            long start = Stopwatch.GetTimestamp();
+            for (int j = 0; j < repeats; j++) run();
+            if (i >= 0) samples[i] = Stopwatch.GetElapsedTime(start).TotalMicroseconds / repeats;
+        }
+        Array.Sort(samples);
+        return samples[samples.Length / 2];
+    }
+
+    void CheckChannels()
+    {
+        var random = new Random(547);
+        int comparisons = 0;
+        for (int k = 0; k < 512; k++)
+        {
+            uint seed = (uint)random.Next(1, 1 << 24);
+            int aim = k % 2 == 0 ? random.Next(304, 1424) : 0;
+            var bolt = ThunderBolt.Rent(seed, new(2048, 1440), 288, false, aim);
+            if (aim != 0)
+            {
+                var client = ThunderBolt.Rent(seed, bolt.End, 288, true, aim);
+                Check(client.SameChannel(bolt) && bolt.Hits(new(2032, aim - 16, 32, 32)), "客户端与专服锁定主干一致");
+                client.Return();
+            }
+            if (k % 3 == 0)
+            {
+                for (int i = 0; i < Main.maxTilesX; i++) Main.tile[i, 63].LiquidAmount = 127;
+                bolt.RefreshContact(false);
+                Check(bolt.End.Y < 1024 && !bolt.Hits(new(2032, 1100, 32, 32)), "液体截断优先于锁定和旧包围盒");
+            }
+            for (int i = 0; i < 200; i++)
+            {
+                var box = new Rectangle(random.Next(1370, 2680), random.Next(160, 1490), random.Next(1, 144), random.Next(1, 144));
+                Check(bolt.Hits(box) == bolt.LinearHits(box), "分组判定与原始逐段判定一致");
+                comparisons++;
+            }
+            if (k % 3 == 0)
+                for (int i = 0; i < Main.maxTilesX; i++) Main.tile[i, 63].LiquidAmount = 0;
+            bolt.Return();
+        }
+        Console.WriteLine($"分组粗筛与线性精判对照 {comparisons} 组，包含新流入液体和对象池复用");
+        var bolts = Enumerable.Range(1, 32).Select(i => ThunderBolt.Rent((uint)random.Next(1, 1 << 24),
+            new(2048, 1440), 288, false, i % 2 == 0 ? 960 : 0)).ToArray();
+        var boxes = Enumerable.Range(0, 200).Select(_ => new Rectangle(random.Next(1242, 2822), random.Next(628, 1409), 32, 32)).ToArray();
+        int linear = 0, grouped = 0;
+        double oldTime = MedianCost(() =>
+        {
+            foreach (var bolt in bolts) foreach (var box in boxes) if (bolt.LinearHits(box)) linear++;
+        }, 1) / bolts.Length;
+        double newTime = MedianCost(() =>
+        {
+            foreach (var bolt in bolts) foreach (var box in boxes) if (bolt.Hits(box)) grouped++;
+        }, 1) / bolts.Length;
+        Check(linear == grouped && linear > 0, "计时样本命中数相同");
+        Console.WriteLine($"单道雷对 200 个目标，仅碰撞：逐段 {oldTime:F2} μs，分组 {newTime:F2} μs");
+        foreach (var bolt in bolts) bolt.Return();
+    }
+}
+
+namespace 伊蕾娜.ElainaModSkills.Skills.Lightning
+{
+    internal sealed partial class ThunderBolt
+    {
+        internal bool SameChannel(ThunderBolt other)
+        {
+            if (main.Last != other.main.Last) return false;
+            for (int i = 0; i <= main.Last; i++) if (nodes[i].P != other.nodes[i].P) return false;
+            return true;
+        }
+
+        // 固定保留优化前的线性遍历，避免与正式代码共享粗筛而漏报。
+        internal bool LinearHits(Rectangle target)
+        {
+            var end = End;
+            if (target.Top >= end.Y || target.Bottom <= Source.Y || nodes[main.Last].Distance <= 0) return false;
+            float right = MathF.BitDecrement(target.Right);
+            Vector2 near = new(Math.Clamp(end.X, target.Left, right), Math.Min(target.Bottom, end.Y));
+            float reach = ContactRadius * Size;
+            if (Vector2.DistanceSquared(near, end) <= reach * reach && Exposed(near.X, target.Top, end.Y)) return true;
+            float radius = ChannelRadius * Size;
+            for (int i = 1; i <= main.Last; i++)
+            {
+                Vector2 a = nodes[i - 1].P, b = nodes[i].P;
+                if (ThunderTerrain.Overlaps(a, b, target, radius)
+                    && Exposed(Math.Clamp(b.X, target.Left, right), target.Top, Math.Min(end.Y, Math.Max(a.Y, b.Y)))) return true;
+            }
+            return false;
+        }
+    }
+}

@@ -33,6 +33,7 @@ Export("ElainaAttribute/ResourceBarAssets/StarGlow", 64, 64, StarGlow());
 Export("ElainaModSkills/Skills/Recall/Assets/PortalLine", 1, 32, OriginalFixedTextures.PortalLine());
 Export("ElainaModSkills/Skills/Ice/Assets/ReticleNoise", 512, 512, OriginalFixedTextures.IceNoise());
 Export("ElainaModSkills/Skills/Ice/Assets/ShardAtlas", 128, 160, IceShardAtlas.Build());
+Export("ElainaModSkills/Skills/Wind/Assets/WindSlashFlow", 512, 512, WindSlashFlow(512));
 File.WriteAllText(Path.Combine(output, "pixels.json"), JsonSerializer.Serialize(entries, new JsonSerializerOptions { WriteIndented = true }));
 float[] thresholds = OriginalFixedTextures.BuildRevealThresholds(cloud);
 string literals = string.Join(",\n        ", thresholds.Select(f => f.ToString("R", CultureInfo.InvariantCulture) + "f"));
@@ -45,6 +46,51 @@ internal static class RainCloudBakedData
     [
 """ + "\n        " + literals + "\n    ];\n}\n");
 Console.WriteLine($"Exported {entries.Count} exact RGBA buffers and {thresholds.Length} cloud reveal thresholds.");
+
+// WindSlashPreview/index.html 的 turbulence：累加缓冲与格点为 Float32，插值和权重为双精度。
+// 阵风只读 RGB，原型中供背景使用的随机 A 改为全不透明，避免打包时清空数据通道。
+static Color[] WindSlashFlow(int size)
+{
+    uint state = 21422;
+    float Next() => (float)((state = unchecked(state * 1664525u + 1013904223u)) / 4294967296.0);
+    static double Ease(double t) => t * t * (3 - 2 * t);
+    static double Mix(double a, double b, double t) => a + (b - a) * t;
+    Color[] pixels = new Color[size * size];
+    for (int channel = 0; channel < 3; channel++)
+    {
+        float[] field = new float[pixels.Length];
+        double weight = 1, sum = 0;
+        for (int n = 4 << channel; n <= size / 2; n *= 2)
+        {
+            float[] points = new float[n * n];
+            for (int i = 0; i < points.Length; i++) points[i] = Next();
+            for (int y = 0; y < size; y++)
+            {
+                double v = (double)y * n / size;
+                int j = (int)v * n, k = ((int)v + 1) % n * n;
+                double fy = Ease(v - (int)v);
+                for (int x = 0; x < size; x++)
+                {
+                    double u = (double)x * n / size;
+                    int i = (int)u, h = (i + 1) % n, index = y * size + x;
+                    double fx = Ease(u - i);
+                    double value = Mix(Mix(points[j+i], points[j+h], fx), Mix(points[k+i], points[k+h], fx), fy);
+                    field[index] = (float)(field[index] + weight * value);
+                }
+            }
+            sum += weight;
+            weight *= .59;
+        }
+        for (int i = 0; i < pixels.Length; i++)
+        {
+            byte value = (byte)Math.Clamp(128 + (field[i] / sum - .5) * 322, 0, 255);
+            if (channel == 0) pixels[i] = new Color((int)value, 0, 0, 255);
+            else if (channel == 1) pixels[i].G = value;
+            else pixels[i].B = value;
+        }
+    }
+    return pixels;
+}
 
 // Hairline ring for the level-up rune circle (drawn squashed, so SoftRing's band is too heavy).
 // Radius 120 of 128, Gaussian cross-section with sigma 2 px; premultiplied (a, a, a, a) like the other UI masks.

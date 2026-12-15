@@ -12,11 +12,12 @@ const { chromium } = require('playwright');
   const { frames, cover, debris, landscape } = await page.evaluate(() => {
     const seek = document.querySelector('#seek');
     const gl = document.querySelector('canvas').getContext('webgl2');
-    const { cut, hit, crush, passTail, plunge, tail } = spireTiming;
+    const { lift, cut, hit, crush, passTail, plunge, tail } = spireTiming;
     const frames = [], cover = [];
-    let frameIndex = -1;
+    let frameIndex = -1, wave;
     const jump = i => {
       frameIndex = i;
+      wave = { left: 0, right: 0, center: 0, tallest: 0 };
       seek.value = i;
       seek.dispatchEvent(new Event('input'));
     };
@@ -30,6 +31,7 @@ const { chromium } = require('playwright');
     // 塔底左右分别计数。九片组按所含轮廓计，排除透明度很低或已经失焦的冰片。
     const base = new Map(), sizes = [[], []];
     const paths = new Map(), airborne = new Map();
+    const casting = debris.casting = [];
     let trackingAir = false;
     gl.bufferSubData = (target, offset, batch, start, length) => {
       upload(target, offset, batch, start, length);
@@ -38,6 +40,24 @@ const { chromium } = require('playwright');
       const [cx, cy] = gl.getUniform(pass, gl.getUniformLocation(pass, 'lightOrigin'));
       for (let k = start; k < start + length; k += 9) {
         const type = batch[k + 5];
+        if (frameIndex < lift * 60) {
+          if (batch[k + 7] > .3) {
+            if (type === 7) casting.at(-1).flowers++;
+            if (type === 10) casting.at(-1).shards++;
+          }
+          continue;
+        }
+        if (type === 9 && batch[k + 7] > .45) {
+          // 以根部区分前弧和左右两翼，中心允许向任一侧倾斜。只计已经展开的喷流。
+          const dx = batch[k + 2] * Math.cos(batch[k + 4]), dy = -batch[k + 2] * Math.sin(batch[k + 4]);
+          const root = batch[k] - cx - dx;
+          wave.tallest = Math.max(wave.tallest, 2 * dy);
+          if (dy > 20 && Math.abs(root) < 180 && batch[k + 1] + dy > cy) wave.center++;
+          if (dy > 15 && Math.abs(dx) > .5 * dy && dx * root > 0) {
+            const side = root < 0 ? 'left' : 'right';
+            wave[side] = Math.max(wave[side], Math.abs(root + 2 * dx));
+          }
+        }
         if (type !== 2 && type !== 8) continue;
         const x = batch[k], y = batch[k + 1], r = batch[k + 3], angle = batch[k + 4];
         const key = batch[k + 6], aspect = batch[k + 2] / r;
@@ -95,6 +115,10 @@ const { chromium } = require('playwright');
         }
       }
     };
+    for (const i of [0, 48, 102, 122]) {
+      casting.push({ i, flowers: 0, shards: 0 });
+      jump(i);
+    }
     // 从冰塔穿云开始读实际合成 pass，不把镜头的震动误作山体自身的运动。
     document.querySelectorAll('nav button')[1].click();
     trackingAir = true;
@@ -163,12 +187,16 @@ const { chromium } = require('playwright');
       }
       frame.brightest = brightest;
     }
+    debris.crush = [];
     for (let i = Math.ceil((cut + .23) * 60); i / 60 < hit + crush; i++) {
       jump(i);
-      if (i / 60 >= hit + .16 && i / 60 <= hit + crush - .2) {
-        const pass = gl.getParameter(gl.CURRENT_PROGRAM);
-        debris.minBlur = Math.min(debris.minBlur, gl.getUniform(pass, gl.getUniformLocation(pass, 'blur')));
-      }
+      if (i / 60 < hit) continue;
+      const pass = gl.getParameter(gl.CURRENT_PROGRAM);
+      const read = name => gl.getUniform(pass, gl.getUniformLocation(pass, name));
+      const blur = read('blur');
+      const [, y, zoom] = read('cam');
+      debris.crush.push({ i, y, zoom, blur, veil: read('veil'), wave, instances: debris.instances, pieces: debris.pieces });
+      if (i / 60 >= hit + .16 && i / 60 <= hit + crush - .2) debris.minBlur = Math.min(debris.minBlur, blur);
     }
     const landed = [...seen.values()].filter(piece => piece.start >= hit * 60);
     debris.flybys = landed.filter(piece => piece.radius > 42).sort((a, b) => a.peak - b.peak);
@@ -221,10 +249,45 @@ const { chromium } = require('playwright');
       returned: difference(start, read(end + tail, height)),
       replay: difference(firstIce, read(cut + passTail, rows))
     };
+    // 只统计纯色背景上真正可见的亮冰，避免靠增大发光半径或实例数通过。
+    document.querySelector('#plain').click();
+    const litArea = rgb => {
+      let count = 0;
+      for (let k = 0; k < rgb.length; k += 4) {
+        if (rgb[k + 1] > 196 && rgb[k + 2] > 228) count++;
+      }
+      return count / (width * height);
+    };
+    const blossom = read(122 / 60, height);
+    landscape.bloom = litArea(blossom) / litArea(read(102 / 60, height));
+    landscape.castReplay = difference(blossom, read(122 / 60, height));
+    document.querySelector('#mountains').click();
+    // 与同一帧关闭最终径向模糊的结果比较，测塔身左缘外溢的蓝光和右侧碎冰拉出的暗影。
+    const blurred = read(hit + 20 / 60, height);
+    const pass = gl.getParameter(gl.CURRENT_PROGRAM);
+    gl.uniform1f(gl.getUniformLocation(pass, 'blur'), 0);
+    gl.drawArrays(gl.TRIANGLES, 0, 3);
+    gl.readPixels(0, 0, width, height, gl.RGBA, gl.UNSIGNED_BYTE, pixels);
+    const delta = (x, y, channel) => {
+      const col = Math.round(x * width / 1600), row = Math.round((800 - y) * height / 800);
+      let sum = 0;
+      for (let j = row - 3; j <= row + 3; j++) for (let i = col - 3; i <= col + 3; i++) {
+        const k = 4 * (j * width + i) + channel;
+        sum += blurred[k] - pixels[k];
+      }
+      return sum / 49;
+    };
+    debris.trails = { tower: delta(404, 96, 2), rock: -delta(1060, 567, 1) };
     if (gl.getError() !== gl.NO_ERROR) throw new Error('WebGL 采样失败');
     return { frames, cover, debris, landscape };
   });
   await browser.close();
+  for (const { i, flowers, shards } of debris.casting) {
+    assert.ok(flowers >= 2 && shards >= 15, `第 ${i} 帧仅有 ${flowers} 朵冰花和 ${shards} 枚冰棱`);
+  }
+  assert.ok(landscape.bloom > 2, '入云前冰花未明显展开');
+  assert.ok(landscape.castReplay < .1, '倒放再跳回时冰花或粒子改变');
+  console.log(`起手冰花与冰棱、回放通过，冰花展开后高亮面积为收拢时的 ${landscape.bloom.toFixed(1)} 倍。`);
   assert.ok(frames.length >= 60);
   for (const [i, frame] of frames.entries()) {
     const at = `第 ${frame.i} 帧`;
@@ -276,7 +339,11 @@ const { chromium } = require('playwright');
   console.log(`塔底首波与后续单片半长中位数为 ${debris.median.map(r => r.toFixed(1)).join('、')}，单侧峰值 ${debris.peakSide} 片。`);
   assert.ok(debris.median.every(r => r >= 16 && r <= 30), '塔底主片过小或过大');
   assert.ok(debris.peakSide <= 75, '塔底单侧碎冰过度堆叠');
-  assert.ok(debris.instances < 12000 && debris.pieces < 20000, '碾压段碎冰过密');
+  // 保留原有 2.35 秒的密度上限，渐白延长后逐帧检查同长度的滑动窗口。
+  debris.crush.forEach(({ instances, pieces }, i, frames) => {
+    const before = frames[i - 141];
+    assert.ok(instances - (before?.instances ?? 0) < 12000 && pieces - (before?.pieces ?? 0) < 20000, '碾压段碎冰过密');
+  });
   assert.equal(debris.tiles, 24, '图集分帧未覆盖');
   assert.equal(debris.rotated, 0, '冰片发生平面旋转');
   assert.equal(debris.flipped, 0, '冰片发生翻转或拉伸');
@@ -297,6 +364,27 @@ const { chromium } = require('playwright');
   const gaps = passes.slice(1).map((piece, i) => piece.peak - passes[i].peak);
   assert.ok(gaps.every((gap, i) => gap > 0 && (!i || gap <= gaps[i-1] + 1)), '实际掠镜节奏未逐步加快');
   assert.ok(gaps[0] >= 10 && gaps.at(-1) <= 5, '首尾掠镜频率反差不足');
-  assert.ok(debris.minBlur >= .07, '碾压期间径向模糊中断');
+  // 按实测拖影峰值定位每一拍，不在测试里复制撞击排程。首击的黑白帧也计入回弹。
+  // 持续下压的基础模糊在 .223 封顶，不能把进入平台的微小起伏算作撞击。
+  const impacts = debris.crush.filter(({ blur }, i, all) => blur > .23 && blur > all[i-1]?.blur && blur >= all[i+1]?.blur);
+  assert.equal(impacts.length, 4, '触地和连续碾压应有四次独立的径向模糊峰值');
+  const whitening = debris.crush.slice(-90);
+  assert.equal(whitening[0].veil, 0);
+  assert.ok(Math.abs(whitening[45].veil - .5) < .01 && whitening.at(-1).veil > .99, '终击后应花 1.5 秒渐白');
+  assert.ok(whitening.every(({ veil }, i) => !i || veil > whitening[i-1].veil), '渐白过程应连续递增');
+  const rebounds = impacts.map(({ i, veil }) => {
+    const ys = debris.crush.filter(f => f.i >= i - 7 && f.i <= i).map(f => f.y);
+    const span = Math.max(...ys) - Math.min(...ys);
+    assert.ok(span > 70, `第 ${i} 帧撞击的纵向震幅不足`);
+    assert.ok(veil < .1, `第 ${i} 帧白屏过早`);
+    return Math.round(span);
+  });
+  for (const { i, zoom, wave } of debris.crush) {
+    assert.ok(wave.center >= 3 && wave.tallest < 310, `第 ${i} 帧冲击圈正面断开或喷流过高`);
+    assert.ok(Math.min(wave.left, wave.right) > 500 * zoom, `第 ${i} 帧冲击圈未包住塔底两边`);
+  }
+  console.log(`四次撞击纵向跨度 ${rebounds.join('、')}，连续 ${debris.crush.length} 帧冲击圈覆盖塔底。`, debris.trails);
+  assert.ok(debris.minBlur >= .18 && impacts.at(-1).blur > .35, '持续碾压或终击的拖影不足');
+  assert.ok(debris.trails.tower > 15 && debris.trails.rock > 15, '冰柱或暗色碎冰没有向外扩散的残影');
   console.log(`碎冰 ${debris.count} 组，${debris.tiles} 种轮廓，无旋转或翻面。贴镜峰值间隔：${gaps.join('、')} 帧。`);
 })();
