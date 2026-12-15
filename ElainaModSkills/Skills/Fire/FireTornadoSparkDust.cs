@@ -13,9 +13,6 @@ public sealed class FireTornadoSparkDust : KLBasicDust
     private const string RequestId = "Elaina:FireTornado:Sparks";
     // 低于龙卷本体请求的 order（默认 0）
     private const int BackOrder = -100;
-    // 火星的 HDR 倍率：小光源经 Bloom 模糊后能量分散，需要较高倍率才有明显光晕；
-    // 核心截断为偏黄的清晰圆点，溢出部分形成橙色光晕
-    private float Hdr => 12f;
 
     private static readonly Random SparkRandom = new();
 
@@ -92,7 +89,7 @@ public sealed class FireTornadoSparkDust : KLBasicDust
             if (context.IsFirst)
             {
                 EndBeginDraw(1, 1, ss: SamplerState.LinearClamp);
-                ReColorEffect(new Vector4(Hdr, Hdr, Hdr, 1));
+                ReColorEffect(FireTornado.Palette.Spark(FireTornadoPalette.SparkHdr));
             }
             if (dust.active && ReferenceEquals(dust.customData, info))
                 FireTornadoSparks.Draw(Main.spriteBatch, MainTexture, state.Anchor - Main.screenPosition, state.Spark, state.Scale);

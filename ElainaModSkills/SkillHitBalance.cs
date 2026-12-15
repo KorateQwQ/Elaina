@@ -3,6 +3,9 @@ namespace 伊蕾娜.ElainaModSkills;
 /// <summary>技能命中的基础积蓄（点）与额外伤害。Multiplier 表示总伤害倍率。</summary>
 public static class SkillHitBalance
 {
+    // 天雷。每道雷独立取整次施法伤害的这一比例，粗细只改变覆盖范围。
+    public static double LightningStrikeDamageMultiplier => .05;
+
     // 冰锥术
     public static float IceConeBuildup => 1.6f;
     public static float IceConeWetDamageMultiplier => 1.1f;

@@ -559,6 +559,7 @@ function normalizeProgression(value){
 }
 function validSaved(x){
  if(!x||x.version!==2)return false;
+ if(Array.isArray(x.skills)&&x.skills.some(r=>r&&Object.hasOwn(r,'durationSeconds')&&(!Number.isFinite(r.durationSeconds)||r.durationSeconds<1||r.durationSeconds>600)))return false;
  for(const row of [...(Array.isArray(x.basicAttacks)?x.basicAttacks:[]),...(Array.isArray(x.skills)?x.skills:[])]){
   if(!Object.hasOwn(row,'flight'))continue;
   const f=row.flight;if(!f||typeof f!=='object'||Array.isArray(f))return false;
@@ -580,6 +581,7 @@ function validSaved(x){
 function keepKnown(template,input,property=''){
  if(['skills','basicAttacks'].includes(property))return input.map(v=>({...keepKnown(template[0],v),...(property==='skills'?{costPercent:v.costPercent??0,energyCost:v.energyCost??0,energyBudget:v.energyBudget??0,energyEfficiency:v.energyEfficiency??1}:{}),
   ...(property==='skills'&&v.basicShotId?{basicShotId:v.basicShotId,shotMultiplier:v.shotMultiplier}:{}),
+  ...(property==='skills'&&Number.isFinite(v.durationSeconds)?{durationSeconds:v.durationSeconds}:{}),
   ...(Number.isFinite(v.ratio)?{ratio:v.ratio}:{}),...(v.flight?{flight:Balance.clone(v.flight)}:{})}));
  if(property==='ratioCurve')return input; // variable-length points, already checked by validBasics
  if(Array.isArray(template))return ['skills','basicAttacks','loadouts'].includes(property)?input.map(v=>keepKnown(template[0],v)):template.map((v,i)=>keepKnown(v,input[i]));
@@ -601,12 +603,13 @@ function rotationInput(row,index,[key,min,max,step,label]){
 }
 function pricingFields(row,index){
  const number=field=>`<label>${field[4]}${rotationInput(row,index,field)}</label>`;
+ const duration=row.id==='prototype.Lightning'?`<label>持续秒<input type="number" aria-label="天雷持续秒数" min="1" max="600" step="any" value="${row.durationSeconds??''}" placeholder="默认" data-skill-index="${index}" data-skill-field="durationSeconds"></label>`:'';
  if(row.basicShotId)return `<span>同级${escapeHtml(Balance.growthSource(s,row).name)}</span>`+number(['shotMultiplier',0,5,'any','单发倍率']);
- if(Balance.energyBudget(row)>0)return number(['energyEfficiency',0,200,'any','性价比']);
+ if(Balance.energyBudget(row)>0)return number(['energyEfficiency',0,200,'any','性价比'])+duration;
  const ratio=Number.isFinite(row.ratio);
  const coefficient=ratio?['ratio',0,5,.05,'DPS倍率']:['k',0,200,.05,'魔力转换率'];
  const curve=`<label>系数曲线<input class="curveinput" type="text" aria-label="${escapeHtml(row.name)}系数曲线" maxlength="400" placeholder="留空 = 固定系数" value="${escapeHtml(Balance.formatCurve(row.ratioCurve))}" data-skill-index="${index}" data-skill-field="ratioCurve"></label>`;
- return [number(coefficient),curve,number(['cast',0,60,.1,'占手秒']),ratio?'':number(['cdRatio',0,1,.05,'CD 伤害折算率'])].join('');
+ return [number(coefficient),curve,number(['cast',0,60,.1,'占手秒']),ratio?'':number(['cdRatio',0,1,.05,'CD 伤害折算率']),duration].join('');
 }
 function updateManaPricingVisibility(){
  $('manaPricingSettings').hidden=!s.skills.some(row=>!row.basicShotId&&!Balance.energyBudget(row)&&!Number.isFinite(row.ratio));
@@ -622,8 +625,9 @@ function rotation(){
  updateManaPricingVisibility();
 }
 $('rotationRows').addEventListener('input',event=>{
- const el=event.target;if(el.type!=='number'||el.value==='')return;
+ const el=event.target;if(el.type!=='number')return;
  const row=s.skills[el.dataset.skillIndex],key=el.dataset.skillField;
+ if(el.value===''){if(key==='durationSeconds'){delete row.durationSeconds;update();}return;}
  let value=Balance.clamp(el.value,+el.min,+el.max);
  if(['energyCost','energyBudget','shots','maxCharges','initialCharges'].includes(key))value=Math.floor(value);
  row[key]=value;row.initialCharges=Math.min(row.maxCharges,row.initialCharges);
@@ -802,7 +806,7 @@ function drawStageChart(){
 for(const id of ['stageDamageSkill','stageDamageCompare','stageDamageMetric','stageDamageGear'])$(id).addEventListener('change',stageDamage);
 let resizeTimer;window.addEventListener('resize',()=>{clearTimeout(resizeTimer);resizeTimer=setTimeout(drawStageChart,100);});
 
-function save(){try{localStorage.setItem(key,JSON.stringify(s));}catch(_){$('status').textContent='浏览器未允许记住页面参数；请使用“保存到模组”保留配置。';}}
+function save(){localStorage.setItem(key,JSON.stringify(s));}
 function update(persist=true){
  if(persist)editRevision++;
  showDpsSource();updateProgression();stageDamage();
@@ -823,7 +827,7 @@ function showTab(name,focus=true){
  }
  window.scrollTo({top:0,behavior:'instant'});
  if(name==='progression')drawStageChart();
- try{history.replaceState(null,'',location.pathname+location.search+(name==='skills'?'':'#'+name));}catch(_){}
+ const url=new URL(location.href);url.hash=name==='skills'?'':name;history.replaceState(null,'',url);
 }
 for(const tab of document.querySelectorAll('[data-tab]')){
  tab.addEventListener('click',()=>showTab(tab.dataset.tab,false));
@@ -924,22 +928,26 @@ function handleStore(mode,handle){
   const request=indexedDB.open('elaina-balance-files',1);
   request.onupgradeneeded=()=>request.result.createObjectStore('handles');
   request.onerror=()=>reject(request.error);
-  request.onsuccess=()=>{const db=request.result,tx=db.transaction('handles',mode==='get'?'readonly':'readwrite'),store=tx.objectStore('handles');let result;
-   try{result=mode==='get'?store.get('mod-config'):store.put(handle,'mod-config');}catch(error){db.close();reject(error);return;}
-   tx.oncomplete=()=>{const value=result.result;db.close();resolve(value);};tx.onerror=()=>{db.close();reject(tx.error);};tx.onabort=()=>{db.close();reject(tx.error||new Error('文件授权记录未保存。'));};
+  request.onsuccess=()=>{
+   const db=request.result;
+   resolve(new Promise((done,fail)=>{
+    const tx=db.transaction('handles',mode==='get'?'readonly':'readwrite'),store=tx.objectStore('handles');
+    const result=mode==='get'?store.get('mod-config'):store.put(handle,'mod-config');
+    tx.oncomplete=()=>done(result.result);tx.onerror=()=>fail(tx.error);tx.onabort=()=>fail(tx.error||new Error('文件授权记录未保存。'));
+   }).finally(()=>db.close()));
   };
  });
 }
 const rememberedFile=isFilePage?handleStore('get').then(handle=>{
  if(handle&&handle.name==='SkillBalance.json'){localFile=handle;modConnected=true;$('fileStatus').textContent='已关联 SkillBalance.json。点击保存直接写入；浏览器需要时会再次请求授权。';}
-}).catch(()=>{}):Promise.resolve();
+}):Promise.resolve();
 async function chooseLocalFile(){
  if(typeof window.showOpenFilePicker!=='function')throw new Error('此浏览器不支持直接文件保存。请用 Chrome/Edge 打开本页，或通过 run.ps1 的本机页面保存。');
  const [handle]=await window.showOpenFilePicker({id:'elaina-skill-balance',startIn:'documents',multiple:false,types:[{description:'模组 SkillBalance.json',accept:{'application/json':['.json']}}]});
  if(handle.name!=='SkillBalance.json')throw new Error('请选择模组 ElainaModSkills/Data/SkillBalance.json，未关联所选文件。');
  if(await handle.queryPermission({mode:'readwrite'})!=='granted'&&await handle.requestPermission({mode:'readwrite'})!=='granted')throw new Error('未获得所选配置文件的写入授权，未关联或修改文件。');
+ if(handle instanceof FileSystemFileHandle)await handleStore('put',handle);
  localFile=handle;modConnected=true;
- try{await handleStore('put',handle);}catch(_){} // Session saving still works if persistence is unavailable.
  return handle;
 }
 async function localModRequest(method,payload){
@@ -951,7 +959,9 @@ async function localModRequest(method,payload){
  const text=JSON.stringify(payload,null,2)+'\n';
  if(new TextEncoder().encode(text).length>64*1024)throw new Error('参数超过 64 KiB，请减少技能条目。');
  const writable=await handle.createWritable();
- try{await writable.write(text);await writable.close();}catch(error){try{await writable.abort();}catch(_){}throw error;}
+ let committed=false;
+ try{await writable.write(text);await writable.close();committed=true;}
+ finally{if(!committed)await writable.abort();}
  return {saved:true,path:'已授权文件 '+handle.name};
 }
 async function modRequest(method='GET',payload){

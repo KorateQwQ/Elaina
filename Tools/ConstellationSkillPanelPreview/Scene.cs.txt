@@ -125,6 +125,14 @@ internal sealed class PanelScene
             if (!_state.Unlock()) throw new InvalidOperationException("Expected the shield to be learnable.");
             if (scenario == "witch-relations") _state.Select(nameof(AshenWitchSkill));
         }
+        if (scenario == "thunder")
+        {
+            _state = new(Fixtures.Player(typeof(LightningSkill)));
+            _state.Select(nameof(LightningSkill));
+            var entry = 伊蕾娜.ElainaModSkills.SkillBalanceSystem.Entries[_state.Current.ModSkill.BalanceId];
+            _state.Current.Skill.MaxCD = (float)entry.BaseCooldown;
+            _state.Current.ModSkill.MagicPointCost = (float)entry.ManaCost;
+        }
         if (scenario == "fire-tornado")
         {
             _state = new(Fixtures.Player(typeof(FireTornadoSkill)));

@@ -344,7 +344,7 @@ async function browserTests(){
   await curveBox.fill('1:1，50：0.75');await curveBox.press('Tab');
   assert.equal(await curveBox.inputValue(),'1:1, 50:0.75');
   await page.getByRole('spinbutton',{name:'魔法飞弹整次耗蓝',exact:true}).fill('2.5');
-  await page.getByRole('spinbutton',{name:'魔法飞弹冻结积蓄',exact:true}).fill('5.6');
+  assert.equal(await page.getByRole('spinbutton',{name:'魔法飞弹冻结积蓄',exact:true}).count(),0,'Legacy buildup fields are removed');
   let saved=await stored();
   assert.deepEqual(saved.basicAttacks[0].ratioCurve,[[1,1],[50,.75]]);near(saved.basicAttacks[0].cost,2.5);
   assert.equal(await page.getByRole('button',{name:'删除普攻魔法飞弹',exact:true}).isDisabled(),true,'At least one basic attack stays');
@@ -667,6 +667,12 @@ async function browserTests(){
   await loadPayload(base);
   assert.match(await page.locator('#fileStatus').innerText(),/已读取/,'The published mod JSON loads');
   assert.equal(await page.locator('#rotationRows tr').count(),base.skills.length);
+  const duration=page.locator('[data-skill-field="durationSeconds"]');
+  assert.equal(await duration.count(),1);
+  await duration.fill('9.5');
+  assert.equal((await stored()).skills.find(r=>r.id==='prototype.Lightning').durationSeconds,9.5);
+  await duration.fill('');
+  assert.equal(Object.hasOwn((await stored()).skills.find(r=>r.id==='prototype.Lightning'),'durationSeconds'),false);
   for(const category of ['basicAttacks','skills']){
    for(const [field,value] of [['growthMode','bad'],['growthMode',null],['levelInterval',0],['levelInterval',1.5],['levelInterval',1001]]){
     const invalid=B.clone(base);invalid[category][0][field]=value;
@@ -674,12 +680,14 @@ async function browserTests(){
    }
   }
   const intervalPayload=B.clone(base);
+  intervalPayload.skills.find(r=>r.id==='prototype.Lightning').durationSeconds=7.25;
   Object.assign(intervalPayload.basicAttacks[0],{growthMode:'interval',levelInterval:10});
   Object.assign(intervalPayload.skills[0],{growthMode:'interval',levelInterval:7});
   await loadPayload(intervalPayload);
   await page.locator('#saveMod').click();
   await page.waitForFunction(()=>typeof window.testSavedText==='string');
   const intervalExport=await page.evaluate(()=>JSON.parse(window.testSavedText).configuration);
+  assert.equal(intervalExport.skills.find(r=>r.id==='prototype.Lightning').durationSeconds,7.25);
   assert.equal(intervalExport.basicAttacks[0].growthMode,'interval');assert.equal(intervalExport.basicAttacks[0].levelInterval,10);
   assert.equal(intervalExport.skills[0].growthMode,'interval');assert.equal(intervalExport.skills[0].levelInterval,7);
   for(const row of base.skills.filter(r=>Number.isFinite(r.ratio)))near(intervalExport.skills.find(r=>r.id===row.id).ratio,row.ratio);

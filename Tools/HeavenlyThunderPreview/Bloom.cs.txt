@@ -1,0 +1,139 @@
+using KL.Drawing;
+using Microsoft.Xna.Framework.Content;
+using Terraria.GameContent;
+using Terraria.Graphics;
+using Q = KL.Drawing.LayerDrawRequestSystem;
+
+sealed partial class PosePreview
+{
+    private Action<Q.DrawTargetLayer, Q.DrawTiming> flush;
+    private const Q.DrawTargetLayer Layer = Q.DrawTargetLayer.Dust;
+    private const Q.DrawTiming Timing = Q.DrawTiming.After;
+
+    // 复用本次构建的 KL.dll，直接执行游戏里的请求队列、模糊和场景合成。
+    private void BindBloom(SpriteBatch sprites, ContentManager kl)
+    {
+        Main.graphics = (GraphicsDeviceManager)Services.GetService(typeof(IGraphicsDeviceManager));
+        typeof(Game).GetField("graphicsDeviceService", Hidden).SetValue(Main.instance, Main.graphics);
+        Main.GameViewMatrix = new SpriteViewMatrix(GraphicsDevice);
+        Main.spriteBatch = sprites;
+        TextureAssets.MagicPixel = Wrap(Content.Load<Texture2D>("Images/MagicPixel"));
+        typeof(DrawHelper).GetField("bloom", Hidden).SetValue(null, kl.Load<Effect>("Bloom"));
+        typeof(DrawHelper).GetField("reColor", Hidden).SetValue(null, kl.Load<Effect>("ReColor"));
+        flush = typeof(DrawSystem).GetMethod("FlushLayerRequests", Hidden)
+            .CreateDelegate<Action<Q.DrawTargetLayer, Q.DrawTiming>>(new DrawSystem());
+    }
+
+    private void DrawThunder(ThunderRenderer renderer, ThunderBatch geometry, Matrix transform)
+    {
+        CheckHidden();
+        Main.screenWidth = GraphicsDevice.Viewport.Width;
+        Main.screenHeight = GraphicsDevice.Viewport.Height;
+        var pp = GraphicsDevice.PresentationParameters;
+        int w = pp.BackBufferWidth, h = pp.BackBufferHeight;
+        // 导出时离屏目标就是本轮的屏幕，保持 KL 采样链分辨率与目标一致。
+        try
+        {
+            pp.BackBufferWidth = Main.screenWidth;
+            pp.BackBufferHeight = Main.screenHeight;
+            renderer.Request(geometry, transform);
+            flush(Layer, Timing);
+            Check(!Q.HasBloomRequests(Layer, Timing) && !Q.HasRequests(Layer, Timing), "天雷请求残留");
+        }
+        finally
+        {
+            pp.BackBufferWidth = w;
+            pp.BackBufferHeight = h;
+        }
+    }
+
+    private void CheckBloom(ThunderRenderer renderer, ThunderBatch geometry)
+    {
+        const int w = 960, h = 540;
+        using var scene = new RenderTarget2D(GraphicsDevice, w, h);
+        var pixels = new Color[w * h];
+        var background = new Color(8, 16, 24);
+        var white = TextureAssets.MagicPixel.Value;
+        var one = new Rectangle(0, 0, 1, 1);
+        void ReadPixels(bool direct)
+        {
+            GraphicsDevice.SetRenderTarget(null);
+            if (direct) GraphicsDevice.GetBackBufferData(pixels);
+            else scene.GetData(pixels);
+        }
+
+        // 不透明暗色也要参与。旧算法会把低于 1 的纯色整片抹掉；未归一化时层数越多越亮。
+        foreach (bool direct in new[] { false, true })
+        foreach (int levels in new[] { 2, 5, 7 })
+        {
+            DrawSystem.SetBloomInfo(1, levels);
+            GraphicsDevice.SetRenderTarget(direct ? null : scene);
+            GraphicsDevice.Clear(Color.Black);
+            geometry.Begin(1);
+            Q.RequestBloom("uniform", Layer, Timing, () =>
+                Main.spriteBatch.Draw(white, scene.Bounds, one, new Color(64, 64, 64)));
+            DrawThunder(renderer, geometry, Matrix.Identity);
+            ReadPixels(direct);
+            // 64/255 与同亮度光晕滤色后约为 112/255。
+            Check(Math.Abs(pixels[270*w+480].R - 112) <= 2, $"{levels} 级均匀亮度异常，直接绘制={direct}");
+        }
+
+        foreach (bool direct in new[] { false, true })
+        foreach (bool enabled in new[] { false, true })
+        {
+            DrawSystem.SetBloomInfo(1, 5, shouldBloom: enabled);
+            GraphicsDevice.SetRenderTarget(direct ? null : scene);
+            GraphicsDevice.Clear(background);
+            Main.spriteBatch.Begin();
+            Main.spriteBatch.Draw(white, new Rectangle(200, 200, 48, 48), one, Color.White);
+            Main.spriteBatch.End();
+            geometry.Begin(1);
+            geometry.Star(new(480, 270), 30, 0, 2, .75f);
+            geometry.Flash = .25f;
+            int calls = 0;
+            Q.RequestBoundedBloom("probe", Layer, Timing, new Rectangle(40, 200, 48, 48), () =>
+            {
+                calls++;
+                Main.spriteBatch.Draw(white, new Rectangle(40, 200, 48, 48), one, new Color(0, 105, 0, 0));
+            });
+            DrawThunder(renderer, geometry, Matrix.Identity);
+            ReadPixels(direct);
+            Check(calls == 1 && pixels[270*w+480].B > 200, "天雷和同层请求各绘制一次");
+            Check(pixels[0].B > background.B && pixels[0] == pixels[^1], "全屏闪光独立于 Bloom");
+            Check((pixels[224*w+89].G > pixels[0].G) == enabled, "低亮度请求应仅在开启 Bloom 时产生光晕");
+            Check(pixels[224*w+249] == pixels[0], "请求之外的白色背景不应产生光晕");
+
+            Color flashed = pixels[0];
+            GraphicsDevice.SetRenderTarget(direct ? null : scene);
+            GraphicsDevice.Clear(background);
+            geometry.Begin(1);
+            geometry.Flash = .25f;
+            renderer.Request(geometry, Matrix.Identity);
+            Check(Q.HasRequests(Layer, Timing) && !Q.HasBloomRequests(Layer, Timing), "仅有闪光时不能触发 Bloom");
+            flush(Layer, Timing);
+            ReadPixels(direct);
+            Check(pixels[0] == flashed && pixels[270*w+480] == flashed, "无雷道时仍能单独闪光");
+        }
+        DrawSystem.SetBloomInfo(1, 5);
+
+        // 无范围请求无论先后，都应覆盖远离天雷的图元。验证局部请求不会截断同层技能。
+        foreach (bool direct in new[] { false, true })
+        foreach (bool unrestrictedFirst in new[] { false, true })
+        {
+            GraphicsDevice.SetRenderTarget(direct ? null : scene);
+            GraphicsDevice.Clear(background);
+            geometry.Begin(1);
+            geometry.Star(new(120, 270), 30, 0, 2, .75f);
+            void RequestDistantLight() => Q.RequestBloom("distant", Layer, Timing, () =>
+                Main.spriteBatch.Draw(white, new Rectangle(840, 240, 48, 48), one, new Color(0, 105, 0, 0)));
+            if (unrestrictedFirst) RequestDistantLight();
+            renderer.Request(geometry, Matrix.Identity);
+            if (!unrestrictedFirst) RequestDistantLight();
+            flush(Layer, Timing);
+            ReadPixels(direct);
+            Check(pixels[270*w+120].B > 200 && pixels[264*w+889].G > background.G, "局部和全屏请求合批时遗漏了光晕");
+            Check(pixels[0] == background && pixels[^1] == background, "混合请求改变了远处的背景");
+        }
+        Console.WriteLine("KL Bloom 通过场景与后缓冲、2/5/7 层、同层合批、开关与独立闪光检查。");
+    }
+}

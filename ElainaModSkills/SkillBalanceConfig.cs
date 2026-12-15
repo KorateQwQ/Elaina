@@ -49,7 +49,7 @@ public sealed record SkillBalanceEntry(string Id, string Name, SkillBalanceKind 
     double BaseCooldown, int HitCount, int UnlockLevel = 1, int LevelsPerPhase = 1, int UnlockStageCap = 5, double DpsRatio = 0, double ConversionRate = 0, double OccupySeconds = 0, double CdDamageRatio = 1,
     IReadOnlyList<(int Level, double Ratio)> RatioCurve = null, int MaxCharges = 1, int InitialCharges = 1, SkillGrowthMode GrowthMode = SkillGrowthMode.Phase, int LevelInterval = 5, int MaxLevel = 0, FlightBalance Flight = null, bool UsesDpsRatio = false, int GrowthStartLevel = 0, double ManaCostMaxPercent = 0,
     int EnergyCost = 0, double EnergyEfficiency = 1, int FixedEnergyBudget = 0,
-    SkillBalanceEntry BasicShotSource = null, double ShotMultiplier = 1)
+    SkillBalanceEntry BasicShotSource = null, double ShotMultiplier = 1, double? DurationSeconds = null)
 {
     public int EnergyBudget => FixedEnergyBudget > 0 ? FixedEnergyBudget : EnergyCost;
 
@@ -172,7 +172,8 @@ public sealed class SkillBalanceConfig
                 ManaCostMaxPercent: OptionalNumber(row, "costPercent", 0, 100, 0),
                 EnergyCost: OptionalInteger(row, "energyCost", 0, 8, 0), EnergyEfficiency: OptionalNumber(row, "energyEfficiency", 0, 200, 1),
                 FixedEnergyBudget: OptionalInteger(row, "energyBudget", 0, 8, 0),
-                BasicShotSource: source, ShotMultiplier: source == null ? 1 : Number(row, "shotMultiplier", 0, 5)));
+                BasicShotSource: source, ShotMultiplier: source == null ? 1 : Number(row, "shotMultiplier", 0, 5),
+                DurationSeconds: row.TryGetProperty("durationSeconds", out _) ? Number(row, "durationSeconds", 1, 600) : null));
         }
         return new(rate, phaseSize, reference, occupyRatio, skills, ReadLoadouts(c));
     }

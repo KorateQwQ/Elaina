@@ -1,0 +1,360 @@
+global using Microsoft.Xna.Framework;
+global using Microsoft.Xna.Framework.Graphics;
+global using Terraria;
+global using Terraria.ModLoader;
+global using KL.Drawing.PlayerPoses;
+global using 伊蕾娜.ElainaModSkills.Skills.Lightning;
+global using static 伊蕾娜.ElainaModSkills.Skills.Lightning.ThunderRules;
+using System.Reflection;
+using System.Runtime.CompilerServices;
+using KL.ActionsSystem;
+using KL.DamageSystem.ElementalDamageClass;
+using KL.SkillSystem;
+using MonoMod.RuntimeDetour;
+using 伊蕾娜.ElainaAttribute;
+using 伊蕾娜.ElainaModSkills.Skills.AshenWitch;
+using ReLogic.Content;
+using SDL2;
+using Terraria.DataStructures;
+using Terraria.GameContent;
+using Terraria.Graphics.Light;
+using Terraria.ID;
+using Terraria.Utilities;
+using 伊蕾娜;
+using 伊蕾娜.ElainaActions;
+using 伊蕾娜.ElainaModAlchemy.Gameplay;
+using 伊蕾娜.ElainaModSkills;
+using 伊蕾娜.Items.accessories;
+using 伊蕾娜.Items.Armors.新版身体;
+using 伊蕾娜.System;
+
+Terraria.Program.SavePath = Path.GetTempPath();
+using var host = new PosePreview(args[0], args[1], args[2]);
+host.RunOneFrame();
+if (!host.Exported) throw new InvalidOperationException("天雷未完成导帧");
+
+sealed partial class PosePreview : Game
+{
+    const BindingFlags Hidden = BindingFlags.Instance | BindingFlags.Static | BindingFlags.NonPublic | BindingFlags.Public;
+    readonly string repo, output;
+    readonly ElainaNewBodyLayer bodyLayer = new();
+    readonly ElainaHatLayer hatLayer = new();
+    readonly ElainaDrawAlignment alignment = new();
+    readonly ActionModPlayer actions = new();
+    Player player;
+    int passed;
+    int ticks;
+    public bool Exported { get; private set; }
+
+    internal PosePreview(string root, string destination, string tml)
+    {
+        repo = root;
+        output = destination;
+        Content.RootDirectory = Path.GetFullPath(Path.Combine(tml, "../Terraria/Content"));
+        _ = new GraphicsDeviceManager(this) { GraphicsProfile = GraphicsProfile.HiDef, PreferredBackBufferWidth = 960,
+            PreferredBackBufferHeight = 540, SynchronizeWithVerticalRetrace = false };
+        SDL.SDL_HideWindow(Window.Handle);
+        IsFixedTimeStep = false;
+        CheckHidden();
+    }
+    void Check(bool condition, string name)
+    {
+        if (!condition) throw new InvalidOperationException(name);
+        passed++;
+    }
+    void CheckHidden()
+    {
+        var flags = (SDL.SDL_WindowFlags)SDL.SDL_GetWindowFlags(Window.Handle);
+        Check(flags.HasFlag(SDL.SDL_WindowFlags.SDL_WINDOW_HIDDEN) && !flags.HasFlag(SDL.SDL_WindowFlags.SDL_WINDOW_SHOWN), "窗口意外显示");
+    }
+    static PlayerPoseSystem StartPoseSystem()
+    {
+        var system = new PlayerPoseSystem();
+        system.Load();
+        PlayerPoseSystem.RegisterArmProfile(1, PlayerPoseProfile.Default);
+        return system;
+    }
+    PlayerDrawSet Prepare()
+    {
+        var result = new PlayerDrawSet();
+        result.BoringSetup(player, new(), new(), new(), player.position, 0, 0, Vector2.Zero);
+        return result;
+    }
+    Texture2D Png(string path)
+    {
+        using var file = File.OpenRead(Path.Combine(repo, path + ".png"));
+        return Texture2D.FromStream(GraphicsDevice, file);
+    }
+    Asset<Texture2D> Asset(string path) => Wrap(Png(path));
+    Asset<Texture2D> Wrap(Texture2D texture)
+    {
+        var asset = (Asset<Texture2D>)Activator.CreateInstance(typeof(Asset<Texture2D>), Hidden, null, new object[] { "fixture" }, null);
+        typeof(Asset<Texture2D>).GetMethod("SubmitLoadedContent", Hidden).Invoke(asset, [texture, null]);
+        return asset;
+    }
+    static void Bind(ModType content, object entity) => content.GetType().GetProperty("Entity", Hidden).SetValue(content, entity);
+    protected override void LoadContent()
+    {
+        CheckHidden();
+        Main.instance = (Main)RuntimeHelpers.GetUninitializedObject(typeof(Main));
+        Main.myPlayer = 0;
+        Main.gameMenu = Main.dedServ = false;
+        Main.rand = new UnifiedRandom(227);
+        Main.maxTilesX = 256;
+        Main.maxTilesY = 180;
+        Main.tile = (Tilemap)Activator.CreateInstance(typeof(Tilemap), Hidden, null, [(ushort)Main.maxTilesX, (ushort)Main.maxTilesY], null);
+        Main.tileSolid[TileID.Stone] = true;
+        typeof(Lighting).GetField("_activeEngine", Hidden).SetValue(null, new FlatLight());
+        Main.player[0] = player = new Player { active = true, direction = 1, gravDir = 1, legs = 1, wearsRobe = true, whoAmI = 0, lastVisualizedSelectedItem = new Item() };
+        ModPlayer[] mods = [new ElainaModplayer { Elaina = true, hat = true }, new ElainaOutfitPlayer(), new AlchemyBrewingPlayer(), actions,
+            new ElainaAttributeModPlayer(), new ElainaSkillModPlayer(), new ChargePointPlayer()];
+        for (ushort i = 0; i < mods.Length; i++)
+        {
+            Bind(mods[i], player);
+            typeof(ModPlayer).GetProperty("Index", Hidden).SetValue(mods[i], i);
+            ContentInstance.Register(mods[i]);
+        }
+        typeof(Player).GetField("modPlayers", Hidden).SetValue(player, mods);
+        foreach (var part in new[] { ("ElainaBodyTexture", "身体部分"), ("ElainaSittingBodyTexture", "坐姿"),
+            ("ElainaFrontHandTexture", "Elaina_FrontHand_Running"), ("ElainaBackHandTexture", "Elaina_BackHand_Running") })
+            typeof(ElainaNewBodyLayer).GetField(part.Item1, Hidden).SetValue(null, Asset("Items/Armors/新版身体/" + part.Item2));
+        typeof(ElainaHatLayer).GetField("ElainaHatTexture", Hidden).SetValue(hatLayer, Asset("Items/accessories/ElainHatFrame"));
+        typeof(ElainaAction).GetField("wandTex", Hidden).SetValue(null, Png("Items/魔杖"));
+        TextureAssets.ArmorLeg[1] = Asset("Items/Armors/新版身体/Elaina2legs");
+        TextureAssets.ArmorHead[1] = Asset("Items/Armors/新版身体/Elaina2head");
+        TextureAssets.ArmorBodyComposite[1] = TextureAssets.ArmorBody[1] = Asset("Items/Armors/新版身体/Elaina2body");
+        TextureAssets.PlayerHair[0] = Wrap(Content.Load<Texture2D>("Images/Player_Hair_1"));
+        TextureAssets.PlayerHairAlt[0] = Wrap(Content.Load<Texture2D>("Images/Player_HairAlt_1"));
+        ArmorIDs.Head.Sets.DrawHead[1] = false;
+        ArmorIDs.Head.Sets.DrawFullHair[1] = ArmorIDs.Head.Sets.DrawHatHair[1] = false;
+        ArmorIDs.Body.Sets.HidesTopSkin[1] = ArmorIDs.Body.Sets.HidesArms[1] = true;
+        ArmorIDs.Legs.Sets.HidesBottomSkin[1] = true;
+        var prototype = new HeavenlyThunder();
+        Bind(prototype, new Projectile());
+        ContentInstance.Register(prototype);
+        var strike = new ThunderStrike();
+        Bind(strike, new Projectile { type = 1 });
+        ContentInstance.Register(strike);
+        ContentInstance.Register(new ThunderDamage());
+        AnimActionRegistry.Register(typeof(Action_Lightning));
+        ((global::System.Collections.IDictionary)typeof(KL.KL).GetField("NetInstance", Hidden).GetValue(null))[typeof(ActionModPlayer).FullName] = actions;
+        var store = (SkillBalanceFileStore)typeof(SkillBalanceSystem).GetField("store", Hidden).GetValue(null);
+        store.Apply(File.ReadAllText(Path.Combine(repo, SkillBalanceConfig.ResourcePath)));
+        var skill = new LightningSkill();
+        skill.Initialize();
+        var entry = store.Current.Skills["prototype.Lightning"];
+        Check(skill.MaxCD == entry.BaseCooldown && skill.MagicPointCost == entry.ManaCost && skill.ChargePointCost == entry.EnergyCost, "天雷配置映射");
+        ticks = CastTicks(entry.OccupySeconds);
+        Check(StrikeDamage(1000) == 50 && StrikeDamage(0) == 0, "伤害倍率");
+        Console.WriteLine($"施法 {ticks} 帧，雷暴 {DurationTicks} 帧，魔力 {skill.MagicPointCost}，CD {skill.MaxCD} 秒");
+    }
+
+    private static Action_Lightning NewAction(int duration) => (Action_Lightning)Activator.CreateInstance(typeof(Action_Lightning),
+        Hidden, null, [duration, StrikeDamage(1000), DurationTicks], null);
+    private static T Read<T>(object instance, string property) => (T)instance.GetType().GetProperty(property, Hidden).GetValue(instance);
+    void BeginAction(Action_Lightning action, int side) => typeof(ActionModPlayer).GetMethod("StartActionLocal", Hidden)
+        .Invoke(actions, [action, true, side > 0 ? 0f : MathHelper.Pi, 1]);
+    void CheckTiming()
+    {
+        var random = new Random(75);
+        int strikes = 0;
+        var gaps = new HashSet<int>();
+        for (int trial = 0; trial < 4096; trial++)
+        {
+            for (int i = FirstStrikeTicks; i < DurationTicks;)
+            {
+                strikes++;
+                int gap = Interval(random.NextSingle());
+                gaps.Add(gap);
+                i += gap;
+            }
+        }
+        float rate = strikes * 120f / (4096 * DurationTicks);
+        Console.WriteLine($"4096 次雷暴，每 2 秒 {rate:0.000} 道，间隔 {gaps.Min()}–{gaps.Max()} 帧");
+        Check(rate is > 2 and < 3 && gaps.Count > 20, "随机频率");
+        Check(Darkness(0, 15) == 0 && Darkness(.6f, 14) == 1 && Darkness(15, 0) == 0, "天色先暗后亮");
+        foreach (int side in new[] { -1, 1 })
+        {
+            int fired = 0;
+            var action = NewAction(ticks);
+            action.PreNodeUpdateListener = (_, node, frame, _) =>
+            {
+                Check(frame == new ThunderPose(ticks).Burst && node is ShootActionNode, "炸星帧");
+                fired++;
+                return false; // 屏蔽弹幕生成，验证角色不会等待网络或弹幕进度。
+            };
+            BeginAction(action, side);
+            var update = typeof(ActionModPlayer).GetMethod("UpdateCurrentAction", Hidden);
+            for (int i = 0; i < ticks; i++)
+            {
+                update.Invoke(actions, null);
+                Check(actions.HasAction && player.direction == side && player.compositeFrontArm.enabled, "单手固定时长");
+                if (i == ticks / 2)
+                {
+                    var delta = Read<Vector2>(action, "Tip") - player.MountedCenter;
+                    Check(side * delta.X > 0 && -delta.Y > Math.Abs(delta.X) * 2, "杖尖偏上");
+                }
+            }
+            update.Invoke(actions, null);
+            Check(!actions.HasAction && fired == 1, "阻断弹幕后独立收招");
+        }
+    }
+
+    void CheckSkill()
+    {
+        var skills = player.GetModPlayer<ElainaSkillModPlayer>();
+        var witch = Skill.NewSkill(typeof(AshenWitchSkill));
+        witch.ModSkill.BasicStatus = Skill.SKillBasicStatus.UnLock;
+        witch.ModSkill.IsEnabled = true;
+        skills.UnlockedSkill[nameof(AshenWitchSkill)] = witch;
+        var skill = Skill.NewSkill(typeof(LightningSkill));
+        skill.Level = 18;
+        skill.ModSkill.BasicStatus = Skill.SKillBasicStatus.UnLock;
+        skills.UnlockedSkill[nameof(LightningSkill)] = skill;
+        skills.ActiveSkill.Add(skill);
+        player.statManaMax2 = 1000;
+        player.position = new(1900, 1500);
+        var magic = player.GetModPlayer<ElainaAttributeModPlayer>();
+        magic.Initialize();
+        player.GetModPlayer<ChargePointPlayer>().Initialize();
+        magic.Attributes.SetBase(ElainaMagicAttributes.MagicPoint, magic.MaxMagicPoint);
+        float before = magic.MagicPoint;
+        var lightning = (LightningSkill)skill.ModSkill;
+        int damage = StrikeDamage(SkillBalanceSystem.GetPlayerDamage(player, "prototype.Lightning", skill.Level, ModContent.GetInstance<ThunderDamage>(), 1));
+        Check(lightning.CanUseSkill(), "天雷可施放");
+        skills.UseSkill(0);
+        Check(actions.CurrentAnimAction is Action_Lightning && skill.Stack == 0 && skill.CurrentCD > 0, "实际施法占用及冷却");
+        Check(before - magic.MagicPoint == lightning.MagicPointCost, "一次扣魔");
+        // 只修改隔离宿主的内存配置。出手节点必须保留起手时的快照。
+        int originalDuration = DurationTicks;
+        var store = (SkillBalanceFileStore)typeof(SkillBalanceSystem).GetField("store", Hidden).GetValue(null);
+        string json = File.ReadAllText(Path.Combine(repo, SkillBalanceConfig.ResourcePath));
+        var variant = global::System.Text.Json.Nodes.JsonNode.Parse(json);
+        var row = variant["configuration"]["skills"].AsArray().Single(s => (string)s["id"] == ConfigId);
+        row["durationSeconds"] = 9.5;
+        store.Apply(variant.ToJsonString());
+        Check(DurationTicks == 570, "数值表改持续时间");
+        var shot = actions.CurrentAnimAction.Nodes.Single();
+        var configure = (Action<Projectile>)typeof(ShootActionNode).GetField("configureProjectile", Hidden).GetValue(shot);
+        int savedDamage = (int)typeof(ShootActionNode).GetField("damage", Hidden).GetValue(shot);
+        Check(savedDamage == damage && damage > 0, "装备后伤害仅乘一次倍率");
+        actions.InterruptCurrentAction();
+        Main.dedServ = true;
+        var storm = new HeavenlyThunder();
+        var projectile = new Projectile { owner = 0, active = true, damage = savedDamage, Center = player.Center };
+        Bind(storm, projectile);
+        configure(projectile);
+        Check(projectile.ai[0] == originalDuration, "施法途中改配置不改变快照");
+        var nextShot = NewAction(ticks).Nodes.Single();
+        var next = new Projectile();
+        ((Action<Projectile>)typeof(ShootActionNode).GetField("configureProjectile", Hidden).GetValue(nextShot))(next);
+        Check(next.ai[0] == 570, "下一次施法热读取");
+        store.Apply(json);
+        storm.OnSpawn_AllClient();
+        Check(projectile.timeLeft == DurationTicks, "同步持续时间");
+        var arrivals = new List<int>();
+        using var spawn = new Hook(typeof(Projectile).GetMethod("NewProjectile", Hidden, null,
+            [typeof(IEntitySource),typeof(Vector2),typeof(Vector2),typeof(int),typeof(int),typeof(float),typeof(int),typeof(float),typeof(float),typeof(float)],null),
+            (Func<IEntitySource,Vector2,Vector2,int,int,float,int,float,float,float,int>)((_,position,_,_,value,_,owner,seed,top,life) =>
+            {
+                int elapsed = DurationTicks - projectile.timeLeft;
+                arrivals.Add(elapsed + DescentTicks);
+                Check(value == damage && owner == 0 && seed > 0 && life + elapsed <= DurationTicks, "落雷伤害、归属和收尾");
+                Check(Math.Abs(position.X - player.Center.X) <= HorizontalReach && top < position.Y, "落点跟随施法者");
+                return 0;
+            }));
+        for (; projectile.timeLeft > 0; projectile.timeLeft--)
+        {
+            player.position.X += .5f;
+            storm.AI();
+            Check(storm.CanDamage() == false, "雷暴本身无接触伤害");
+        }
+        Check(arrivals.Count > 1 && arrivals[0] == FirstStrikeTicks && arrivals[^1] < DurationTicks, "首尾雷击时点");
+        int count = arrivals.Count;
+        Main.myPlayer = 255;
+        Main.netMode = NetmodeID.Server;
+        projectile.ai[1] = DurationTicks / 2;
+        storm.OnSpawn_AllClient();
+        Check(projectile.timeLeft == DurationTicks / 2, "晚加入时只剩半程");
+        for (; projectile.timeLeft > 0; projectile.timeLeft--) storm.AI();
+        Check(arrivals.Count == count, "服务端不重复生成落雷");
+        Main.myPlayer = 0;
+        Main.netMode = NetmodeID.SinglePlayer;
+        Main.dedServ = false;
+        Console.WriteLine($"技能等级 {skill.Level}，每道雷 {damage} 伤害，本轮接地帧 {string.Join(',', arrivals)}");
+    }
+
+    void CheckTerrain()
+    {
+        Tile tile = Main.tile[100, 70];
+        foreach (int kind in new[] { LiquidID.Water, LiquidID.Honey, LiquidID.Lava, LiquidID.Shimmer })
+        foreach (byte amount in new byte[] { 1, 64, 128, 255 })
+        {
+            tile.LiquidType = kind;
+            tile.LiquidAmount = amount;
+            float y = 1136 - 16f * amount / 255f;
+            Check(MathF.Abs(ThunderTerrain.Surface(1608, 160, 1500) - y) < .001f, "液面高度");
+            Vector2 b = new(1618, 1140);
+            Check(ThunderTerrain.ClipLiquid(new(1594, 1112), ref b) && MathF.Abs(b.Y - y) < .001f, "斜线穿薄液体");
+            var bolt = ThunderBolt.Rent(611, new Vector2(1608, y), 160, true);
+            Check(!bolt.Hits(new Rectangle(1602, (int)MathF.Ceiling(y), 12, 21)), "水下目标");
+            Check(bolt.Hits(new Rectangle(1600, (int)y - 12, 16, 27)), "露出液面的目标");
+            bolt.Return();
+        }
+        var edgeBolt = ThunderBolt.Rent(1107, new(1630, 1152), 160, true);
+        Check(!edgeBolt.Hits(new Rectangle(1600, 1122, 16, 21)), "不能跨过贴岸目标的开区间右边缘命中水下");
+        edgeBolt.Return();
+        tile.LiquidAmount = 0;
+        tile.HasTile = true;
+        tile.TileType = TileID.Stone;
+        tile.IsHalfBlock = true;
+        Check(ThunderTerrain.Surface(1608, 500, 1600) == 1128, "半砖");
+        tile.ClearEverything();
+        var incoming = ThunderBolt.Rent(78471, new(1700, 1490), 150, true);
+        for (int i = 0; i < Main.maxTilesX; i++) Main.tile[i, 69].LiquidAmount = 127;
+        incoming.RefreshContact(true);
+        Check(MathF.Abs(incoming.End.Y - (1120 - 127 * 16f / 255)) < .01f, "先导期间流入的液体");
+        incoming.Return();
+        for (int i = 0; i < Main.maxTilesX; i++) Main.tile[i, 69].LiquidAmount = 0;
+        Main.dedServ = true;
+        var strike = new ThunderStrike();
+        var projectile = new Projectile { active = true, owner = 0, damage = 50, Center = new(1700, 1490) };
+        Bind(strike, projectile);
+        projectile.ai[0] = 73411;
+        projectile.ai[1] = 150;
+        projectile.ai[2] = StrikeLifetime;
+        strike.OnSpawn_AllClient();
+        for (int i = 0; i < StrikeLifetime; i++)
+        {
+            strike.AI();
+            Check((strike.CanDamage() != false) == (i == DescentTicks), "每道雷仅接地帧伤害");
+        }
+        strike.OnKill(0);
+        Main.dedServ = false;
+    }
+
+    protected override void Draw(GameTime time)
+    {
+        if (Exported) return;
+        CheckHidden();
+        using var batch = new SpriteBatch(GraphicsDevice);
+        CheckTiming();
+        CheckTerrain();
+        CheckSkill();
+        CheckRunningAttack(batch);
+        Frames(batch);
+        CheckHidden();
+        Console.WriteLine($"PASS {passed} checks. {output}");
+        Exported = true;
+        Exit();
+    }
+}
+
+sealed class FlatLight : ILightingEngine
+{
+    public void Rebuild() { }
+    public void AddLight(int x, int y, Vector3 color) { }
+    public void ProcessArea(Rectangle area) { }
+    public Vector3 GetColor(int x, int y) => Vector3.One;
+    public void Clear() { }
+}

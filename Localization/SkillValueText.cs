@@ -12,6 +12,7 @@ public enum SkillValueKind
     Magic,
     Heal,
     Wind,
+    Lightning,
 }
 
 /// <summary>
@@ -26,6 +27,7 @@ internal static class SkillValueText
         SkillValueKind.Ice => "B5F1FF",
         SkillValueKind.Water => "5FA2FF",
         SkillValueKind.Wind => "6BFAE8",
+        SkillValueKind.Lightning => "FFCF49",
         SkillValueKind.Magic => "D9B8FF",
         SkillValueKind.Heal => "8CEB6E",
         _ => throw new ArgumentOutOfRangeException(nameof(kind), kind, null),

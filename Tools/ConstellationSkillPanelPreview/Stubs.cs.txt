@@ -365,13 +365,14 @@ namespace 伊蕾娜.ElainaModSkills
     public abstract partial class ElainaSkill : ModSkill
     {
         protected string SkillTexturePath => Fixtures.Icon(GetType().Name);
-        public int ChargePointCost => SkillBalanceSystem.TryGetSkill(GetType().Name, out var entry) ? entry.EnergyCost : 0;
+        protected internal virtual string BalanceId => GetType().Name;
+        public int ChargePointCost => SkillBalanceSystem.TryGetSkill(BalanceId, out var entry) ? entry.EnergyCost : 0;
         public float MagicPointCost = 3;
         protected virtual object[] SkillDescriptionArgs => [];
         protected int GetConfiguredDamage(int skillLevel, int? hitCount = null)
         {
             var config = SkillBalanceSystem.Config;
-            var entry = config.Skills[GetType().Name];
+            var entry = config.Skills[BalanceId];
             int node = config.GetSkillCharacterLevel(entry, skillLevel);
             return SkillBalanceConfig.ToHitDamage(config.GetSkillDamage(KL.Utils.KLDpsHelper.GetLevelDps(node), entry, node), hitCount ?? entry.HitCount);
         }
@@ -436,6 +437,14 @@ internal static class SkillBalanceConfigForPreview
     }
 }
 [SkillUIInfo(State = 4, Pixels = 400)] public class WaterLaserSKill : 伊蕾娜.ElainaModSkills.ElainaSkill { protected override object[] SkillDescriptionArgs => [10f / 60f, 伊蕾娜.Localization.SkillValueText.Damage(96, 伊蕾娜.Localization.SkillValueKind.Water), 伊蕾娜.ElainaModSkills.SkillHitBalance.WaterStreamSplashDamageMultiplier * 100f, 1.25f, 伊蕾娜.ElainaModSkills.SkillHitBalance.WaterStreamBuildup, (伊蕾娜.ElainaModSkills.SkillHitBalance.WaterStreamBurningDamageMultiplier - 1f) * 100f]; }
+[SkillUIInfo(State = 18, Pixels = 740)] public sealed class LightningSkill : ElainaSkill
+{
+    protected internal override string BalanceId => 伊蕾娜.ElainaModSkills.Skills.Lightning.ThunderRules.ConfigId;
+    protected override object[] SkillDescriptionArgs =>
+        [伊蕾娜.ElainaModSkills.Skills.Lightning.ThunderRules.DurationTicks / 60f,
+            SkillValueText.Damage(伊蕾娜.ElainaModSkills.Skills.Lightning.ThunderRules.StrikeDamage(
+                GetConfiguredDamage(Math.Max(1, Level), hitCount: 1)), SkillValueKind.Lightning)];
+}
 [SkillUIInfo(State = 8, Pixels = 300)] public class FireTornadoSkill : 伊蕾娜.ElainaModSkills.ElainaSkill
 {
     protected override object[] SkillDescriptionArgs

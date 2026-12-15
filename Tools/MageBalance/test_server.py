@@ -76,6 +76,15 @@ class BasicDesignTests(unittest.TestCase):
                 with self.assertRaises(ValueError):
                     server.validate_payload(bad)
 
+    def test_thunder_duration(self):
+        row = next(r for r in self.c['skills'] if r['id'] == 'prototype.Lightning')
+        row['durationSeconds'] = 9.5
+        server.validate_payload(self.payload)
+        for value in (0, 601, '15'):
+            with self.subTest(value=value), self.assertRaises(ValueError):
+                row['durationSeconds'] = value
+                server.validate_payload(self.payload)
+
     def test_energy_budget_round_trip_and_bounds(self):
         row = next(r for r in self.c['skills'] if r['id'] == 'FireBurstSkill')
         row.update(energyCost=0, energyBudget=6, energyEfficiency=.75)

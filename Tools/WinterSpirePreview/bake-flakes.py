@@ -3,6 +3,7 @@
 import base64
 from io import BytesIO
 from pathlib import Path
+from random import Random
 import re
 
 import numpy as np
@@ -14,6 +15,7 @@ MODS = HERE.parents[2]
 KL = MODS / 'KL/Dusts/Stone'
 HOMURA = MODS / 'Homura/Projectiles/反舰导弹/石块'
 TILE, COLUMNS = 96, 4
+GROUP_TILE = 2 * TILE
 
 
 def grid(path, nx, ny):
@@ -27,7 +29,7 @@ def pieces():
     yield from grid(KL / 'sto_0674.png', 4, 2)
     yield from grid(HOMURA / '石块.png', 2, 2)
     yield from grid(KL / 'IceStone.png', 2, 2)
-    # 两个工程共用的散点图，取四块较完整的单片，避免整群一起转动。
+    # 取四块较完整的单片，单片和九片组共用这些轮廓。
     group = Image.open(KL / '石块群.png').getchannel('A')
     for box in [(148, 186, 183, 240), (188, 33, 209, 64), (116, 112, 139, 140), (220, 180, 244, 198)]:
         yield group.crop(box)
@@ -38,7 +40,7 @@ def pieces():
 
 def distance(mask):
     # 分两轴取到最近像素的欧氏距离；只需要最终像素中心的值。
-    coords = np.arange(TILE * 2, dtype=np.float32)
+    coords = np.arange(mask.shape[0], dtype=np.float32)
     square = (coords[:, None] - (coords[None, ::2] + .5)) ** 2
     field = np.where(mask, np.float32(0), np.float32(1e6))
     for _ in range(2):
@@ -64,12 +66,42 @@ def bake(alpha):
     return Image.fromarray(np.rint(np.clip(.5 + signed, 0, 1) * 255).astype('uint8'))
 
 
+def bake_group(tiles, rng):
+    # 每格一片，长短错开。留出采样边距，整组投影时不露出规则行列。
+    side = GROUP_TILE // 3
+    group = Image.new('L', (GROUP_TILE, GROUP_TILE))
+    lengths = [21, 23, 25, 27, 29, 32, 36, 40, 46]
+    rng.shuffle(lengths)
+    for i, tile in enumerate(rng.sample(tiles, 9)):
+        length = lengths[i] * 2
+        width = round(length * rng.uniform(.32, .78))
+        pad = TILE // 6
+        piece = tile.crop((pad, pad, TILE - pad, TILE - pad)).resize((width, length), Image.Resampling.BICUBIC)
+        piece = piece.rotate(rng.uniform(0, 360), Image.Resampling.BICUBIC, expand=True)
+        piece = piece.crop(piece.point(lambda a: 255 if a >= 128 else 0).getbbox())
+        cell = Image.new('L', (side * 2, side * 2))
+        x = rng.randint(12, cell.width - piece.width - 12)
+        y = rng.randint(12, cell.height - piece.height - 12)
+        cell.paste(piece, (x, y))
+        inside = np.asarray(cell) >= 128
+        signed = (distance(~inside) - distance(inside)) / length
+        if not (signed > 0).any() or max(signed[[0, -1], :].max(), signed[:, [0, -1]].max()) >= -.12:
+            raise ValueError(f'九片组第 {i + 1} 格轮廓缺失或抗锯齿边距不足')
+        field = Image.fromarray(np.rint(np.clip(.5 + signed, 0, 1) * 255).astype('uint8'))
+        group.paste(field, (i % 3 * side, i // 3 * side))
+    return group
+
+
 def main():
-    atlas = Image.new('L', (COLUMNS * TILE, 6 * TILE))
+    atlas = Image.new('L', (COLUMNS * TILE, 6 * TILE + 3 * GROUP_TILE))
     masks = list(pieces())
     assert len(masks) == 24
-    for i, mask in enumerate(masks):
-        atlas.paste(bake(mask), (i % COLUMNS * TILE, i // COLUMNS * TILE))
+    tiles = [bake(mask) for mask in masks]
+    for i, tile in enumerate(tiles):
+        atlas.paste(tile, (i % COLUMNS * TILE, i // COLUMNS * TILE))
+    rng = Random(36917)
+    for i in range(6):
+        atlas.paste(bake_group(tiles, rng), (i % 2 * GROUP_TILE, 6 * TILE + i // 2 * GROUP_TILE))
     stream = BytesIO()
     atlas.save(stream, format='PNG', optimize=True)
     payload = base64.b64encode(stream.getvalue()).decode('ascii')
@@ -82,7 +114,7 @@ def main():
         raise ValueError('预览页需要唯一的 flakeAtlas')
     if source != output:
         page.write_bytes(output.encode('utf-8'))
-    print(f'{len(masks)} 种轮廓，图集 {atlas.size}，内嵌 PNG {stream.tell()} 字节')
+    print(f'{len(masks)} 种轮廓、6 组九片碎冰，图集 {atlas.size}，内嵌 PNG {stream.tell()} 字节')
 
 
 if __name__ == '__main__':

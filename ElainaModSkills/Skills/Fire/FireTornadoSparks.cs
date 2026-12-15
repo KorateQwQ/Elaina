@@ -104,7 +104,7 @@ public static class FireTornadoSparks
         if (alpha <= 0.01f)
             return;
 
-        // 乘上较高的 HDR 倍率后核心截断为偏黄，溢出部分经 Bloom 保留橙色；变暗时自然退为橙红
+        // 火星本体保留两档色温，FireTornadoPalette 在绘制时为两者补上红色光晕。
         Color color = spark.Hot ? new Color(1f, 0.6f, 0.25f) : new Color(1f, 0.38f, 0.08f);
         float thickness = spark.Size * (0.8f + 0.2f * near) * scale;
         batch.Draw(dot, anchor + position * scale, null, color * alpha, MathF.Atan2(motion.Y, motion.X),

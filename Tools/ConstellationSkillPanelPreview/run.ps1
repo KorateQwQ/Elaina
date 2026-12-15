@@ -2,6 +2,7 @@ param(
     [ValidateSet('zh-Hans','en-US')][string]$Culture = 'zh-Hans',
     [switch]$LocalizationOnly,
     [switch]$FireOnly,
+    [switch]$ThunderOnly,
     [switch]$DetailSectionsOnly,
     [switch]$IceWaterOnly,
     [switch]$ResolutionOnly,
@@ -124,6 +125,7 @@ $null = Add-Item 'Compile' "$repo/ElainaModSkills/Skills/Heal/HealSkill.Values.c
 $null = Add-Item 'Compile' "$repo/ElainaModSkills/Skills/Alchemy/AlchemySkill.Values.cs"
 $null = Add-Item 'Compile' "$repo/ElainaModAlchemy/Gameplay/AlchemyEfficiency.cs"
 $null = Add-Item 'Compile' "$repo/ElainaModSkills/SkillHitBalance.cs"
+$null = Add-Item 'Compile' "$repo/ElainaModSkills/Skills/Lightning/ThunderRules.cs"
 $null = Add-Item 'Compile' "$repo/../KL/DamageSystem/ElementalStatusRules.Balance.cs"
 $null = Add-Item 'Compile' "$repo/ElainaModSkills/SkillBalanceConfig.cs"
 $null = Add-Item 'Compile' "$repo/../KL/Utils/KLDpsHelper.cs"
@@ -153,6 +155,7 @@ $project.Save((Join-Path $out 'Preview.csproj'))
 $previewArgs = @($repo, (Join-Path $Tml '../Terraria/Content'), $Culture, "--tml=$Tml")
 if ($LocalizationOnly) { $previewArgs += '--localization-only' }
 if ($FireOnly) { $previewArgs += '--fire-only' }
+if ($ThunderOnly) { $previewArgs += '--thunder-only' }
 if ($DetailSectionsOnly) { $previewArgs += '--detail-sections-only' }
 if ($IceWaterOnly) { $previewArgs += '--ice-water-only' }
 if ($ResolutionOnly) { $previewArgs += '--resolution-only' }

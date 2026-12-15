@@ -158,7 +158,7 @@ internal sealed class ConstellationState
         foreach (var node in Skills)
         {
             // MaxLevel is clamped to at least 1, so it cannot tell whether the first level is available.
-            if (SkillBalanceSystem.TryGetSkill(node.ModSkill.GetType().Name, out var entry)
+            if (SkillBalanceSystem.TryGetSkill(node.ModSkill.BalanceId, out var entry)
                 && (characterLevelCap < entry.UnlockStageCap || characterLevel < entry.UnlockLevel))
                 continue;
 

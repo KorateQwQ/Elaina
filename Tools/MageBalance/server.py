@@ -187,6 +187,8 @@ def validate_payload(payload):
                 number(row, field, 0, 8, True)
         if "energyEfficiency" in row:
             number(row, "energyEfficiency", 0, 200)
+        if "durationSeconds" in row:
+            number(row, "durationSeconds", 1, 600)
         number(row, "cost", 0, 10000)
         if "costPercent" not in row:
             row["costPercent"] = 0

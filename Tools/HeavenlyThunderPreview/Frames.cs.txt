@@ -1,0 +1,198 @@
+using KL.ActionsSystem;
+using Microsoft.Xna.Framework.Content;
+using ReLogic.Content;
+using Terraria.DataStructures;
+using Terraria.GameContent;
+using 伊蕾娜;
+using 伊蕾娜.ElainaActions;
+using 伊蕾娜.Items.Armors.新版身体;
+
+sealed partial class PosePreview
+{
+    private void Save(RenderTarget2D image, string name)
+    {
+        CheckHidden();
+        GraphicsDevice.SetRenderTarget(null);
+        using var file = File.Create(Path.Combine(output, name + ".png"));
+        image.SaveAsPng(file, image.Width, image.Height);
+    }
+
+    // 链接真实模组动作与持杖绘制，发射节点由夹具拦下，弹幕时间另行驱动。
+    private Vector2 Pose(SpriteBatch batch, Action_Lightning action, int frame, int row, Vector2 position)
+    {
+        player.position = position;
+        player.velocity = row == 0 ? Vector2.Zero : new Vector2(7 * player.direction, 0);
+        player.itemAnimation = ticks - frame;
+        player.SetCompositeArmBack(false, Player.CompositeArmStretchAmount.Full, 0);
+        for (int i = 0; i < 2; i++)
+        {
+            player.legFrame = new(0, row * 56, 40, 56);
+            player.bodyFrame = new(0, 3 * 56, 40, 56);
+            player.GetModPlayer<ElainaModplayer>().判定动作状态();
+        }
+        action.Update(actions, frame, action.GetProgress(frame));
+        var draw = Prepare();
+        alignment.ModifyDrawInfo(ref draw);
+        PlayerDrawLayers.DrawPlayer_12_SkinComposite_BackArmShirt(ref draw);
+        bodyLayer.DrawWithTransformationAndChildren(ref draw);
+        PlayerDrawLayers.DrawPlayer_13_Leggings(ref draw);
+        PlayerDrawLayers.DrawPlayer_21_Head(ref draw);
+        hatLayer.DrawWithTransformationAndChildren(ref draw);
+        action.Draw(actions, ref draw, frame, action.GetProgress(frame), ActionDrawLayerType.UnderArm);
+        var wand = draw.DrawDataCache.Last();
+        var tip = Read<Vector2>(action, "Tip");
+        var top = new Vector2(wand.texture.Width * player.direction, -wand.texture.Height) * wand.scale;
+        Check(Vector2.Distance(tip, wand.position + top.RotatedBy(wand.rotation)) < 1, "十字星与杖尖分离");
+        PlayerDrawLayers.DrawPlayer_28_ArmOverItem(ref draw);
+        if (row != 0)
+        {
+            var back = ((Asset<Texture2D>)typeof(ElainaNewBodyLayer).GetField("ElainaBackHandTexture", Hidden).GetValue(null)).Value;
+            var front = ((Asset<Texture2D>)typeof(ElainaNewBodyLayer).GetField("ElainaFrontHandTexture", Hidden).GetValue(null)).Value;
+            Check(draw.DrawDataCache.Single(d => d.texture == back).sourceRect.Value.Y == (row - 7) * 56 &&
+                !draw.DrawDataCache.Any(d => d.texture == front) && !player.compositeBackArm.enabled, "天雷前后臂归属");
+            var leg = draw.DrawDataCache.Single(d => d.texture == TextureAssets.ArmorLeg[1].Value);
+            player.SetCompositeArmFront(false, Player.CompositeArmStretchAmount.Full, 0);
+            player.bodyFrame = player.legFrame;
+            player.itemAnimation = 0;
+            var unarmed = Prepare();
+            alignment.ModifyDrawInfo(ref unarmed);
+            PlayerDrawLayers.DrawPlayer_13_Leggings(ref unarmed);
+            var normal = unarmed.DrawDataCache.Single(d => d.texture == TextureAssets.ArmorLeg[1].Value);
+            Check(leg.position == normal.position && leg.sourceRect == normal.sourceRect, "天雷步态对照");
+        }
+        foreach (var part in draw.DrawDataCache) part.Draw(batch);
+        return tip;
+    }
+
+    void Frames(SpriteBatch batch)
+    {
+        using var kl = new ContentManager(Services, Path.Combine(repo, "../KL/Effects/Content"));
+        BindBloom(batch, kl);
+        var armFix = StartPoseSystem();
+        using var appearance = new PoseEquipmentScope(player, 1, 1, 1);
+        using var art = new ContentManager(Services, Path.Combine(repo, "Effects/Content"));
+        using var noise = Png("ElainaModAlchemy/Rain/Assets/CloudNoise");
+        using var arcs = Png("../KL/Dusts/Lightning/LightningDust");
+        using var forest = Png(Path.Combine(output, "forest"));
+        using var renderer = new ThunderRenderer(GraphicsDevice, art.Load<Effect>("HeavenlyThunder"), noise, arcs);
+        var geometry = new ThunderBatch();
+        var action = NewAction(ticks);
+        action.PreNodeUpdateListener = (_, _, _, _) => false;
+        int burst = new ThunderPose(ticks).Burst;
+        using (var gait = new RenderTarget2D(GraphicsDevice, 13 * 58 * 2, 96 * 2 * 2))
+        {
+            GraphicsDevice.SetRenderTarget(gait);
+            GraphicsDevice.Clear(new Color(44, 64, 81));
+            batch.Begin(SpriteSortMode.Deferred, BlendState.AlphaBlend, SamplerState.PointClamp, DepthStencilState.None,
+                RasterizerState.CullNone, null, Matrix.CreateScale(2f));
+            foreach (int side in new[] { 1, -1 })
+            {
+                BeginAction(action, side);
+                for (int step = 7; step <= 19; step++)
+                {
+                    CheckHidden();
+                    Pose(batch, action, burst - 1, step, new(19 + (step - 7) * 58, side > 0 ? 46 : 142));
+                }
+            }
+            batch.End();
+            Save(gait, "thunder-running");
+        }
+        BeginAction(action, 1);
+        using (var target = new RenderTarget2D(GraphicsDevice, 1280, 720))
+        {
+            Vector2 burstCenter = default;
+            foreach (int frame in new[] { 0, 14, 27, 46, 66, burst - 1, burst, burst + 3, burst + 8, burst + 18, ticks - 1 })
+            {
+                CheckHidden();
+                GraphicsDevice.SetRenderTarget(target);
+                GraphicsDevice.Clear(Color.Black);
+                batch.Begin(SpriteSortMode.Deferred, BlendState.AlphaBlend, SamplerState.PointClamp, DepthStencilState.None,
+                    RasterizerState.CullNone, null, Matrix.CreateScale(2.5f));
+                float age = (frame - burst) / 60f;
+                batch.Draw(forest, new Rectangle(0, 0, 512, 288), new Rectangle(1416, 1300, 1024, 576),
+                    Shade(Color.White, SkyTint, Darkness(age, 15)));
+                var tip = Pose(batch, action, frame, 0, new(246, 128));
+                if (frame == burst) burstCenter = tip;
+                batch.End();
+                geometry.Begin(1 / 2.5f);
+                if (frame < burst) ThunderOpening.Gather(geometry, tip, Read<float>(action, "Charge"), 227);
+                else ThunderOpening.Burst(geometry, burstCenter, age, 229);
+                DrawThunder(renderer, geometry, Matrix.CreateScale(2.5f));
+                Save(target, $"cast-{frame:D3}");
+            }
+        }
+        armFix.Unload();
+        // 使用森林参考图右侧的湖岸，手工标定瓦片高度，水面在 y=584。左右两道强制错开，便于对照。
+        for (int x = 0; x < Main.maxTilesX; x++)
+        {
+            int h = x < 10 ? 47 : x < 19 ? 45 : x < 25 ? 44 : x < 34 ? 42 : x < 37 ? 40 : x < 41 ? 38 : 37;
+            var tile = Main.tile[x, x >= 52 ? 36 : h];
+            if (x >= 52) tile.LiquidAmount = 128;
+            else { tile.HasTile = true; tile.TileType = Terraria.ID.TileID.Stone; }
+        }
+        var land = ThunderBolt.Rent(1541, new(240, ThunderTerrain.Surface(240, -320, 880)), -320, true);
+        var water = ThunderBolt.Rent(2312, new(966, ThunderTerrain.Surface(966, -320, 880)), -320, true);
+        geometry.Begin(1);
+        land.Draw(geometry, 17);
+        Check(geometry.Lines.All(line => line.Rect.Y <= 752.1f && line.Rect.W <= 752.1f), "沿地电流不能在坡顶折入地下");
+        geometry.Begin(1);
+        water.Draw(geometry, 12);
+        Check(geometry.Lines.Where(line => line.Rect.X >= 848 && line.Rect.Z >= 848)
+            .All(line => line.Rect.Y <= water.End.Y + .01f && line.Rect.W <= water.End.Y + .01f), "水上电弧不能钻入水下");
+        Console.WriteLine($"岸边 {land.End} ×{land.Size:0.00}，水面 {water.End} ×{water.Size:0.00}");
+        foreach (float zoom in new[] { 1f, 1.25f, 2f })
+        {
+            int width = (int)(1152 * zoom), height = (int)(864 * zoom);
+            using var target = new RenderTarget2D(GraphicsDevice, width, height);
+            foreach (int tick in (zoom == 1 ? new[] { -3, -1, 0, 3, 7, 12, 19, 25, 37, 52, 64 } : new[] { 3 }))
+            {
+                CheckHidden();
+                GraphicsDevice.SetRenderTarget(target);
+                GraphicsDevice.Clear(Color.Black);
+                batch.Begin();
+                batch.Draw(forest, new Rectangle(0, 0, width, height), new Rectangle(2000, 880, 1152, 864), Shade(Color.White, SkyTint, 1));
+                batch.End();
+                geometry.Begin(1 / zoom);
+                if (tick < 56) land.Draw(geometry, tick + 5);
+                water.Draw(geometry, tick);
+                var blend = GraphicsDevice.BlendState;
+                var sampler = GraphicsDevice.SamplerStates[1] = SamplerState.PointWrap;
+                batch.Begin(SpriteSortMode.Immediate, blend);
+                DrawThunder(renderer, geometry, Matrix.CreateScale(zoom));
+                batch.End();
+                Check(GraphicsDevice.GetRenderTargets()[0].RenderTarget == target && GraphicsDevice.BlendState == blend
+                    && GraphicsDevice.SamplerStates[1] == sampler, "绘制状态未恢复");
+                Save(target, $"strike-{zoom:0.00}-{tick:D2}");
+            }
+        }
+        using (var pair = new RenderTarget2D(GraphicsDevice, 1440, 1080))
+        {
+            var a = ThunderBolt.Rent(1107, land.End, -320, true);
+            var b = ThunderBolt.Rent(2106, water.End, -320, true);
+            GraphicsDevice.SetRenderTarget(pair);
+            batch.Begin();
+            batch.Draw(forest, new Rectangle(0, 0, pair.Width, pair.Height), new Rectangle(2000, 880, 1152, 864), Shade(Color.White, SkyTint, 1));
+            batch.End();
+            geometry.Begin(.8f);
+            a.Draw(geometry, 5);
+            b.Draw(geometry, 4);
+            DrawThunder(renderer, geometry, Matrix.CreateScale(1.25f));
+            Save(pair, "shore");
+            a.Return();
+            b.Return();
+        }
+        // 直接绘制到后缓冲的光照模式，不能丢场景；上一轮有多层采样，当前仅有星核。
+        GraphicsDevice.SetRenderTarget(null);
+        var baseColor = new Color(32, 67, 91);
+        GraphicsDevice.Clear(baseColor);
+        geometry.Begin(1);
+        ThunderOpening.Gather(geometry, new(480, 270), .94f, 227);
+        DrawThunder(renderer, geometry, Matrix.Identity);
+        var pixels = new Color[960 * 540];
+        GraphicsDevice.GetBackBufferData(pixels);
+        Check(pixels[0] == baseColor && pixels[270 * 960 + 480].B > 230, "后缓冲底色与星核");
+        CheckBloom(renderer, geometry);
+        land.Return();
+        water.Return();
+    }
+}

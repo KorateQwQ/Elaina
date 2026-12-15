@@ -47,7 +47,7 @@ public abstract partial class ElainaSkill : ModSkill
     /// 按技能类名自动使用 JSON 配置；特殊技能可关闭或覆写对应接口。
     /// </summary>
     protected virtual bool UsesLiveBalance => true;
-    protected virtual string BalanceId => GetType().Name;
+    protected internal virtual string BalanceId => GetType().Name;
     
     /// <summary>
     /// 配置存在时自动限制当前可升级等级；不裁剪已学等级，不代替首次解锁条件。

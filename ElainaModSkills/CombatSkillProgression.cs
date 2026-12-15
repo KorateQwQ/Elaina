@@ -11,7 +11,7 @@ internal static class CombatSkillProgression
         "MagicMissileSkill" or "WindSlashSkill" or "WaterLaserSKill" => (5, BasicUpgradeCost),
         "IceConeSkill" or "FireLaserSkill" => (20, BasicUpgradeCost),
         "WaterBallSkill" or "MultiMissileSkill" => (15, ActiveUpgradeCost),
-        "ShardbindSkill" or "FireBurstSkill" or "WindTornadoSkill" or "FireTornadoSkill" => (20, ActiveUpgradeCost),
+        "ShardbindSkill" or "FireBurstSkill" or "WindTornadoSkill" or "FireTornadoSkill" or "LightningSkill" => (20, ActiveUpgradeCost),
         _ => (20, 20)
     };
 }

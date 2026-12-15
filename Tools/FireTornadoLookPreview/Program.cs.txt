@@ -112,28 +112,22 @@ internal static class Program
 /// <summary>一组可调的配色与强度，默认值（current）与 FireTornado 现在的数值相同。</summary>
 sealed record Look(string Name)
 {
+    public FireTornadoPalette Palette => new(true);
     // 底层垫色 / 旋风（NonPremultiplied）
     public Color PadTint = new(255, 90, 35, 255);
     public Color BodyTint = Color.White;
     public Color BodyTint3 = Color.White;
-    public float BodyEffect3 = 1f;
     // 高亮旋风（Additive，大面积）
     public Color HighlightTint = new(255, 80, 20, 255);
-    public float HighlightEffect = 1.2f;
     // 高亮残片（Additive，核心）
     public Color CoreTint = new(255, 95, 25, 255);
-    public float CoreEffect = 2.4f;
     public float CoreDissolve = 0.5f;
     // 外圈黑色条带（NonPremultiplied）
     public Color BandTint = new(50, 20, 0, 255);
-    public Vector4 BandEdge = new(7f, 2.4f, 0.4f, 1);
-    public float BandEffect = 1f;
     public float BandDissolve = 0.3f;
     public float BandEdgeWidth = 0.018f;
     // 黑色石头粒子（NonPremultiplied）
     public Color StoneTint = new(20, 10, 0, 255);
-    public Vector4 StoneEdge = new(5f, 1.7f, 0.3f, 1);
-    public float StoneEffect = 1f;
     public float StoneDissolve = 0.6f;
     public float StoneEdgeWidth = 0.018f;
     // true 时主体三层顶点色随淡入淡出变淡（调色前的做法），false 时只靠消融
@@ -146,15 +140,13 @@ sealed record Look(string Name)
     public float FireFadeSpeed = 1.8f;
     public float DarkDelay = 0.35f;
     public float DarkThicken;
-    // 火星粒子与其 HDR 倍率（ReColor，同 FireTornadoSparkDust.Hdr = 7）
+    // 对照方案可单独覆盖火星 HDR，默认读取正式参数。
     public bool Sparks = true;
-    public float SparkHdr = 7f;
+    public float? SparkHdr;
     // 合并层的消融烧边
     public bool BurnEdge = true;
     public float EdgeWidth = 0.04f;
-    public Vector4 EdgeColor = new(1.3f, 0.5f, 0.1f, 1);
     // 气流圈
-    public Vector4 SlashAdd = new Color(255, 50, 11, 255).ToVector4() * 2;
     public Vector4 SlashOver = new Color(50, 10, 0, 255).ToVector4();
 }
 
@@ -635,7 +627,7 @@ sealed partial class LookPreview : Game
         var layer = Enum.Parse(queue.GetNestedType("DrawTargetLayer"), layerName);
         var timing = Enum.Parse(queue.GetNestedType("DrawTiming"), timingName);
         request.Invoke(null, ["Elaina:FireTornado", layer, timing, callback, 0]);
-        run.Invoke(renderer, [1f, ShowOpening ? 5 : 4, true, layer, timing]);
+        run.Invoke(renderer, [1f, 5, true, layer, timing]);
     }
 
     void DrawSky(bool night)
@@ -667,12 +659,12 @@ sealed partial class LookPreview : Game
         batch.End();
     }
 
-    void Begin(int state)
+    void Begin(int state, SamplerState sampler = null)
     {
         batch.End();
         BlendState blend = state switch { 1 => BlendState.Additive, 2 => BlendState.NonPremultiplied, _ => BlendState.AlphaBlend };
         blend = (BlendState)forBloom.Invoke(null, [blend]);
-        batch.Begin(SpriteSortMode.Immediate, blend, SamplerState.LinearWrap, DepthStencilState.None, RasterizerState.CullNone, null, Matrix.Identity);
+        batch.Begin(SpriteSortMode.Immediate, blend, sampler ?? SamplerState.LinearWrap, DepthStencilState.None, RasterizerState.CullNone, null, Matrix.Identity);
     }
 
     // FireTornado 的时间量（fade 已完全显现）
@@ -688,6 +680,7 @@ sealed partial class LookPreview : Game
 
     void DrawFront(Look look, int frame, bool burstOnly = false)
     {
+        var palette = look.Palette;
         float rotTime = RotTime(frame);
         var shape = new TornadoLayerShape
         {
@@ -709,7 +702,7 @@ sealed partial class LookPreview : Game
             DissolveTexture = perlinX,
             DissolveThreshold = FireDissolve(look),
             DissolveEdgeWidth = look.BurnEdge ? look.EdgeWidth : 0,
-            DissolveEdgeColor = look.EdgeColor,
+            DissolveEdgeColor = palette.FlameEdge,
             RampTexture = fireRamp,
         };
         float colorFade = look.ColorFade ? 1 - fade : 1;
@@ -732,30 +725,30 @@ sealed partial class LookPreview : Game
         DrawButterflies(false);
         Begin(0);
         TornadoLayerRenderer.Draw(batch, tornadoLayered, Center, shape, [
-            new TornadoLayer(waterNoi, look.PadTint * colorFade, new Vector2(1.2f, 2.3f) * 2.0f) { UseRForAlpha = true, Tilt = 1.0f, RampGain = look.PadRamp, BurnEdge = look.BurnEdge },
-            new TornadoLayer(wind1, look.BodyTint * colorFade, new Vector2(1.2f, 2.3f) * 2.0f) { Tilt = 1.0f, RampGain = look.BodyRamp, BurnEdge = look.BurnEdge },
-            new TornadoLayer(waterNoi, look.BodyTint3 * colorFade, new Vector2(1.3f, 2.3f) * 2.0f) { EffectColor = new Vector4(look.BodyEffect3), Tilt = 2.0f, UseRForAlpha = look.Body3UseR, RampGain = look.Body3Ramp, BurnEdge = look.BurnEdge },
-            new TornadoLayer(wind1, look.HighlightTint, new Vector2(1.3f, 2.3f) * 2.0f) { EffectColor = new Vector4(look.HighlightEffect), Tilt = 1.0f, Additive = true, RampGain = look.HighlightRamp, BurnEdge = look.BurnEdge },
+            new TornadoLayer(waterNoi, look.PadTint * colorFade, new Vector2(1.2f, 2.3f) * 2.0f) { EffectColor = palette.Flame, UseRForAlpha = true, Tilt = 1.0f, RampGain = look.PadRamp, BurnEdge = look.BurnEdge },
+            new TornadoLayer(wind1, look.BodyTint * colorFade, new Vector2(1.2f, 2.3f) * 2.0f) { EffectColor = palette.Flame, Tilt = 1.0f, RampGain = look.BodyRamp, BurnEdge = look.BurnEdge },
+            new TornadoLayer(waterNoi, look.BodyTint3 * colorFade, new Vector2(1.3f, 2.3f) * 2.0f) { EffectColor = palette.Flame, Tilt = 2.0f, UseRForAlpha = look.Body3UseR, RampGain = look.Body3Ramp, BurnEdge = look.BurnEdge },
+            new TornadoLayer(wind1, look.HighlightTint, new Vector2(1.3f, 2.3f) * 2.0f) { EffectColor = palette.Highlight, Tilt = 1.0f, Additive = true, RampGain = look.HighlightRamp, BurnEdge = look.BurnEdge },
         ]);
 
         //高亮残片
         Begin(1);
-        SetTornado(new Vector4(look.CoreEffect), true, rotTime, -0.4f, Vector2.One, 1.5f, 0.02f, 0.02f,
+        SetTornado(palette.Core, true, rotTime, -0.4f, Vector2.One, 1.5f, 0.02f, 0.02f,
             new Vector2(-5, 0), new Vector2(1.85f, 0.45f), new Vector2(1f, 0.95f), new Vector2(-5, 1),
             new Vector2(0.5f), FireDissolve(look, look.CoreDissolve), 0f, Vector4.One);
         DrawCentered(cellnoise, look.CoreTint, new Vector2(0.4f, 1.2f) * 1.6f);
 
         //外圈黑色条带
         Begin(2);
-        SetTornado(new Vector4(look.BandEffect), false, rotTime, -0.5f, new Vector2(2.0f), 1.4f, 0f, 0.05f,
+        SetTornado(palette.Charcoal, false, rotTime, -0.5f, new Vector2(2.0f), 1.4f, 0f, 0.05f,
             new Vector2(-5, 0), new Vector2(2.85f, 0.45f), new Vector2(3f, 0.95f), new Vector2(-10, 1),
-            Vector2.One, DarkDissolve(look, look.BandDissolve), look.BandEdgeWidth, look.BandEdge);
+            Vector2.One, DarkDissolve(look, look.BandDissolve), look.BandEdgeWidth, palette.BandEdge);
         DrawCentered(wind3, look.BandTint, new Vector2(1.2f, 2.3f) * 0.6f);
 
         //黑色石头粒子
-        SetTornado(new Vector4(look.StoneEffect), false, rotTime, -0.9f, new Vector2(1.2f), 1.5f, 0f, 0.05f,
+        SetTornado(palette.Charcoal, false, rotTime, -0.9f, new Vector2(1.2f), 1.5f, 0f, 0.05f,
             new Vector2(-2.5f, 0), new Vector2(2.85f, 0.45f), new Vector2(3f, 0.95f), new Vector2(-10, 1),
-            Vector2.One, DarkDissolve(look, look.StoneDissolve), look.StoneEdgeWidth, look.StoneEdge);
+            Vector2.One, DarkDissolve(look, look.StoneDissolve), look.StoneEdgeWidth, palette.StoneEdge);
         DrawCentered(perlinX, look.StoneTint, new Vector2(2.0f, 2.3f) * 1.0f);
 
         DrawSlash(look, frame, false);
@@ -767,8 +760,8 @@ sealed partial class LookPreview : Game
     void DrawSparks(Look look, bool front)
     {
         if (!look.Sparks) return;
-        Begin(1);
-        reColor.Parameters["newColor"].SetValue(new Vector4(look.SparkHdr, look.SparkHdr, look.SparkHdr, 1));
+        Begin(1, SamplerState.LinearClamp);
+        reColor.Parameters["newColor"].SetValue(look.Palette.Spark(look.SparkHdr ?? FireTornadoPalette.SparkHdr));
         reColor.CurrentTechnique.Passes[0].Apply();
         foreach (FireTornadoSpark spark in sparks)
             if (FireTornadoSparks.IsFront(spark) == front)
@@ -795,7 +788,8 @@ sealed partial class LookPreview : Game
         p["TexScale"].SetValue(Vector2.One);
         p["dissolveTexScale"].SetValue(Vector2.One);
         bool originalBurst = ShowOpening && !ShellBurst;
-        p["DualAddColor"].SetValue(shell ? Vector4.Zero : originalBurst ? FireTornadoOpening.RingRim(look.SlashAdd, frame) : look.SlashAdd);
+        var rim = look.Palette.RingRim;
+        p["DualAddColor"].SetValue(shell ? Vector4.Zero : originalBurst ? FireTornadoOpening.RingRim(rim, frame) : rim);
         p["DualOverColor"].SetValue(shell ? Vector4.Zero : originalBurst ? FireTornadoOpening.RingFace(look.SlashOver, frame) : look.SlashOver);
         p["dualAddDissolve"].SetValue(shell ? 0 : DarkDissolve(look, slashFade - 0.04f));
         p["dualOverDissolve"].SetValue(shell ? 0 : DarkDissolve(look, slashFade));
