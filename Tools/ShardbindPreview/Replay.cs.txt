@@ -68,6 +68,7 @@ sealed class Replay : IDisposable
         sources.Add(stubs);
         sources.Add(File.ReadAllText(Path.Combine(root, "Tools/ShardbindPreview/Adapters.cs.txt")));
         sources.Add(File.ReadAllText(Path.Combine(kl, "Projectiles/TrailManager.cs")));
+        sources.Add(File.ReadAllText(Path.Combine(root, "ElainaModSkills/Skills/SkillProjectileBloom.cs")));
         foreach (string name in new[] { "ShardbindSequence", "ShardbindDepthLayout", "ShardbindMotion", "ShardbindTrail", "IceCone3DUnit.Preparation", "IceCone3DUnit.Projection" })
         {
             string code = File.ReadAllText(Path.Combine(root, $"ElainaModSkills/Skills/Ice/{name}.cs"));
@@ -177,11 +178,13 @@ sealed class Replay : IDisposable
         var extensions = Read(Path.Combine(kl, "Utils/ProjectileExtentions.cs"));
         sources.Add("namespace KL.Extensions { public static class PreviewProjection {"
             + Methods(extensions, "GetScreenPosition") + "}}"
-            + "namespace KL.Drawing { public partial class DrawHelper { public static Effect radialBlur;"
+            + "namespace KL.Drawing { public partial class DrawHelper { public static Effect radialBlurMip;"
             + assets.DescendantNodes().OfType<EnumDeclarationSyntax>().Single(e => e.Identifier.Text == "DecayType")
             + assets.DescendantNodes().OfType<ClassDeclarationSyntax>().Single(c => c.Identifier.Text == "RadialBlurInfo")
-            + Methods(effects, "CreateRadialBlur", "RadialBlurEffect") + "}}"
-            + "namespace KL.Drawing { public partial class DrawSystem { public static List<RadialBlurInfo> RadialBlurInfos = new(); }}");
+            + Methods(effects, "CreateRadialBlur", "DrawRadialBlurFromMip") + "}}"
+            + "namespace KL.Drawing { public partial class DrawSystem { public static List<RadialBlurInfo> RadialBlurInfos = new();"
+            + Methods(Read(Path.Combine(kl, "Drawing/DrawSystem.cs")), "StrongestRadialBlur") + "}}");
+        sources.Add(File.ReadAllText(Path.Combine(kl, "Drawing/RadialBlurPass.cs")));
         sources.Add(File.ReadAllText(Path.Combine(root, "Tools/ShardbindPreview/ImpactAdapter.cs.txt")));
         sources.Add(File.ReadAllText(Path.Combine(root, "ElainaModSkills/Skills/Ice/IceConeDepthRenderer.cs")));
         foreach (string name in new[] { "Drawing/ThreeD/GraphicsUtils.cs", "Drawing/ThreeD/Vertex3D.cs", "Drawing/LayerDrawRequestSystem.cs" })
@@ -214,7 +217,7 @@ sealed class Replay : IDisposable
             Png(Path.Combine(kl, "Effects/Tex/Noise/4.png")), Png(Path.Combine(kl, "Effects/Tex/Trail/235653rnwhwlbv2vm828gm.png"))]);
         impact = replay.GetType("ShardbindPreview.ImpactAdapter");
         var helper = replay.GetType("KL.Drawing.DrawHelper");
-        foreach (var pair in new[] { ("bloom", "Bloom"), ("reColor", "ReColor"), ("vertexDraw", "VertexDraw"), ("radialBlur", "RadialBlur") })
+        foreach (var pair in new[] { ("bloom", "Bloom"), ("reColor", "ReColor"), ("vertexDraw", "VertexDraw"), ("radialBlurMip", "RadialBlurMip") })
             helper.GetField(pair.Item1).SetValue(null, klContent.Load<Effect>(pair.Item2));
         replay.GetType("KL.Drawing.BloomReplay").GetField("Enabled").SetValue(null, true);
         var dust = replay.GetType("KL.Dusts.KLBasicDust");
@@ -261,7 +264,7 @@ sealed class Replay : IDisposable
     public float ImpactBlur => (float)impact.GetProperty("Strength").GetValue(null);
     public (int Shake, int Blur) ImpactRequests => ((int, int))impact.GetProperty("Requests").GetValue(null);
     public void SetImpactListener(Vector2 center) => impact.GetMethod("SetListener").Invoke(null, [center]);
-    public void ApplyImpactBlur() => impact.GetMethod("ApplyBlur").Invoke(null, null);
+    public void ApplyImpactBlur(SpriteBatch batch, Texture2D source) => impact.GetMethod("ApplyBlur").Invoke(null, [batch, source]);
     public void Draw(int tick) => scene.GetMethod("Draw").Invoke(null, [tick]);
     public void DrawReticleDiagnostic(double seconds, double? confirmedAt, Vector2 center, float radius, float zoom)
         => replay.GetType("伊蕾娜.ElainaModSkills.Skills.Ice.PreviewReticle").GetMethod("DrawDiagnostic")

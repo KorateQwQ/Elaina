@@ -1,0 +1,155 @@
+using System.Reflection;
+using Microsoft.Xna.Framework;
+using MonoMod.Cil;
+using MonoMod.RuntimeDetour;
+using Terraria;
+using Terraria.ID;
+using Terraria.ModLoader;
+using Terraria.ModLoader.IO;
+using KL.Drawing;
+using KL.DamageSystem;
+using KL.Buffs.ElementalDebuff;
+using 伊蕾娜.ElainaModSkills.Skills.Ice;
+
+const BindingFlags All = BindingFlags.Public|BindingFlags.NonPublic|BindingFlags.Instance|BindingFlags.Static;
+void Check(bool ok,string msg) { if(!ok)throw new Exception(msg);Console.WriteLine("PASS: "+msg); }
+Terraria.Program.SavePath=Path.GetTempPath();
+Main.dedServ=true;Main.gameMenu=false;Main.myPlayer=0;
+ILHook Patch(string name,string patch) => new(typeof(Main).GetMethod(name,All),
+    typeof(WorldScene).GetMethod(patch,All).CreateDelegate<ILContext.Manipulator>());
+using var world=Patch("DoDraw","PatchWorld");
+using var tiles=Patch("DoDraw_WallsTilesNPCs","PatchTerrain");
+Check(world.IsApplied && tiles.IsApplied,"tModLoader DoDraw + terrain IL hooks installed");
+Main.player[0]=new Player{active=true,whoAmI=0,width=20,height=42};
+Main.projectile=Enumerable.Range(0,1001).Select(i=>new Projectile{whoAmI=i}).ToArray();
+Main.npc=Enumerable.Range(0,201).Select(i=>new NPC{whoAmI=i}).ToArray();
+var s=new WinterSpire();var p=Main.projectile[0];p.active=true;p.width=p.height=2;p.owner=0;p.Center=new(4000,4000);
+p.ai[1]=1920;p.ai[2]=1080;
+typeof(ModProjectile).GetProperty("Entity",All).SetValue(s,p);
+typeof(Projectile).GetProperty("ModProjectile",All).SetValue(p,s);
+ContentInstance.Register(new KL.DamageSystem.ElementalDamageClass.IceDamage());s.SetDefaults();
+Check(p.usesLocalNPCImmunity && p.localNPCHitCooldown==12,"crush uses 12 tick local NPC immunity");
+var viewer=Main.player[0];viewer.Center=p.Center;
+var selection=typeof(WorldScene).GetMethod("Select",All).CreateDelegate<Action>();
+// 血条在世界合成结束后的界面阶段调用。无积蓄时也必须阻止原版继续画小血条。
+var bars=new ElementalGlobalNPC { ElementAccumulation=null };
+bool? HealthBar(ElementalGlobalNPC handler, NPC npc){
+    float scale=1;var pos=npc.Bottom;
+    return handler.DrawHealthBar(npc,1,ref scale,ref pos);
+}
+bool? SmallBar()=>HealthBar(bars, Main.npc[0]);
+Main.screenWidth=1920; Main.screenHeight=1080; Main.screenPosition=p.Center-new Vector2(960,540);
+float lastHeight=0;
+for(int i=0;i<206;i++){
+    p.ai[0]=i;var cam=s.Camera.Value;float height=(p.Center.Y-cam.Focus.Y)/1080;
+    if(height<lastHeight || i==70 && (height<.15f || cam.Zoom<=1) || i==120 && height<.7f)throw new Exception($"ascent {i}");
+    lastHeight=height;
+}
+Check(lastHeight>3,"camera lifts from the start and climbs over three view heights before cloud cut");
+p.ai[0]=205;selection();Check(WorldScene.Hidden==0,"normal before cloud");
+Check(SmallBar()==null,"normal NPC health bar before cloud");
+p.ai[0]=206;selection();Check(WorldScene.Hidden==WorldDrawMask.AllWorld,"cloud cut");
+Check(SmallBar()==false,"cloud cut suppresses NPC health bar in UI phase");
+viewer.Center+=new Vector2(1400,0);selection();Check(WorldScene.Current==null && WorldScene.Hidden==0,"viewer left");
+Check(SmallBar()==null,"leaving range restores NPC health bars");
+viewer.Center=p.Center;p.ai[0]=299;selection();Check(WorldScene.Current==s && WorldScene.Hidden==WorldDrawMask.AllWorld,"mid-flight entry");
+Check(SmallBar()==false,"mid-flight entry hides NPC health bars");
+p.ai[0]=321;Check(s.Hidden==WorldDrawMask.Environment,"entities restored at cut");
+// 不创建冰原的图形设备，直接通过 KL 通用遮挡事件提交同一个掩码。
+WorldDrawMask FieldMask()=>s.Hidden;
+p.active=false;WorldScene.HideLayers+=FieldMask;selection();WorldScene.HideLayers-=FieldMask;p.active=true;
+Check(WorldScene.Hidden==WorldDrawMask.Environment && SmallBar()==null,"icefield restores NPC bars while terrain stays hidden");
+p.ai[0]=540;selection();Check(WorldScene.Hidden==0,"whiteout restores world");
+p.ai[0]=240;p.active=false;selection();Check(WorldScene.Current==null && WorldScene.Hidden==0,"projectile cancelled");p.active=true;
+GlobalNPC[] Build()=>[new ForcedFreeze(),new ElementalGlobalNPC(),new FireBurnNPC(),new WaterExposureNPC()];
+short index=0;foreach(var g in Build()){
+    typeof(GlobalNPC).GetProperty("PerEntityIndex",All).SetValue(g,index++);ContentInstance.Register(g);
+}
+int buffId=20;foreach(ModBuff buff in new ModBuff[]{new ElementalAffliction_Fire(),new ElementalAffliction_Wet(),new ElementalAffliction_Freeze()}){
+    typeof(ModBuff).GetProperty("Type",All).SetValue(buff,buffId++);ContentInstance.Register(buff);
+}
+NPC Enemy(int i,int dx){var n=Main.npc[i];n.active=true;n.life=n.lifeMax=300;n.type=NPCID.BlueSlime;n.width=n.height=20;n.Center=p.Center+new Vector2(dx,0);n.velocity=Vector2.UnitX;
+    typeof(NPC).GetField("_globals",All).SetValue(n,Build());return n;}
+var head=Enemy(0,1100);var body=Enemy(1,300);body.realLife=0;var far=Enemy(2,1400);var town=Enemy(3,400);town.friendly=true;
+var state=head.GetGlobalNPC<ElementalGlobalNPC>();
+typeof(ElementalGlobalNPC).GetField("freezeCooldown",All).SetValue(state,1234);
+var update=typeof(ForcedFreeze).GetMethod("Update",All).CreateDelegate<Action<On_NPC.orig_UpdateNPC,NPC,int>>();
+void Step(int t){
+    typeof(Main).GetField("_gameUpdateCount",All).SetValue(null,(uint)t);
+    p.ai[0]=t-1;new WinterSpireControl().PreUpdateNPCs();
+    foreach(var n in Main.ActiveNPCs)update((npc,_)=>{
+        var elements=npc.GetGlobalNPC<ElementalGlobalNPC>();elements.ResetEffects(npc);
+        typeof(ElementalGlobalNPC).GetMethod("UpdateFreezeCooldown",All).Invoke(elements,[npc]);
+        npc.position+=Vector2.One;
+    },n,n.whoAmI);
+}
+Vector2 initial=head.Center;
+Step(206);Check(head.Center==initial && state.GetFreezeCooldown(head)==0 && ElementalStatusRules.IsFrozen(body),"bypass fracture, freeze offscreen head from onscreen body");
+p.ai[0]=320;selection();
+Check(state.GetAffliction(ElementType.Ice) && HealthBar(state,head)==false,"last aerial frame hides frost indicator without clearing freeze");
+p.ai[0]=540;selection();
+Check(!ElementalStatusRules.IsFrozen(far)&&ElementalStatusRules.IsFrozen(town),"caster area includes friendly NPCs, excludes remote NPCs");
+using(var flags=new MemoryStream())using(var values=new MemoryStream()){
+    var bits=new BitWriter();var writer=new BinaryWriter(values);
+    head.GetGlobalNPC<ForcedFreeze>().SendExtraAI(head,bits,writer);bits.Flush(new BinaryWriter(flags));
+    flags.Position=values.Position=0;var copy=Enemy(7,1300);var client=copy.GetGlobalNPC<ForcedFreeze>();
+    Main.netMode=NetmodeID.MultiplayerClient;
+    client.ReceiveExtraAI(copy,new BitReader(new BinaryReader(flags)),new BinaryReader(values));
+    Check(client.Active && (int)typeof(ForcedFreeze).GetField("remaining",All).GetValue(client)==334,"freeze packet carries remaining ticks until whiteout");
+    for(int t=207;t<540;t++)update((n,_)=>{n.GetGlobalNPC<ElementalGlobalNPC>().ResetEffects(n);n.position+=Vector2.One;},copy,7);
+    Check(copy.Center==initial && ElementalStatusRules.IsFrozen(copy) && copy.GetGlobalNPC<ElementalGlobalNPC>().GetAffliction(ElementType.Ice),"client holds through last visible frame");
+    update((n,_)=>n.GetGlobalNPC<ElementalGlobalNPC>().ResetEffects(n),copy,7);
+    Check(!ElementalStatusRules.IsFrozen(copy) && copy.velocity==Vector2.UnitX,"client releases on whiteout even without a second packet");
+    copy.active=false;Main.netMode=NetmodeID.SinglePlayer;
+}
+var aim=typeof(WinterSpire).Assembly.GetType("伊蕾娜.ElainaModSkills.PredictiveAim").GetMethod("IsFrozenOrAnchorFrozen",All).CreateDelegate<Func<NPC,bool>>();
+for(int t=207;t<540;t++){
+    Step(t);
+    if(t==402)typeof(ElementalStatusRules).GetMethod("OnIgnited",All).Invoke(null,[head,0]);
+    if(head.Center!=initial || !state.GetAffliction(ElementType.Ice) || !body.GetGlobalNPC<ElementalGlobalNPC>().GetAffliction(ElementType.Ice)
+       || FireBurnNPC.CaptureHit(body)?.WasFrozen!=true || !aim(body) || state.GetFreezeCooldown(head)!=0)throw new Exception($"freeze lost {t}");
+}
+Check(state.ElementAccumulation[ElementType.Ice].Duration==1,"frost shader flag, targeting, hit snapshot and motion lock survive cut, ignition and crush");
+Step(540);
+Check(!ElementalStatusRules.IsFrozen(head) && !state.GetAffliction(ElementType.Ice) && !aim(body) && state.GetFreezeCooldown(head)==ElementalGlobalNPC.FreezeCooldownDuration && head.velocity==Vector2.UnitX,"whiteout: normal fracture + velocity restored");
+Step(541);Check(state.GetFreezeCooldown(head)==ElementalGlobalNPC.FreezeCooldownDuration-1,"fracture counts down");
+var other=new WinterSpire();var second=Main.projectile[1];second.active=true;second.owner=0;second.Center=p.Center;second.ai[1]=1920;second.ai[2]=1080;
+typeof(ModProjectile).GetProperty("Entity",All).SetValue(other,second);
+typeof(Projectile).GetProperty("ModProjectile",All).SetValue(second,other);
+second.ai[0]=208;Step(539);second.ai[0]=270;Step(540);
+Check(ElementalStatusRules.IsFrozen(head) && state.GetFreezeCooldown(head)==0,"overlap: second spire keeps control");
+second.active=false;Step(541);Check(!ElementalStatusRules.IsFrozen(head) && state.GetFreezeCooldown(head)==1800,"cancel last source restarts fracture");
+var extraBody=Enemy(4,120);extraBody.realLife=0;
+var target=Enemy(5,-220);var late=Enemy(6,1600);var hits=new List<(int tick,int id,int damage)>();
+using var hitHook=new Hook(typeof(Player).GetMethod("ApplyDamageToNPC",All),
+    (Action<Player,NPC,int,float,int,bool,DamageClass,bool>)((player,npc,damage,kb,dir,crit,kind,variation)=>hits.Add(((int)p.ai[0],npc.whoAmI,damage))));
+Main.netMode=NetmodeID.Server; p.damage=320;
+typeof(WinterSpire).GetField("locked",All).SetValue(s,true);
+void ProjectileStep(){
+    // 对应原版 Projectile.Update：在每次 AI 前推进局部免疫表。
+    if(p.usesLocalNPCImmunity)for(int j=0;j<p.localNPCImmunity.Length;j++)if(p.localNPCImmunity[j]>0)p.localNPCImmunity[j]--;
+    s.AI();
+}
+for(p.ai[0]=321;p.ai[0]<560;){
+    if(p.ai[0]==373)late.Center=p.Center;
+    ProjectileStep();
+}
+foreach(var (id,start) in new[]{(1,369),(5,369),(6,374)}){
+    var local=hits.Where(h=>h.id==id);
+    Check(local.Where(h=>h.damage==80).Select(h=>h.tick).SequenceEqual(Enumerable.Range(0,15).Select(n=>start+12*n).Where(t=>t<540)), $"NPC {id}: independent crush cadence through whiteout");
+    Check(local.Where(h=>h.damage==320).Select(h=>h.tick).SequenceEqual(new[]{369,402,429,447}.Where(t=>t>=start)), $"NPC {id}: heavy hits ignore and preserve local cooldown");
+}
+Check(hits.Count==55,"no extra body, remote, friendly or post-whiteout hits");
+Main.netMode=NetmodeID.MultiplayerClient;
+for(p.ai[0]=321;p.ai[0]<540;)ProjectileStep();
+Check(hits.Count==55,"clients do not repeat damage");
+using(var packet=new MemoryStream()){
+    var point=new Vector2(4050,4020);typeof(WinterSpire).GetField("landing",All).SetValue(s,point);
+    s.SendExtraAI(new BinaryWriter(packet));packet.Position=0;
+    second.ai[0]=410;other.ReceiveExtraAI(new BinaryReader(packet));
+    Check(second.timeLeft==272 && (Vector2)typeof(WinterSpire).GetField("landing",All).GetValue(other)==point,"mid-effect join keeps landing and lifetime");
+}
+Main.netMode=NetmodeID.Server;
+void Incoming(){using var packet=new MemoryStream(new byte[]{0});other.ReceiveExtraAI(new BinaryReader(packet));}
+var origin=second.Center;Incoming();other.AI();second.Center+=Vector2.One*500;second.ai[0]=368;second.ai[1]=1;Incoming();
+Check(second.Center==origin && second.ai[0]==1 && second.ai[1]==1920,"owner updates cannot rewind/skip the server clock or move the area");

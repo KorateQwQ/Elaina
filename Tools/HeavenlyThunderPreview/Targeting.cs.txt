@@ -7,16 +7,16 @@ using Terraria.Utilities;
 
 sealed partial class PosePreview
 {
-    static ThunderStrike SpawnStrike(Vector2 end, float seed, float top, float aimY)
+    static ThunderStrike SpawnStrike(Vector2 end, float seed, float casterY, float aimY)
     {
         var strike = new ThunderStrike();
-        var p = new Projectile { type = 1, active = true, owner = 0 };
+        var p = new Projectile { type = 1, active = true, owner = 0, damage = 100 };
         typeof(Projectile).GetField("_globals", Hidden).SetValue(p,
             new GlobalProjectile[] { new KL.Utils.TimeStopManager.TimeStopGlobalProjectile() });
         Bind(strike, p);
         strike.SetDefaults();
         p.Center = end;
-        (p.ai[0], p.ai[1], p.ai[2]) = (seed, top, aimY);
+        (p.ai[0], p.ai[1], p.ai[2]) = (seed, casterY, aimY);
         strike.OnSpawn_AllClient();
         return strike;
     }
@@ -29,13 +29,13 @@ sealed partial class PosePreview
         var projectile = new Projectile { owner = 0, active = true, damage = 100, Center = player.Center };
         Bind(storm, projectile);
         projectile.ai[0] = DurationTicks;
-        var shot = (end: Vector2.Zero, seed: 0f, top: 0f, aim: 0f);
+        var shot = (end: Vector2.Zero, seed: 0f, casterY: 0f, aim: 0f);
         int shots = 0;
         using var spawn = new Hook(typeof(Projectile).GetMethod("NewProjectile", Hidden, null,
             [typeof(IEntitySource),typeof(Vector2),typeof(Vector2),typeof(int),typeof(int),typeof(float),typeof(int),typeof(float),typeof(float),typeof(float)],null),
-            (Func<IEntitySource,Vector2,Vector2,int,int,float,int,float,float,float,int>)((_,end,_,_,_,_,_,seed,top,aim) =>
+            (Func<IEntitySource,Vector2,Vector2,int,int,float,int,float,float,float,int>)((_,end,_,_,_,_,_,seed,casterY,aim) =>
             {
-                shot = (end, seed, top, aim);
+                shot = (end, seed, casterY, aim);
                 return ++shots;
             }));
         void Roll()
@@ -56,14 +56,15 @@ sealed partial class PosePreview
         Enemy(1, 2352).dontTakeDamage = true;
         Enemy(2, player.Center.X + HorizontalReach + 64);
         Enemy(3, 2400).life = 0;
-        Enemy(4, 2512);
-        Main.tile[157, 56].LiquidAmount = 255;
-        Enemy(5, 2560);
-        var roof = Main.tile[160, 56];
-        roof.HasTile = true;
-        roof.TileType = TileID.Stone;
-        for (int i = 0; i < 128; i++) { Roll(); Check(shot.aim == 0, "友方、无敌、死亡、越界、液面或屋顶下目标不锁定"); }
-        // 同一主体的前一节在屋顶下，后一节只有上半身露出水面。
+        Enemy(4, 2512).Center = new(2512, 1664);
+        Main.tile[157, 98].LiquidAmount = 255;
+        NPC buried = Enemy(5, 2560);
+        buried.Center = new(2560, 1664);
+        var floor = Main.tile[160, 98];
+        floor.HasTile = true;
+        floor.TileType = TileID.Stone;
+        for (int i = 0; i < 128; i++) { Roll(); Check(shot.aim == 0, "友方、无敌、死亡、越界、液面或地板下目标不锁定"); }
+        // 同一主体的前一节在地板下，后一节只有上半身露出水面。
         Enemy(6, 2208).realLife = 5;
         Main.tile[138, 64].LiquidAmount = 255;
         int exposed = 0;
@@ -76,9 +77,90 @@ sealed partial class PosePreview
         }
         Check(exposed > 0, "遮挡体节不排除同主体的其他可见体节");
         Main.tile[138, 64].ClearEverything();
-        Main.tile[157, 56].ClearEverything();
-        Main.tile[160, 56].ClearEverything();
+        Main.tile[157, 98].ClearEverything();
+        floor.ClearEverything();
         Main.npc[4].active = Main.npc[5].active = false;
+
+        // 雷源埋在连续岩层中。锁定雷和随机雷都必须落进洞内，且不能穿到下一层。
+        NPC cave = Enemy(6, 2208);
+        for (int x = 0; x < Main.maxTilesX; x++)
+        for (int y = 0; y <= 98; y++)
+        {
+            if (y > 74 && y != 87 && y != 98) continue;
+            var tile = Main.tile[x, y];
+            tile.HasTile = true;
+            tile.TileType = TileID.Stone;
+        }
+        int highLocks = 0, lowLocks = 0;
+        for (int i = 0; i < 64; i++)
+        {
+            // 上层目标距地板超过最大接地半径，只能被主干命中。
+            cave.Center = new(2208, i % 2 == 0 ? 1248 : 1536);
+            Roll();
+            bool upper = shot.aim != 0 && cave.Center.Y < player.MountedCenter.Y;
+            Check(shot.end.Y == (upper ? 1392 : 1568), "穿过岩层后停在对应楼层的地板");
+            if (shot.aim != 0)
+            {
+                if (upper) highLocks++; else lowLocks++;
+                Check(shot.aim == cave.Center.Y && shot.end.X == cave.Center.X, "锁定洞内目标");
+            }
+            var strike = SpawnStrike(shot.end, shot.seed, shot.casterY, shot.aim);
+            for (int tick = 0; tick <= DescentTicks; tick++) strike.AI();
+            var target = shot.aim != 0 ? cave.Hitbox : new Rectangle((int)shot.end.X - 16, 1520, 32, 32);
+            Check(strike.CanDamage() != false && strike.Colliding(default, target) == true, "接地判伤不再被洞顶遮挡");
+            Check(strike.Colliding(default, new(target.X, (int)shot.end.Y + 16, 32, 32)) == false, "接地范围不穿地板");
+            strike.OnKill(0);
+        }
+        Check(highLocks > 0 && lowLocks > 0 && highLocks + lowLocks < 64, "地下同时覆盖上下层锁定与随机落雷");
+        for (int x = 0; x < Main.maxTilesX; x++)
+        for (int y = 0; y <= 98; y++) Main.tile[x, y].ClearEverything();
+
+        // 地狱：上方有熔岩，脚下也有熔岩。海底：从海面到海床都是连续水体。
+        foreach (bool sea in new[] { false, true })
+        {
+            for (int x = 0; x < Main.maxTilesX; x++)
+            {
+                for (int y = 40; y < 108; y++)
+                {
+                    if (!sea && y > 44) break;
+                    var tile = Main.tile[x, y];
+                    tile.LiquidType = sea ? LiquidID.Water : LiquidID.Lava;
+                    tile.LiquidAmount = y == 40 ? (byte)127 : (byte)255;
+                }
+                var bed = Main.tile[x, 108];
+                if (sea)
+                {
+                    bed.HasTile = true;
+                    bed.TileType = TileID.Stone;
+                }
+                else
+                {
+                    bed.LiquidType = LiquidID.Lava;
+                    bed.LiquidAmount = 255;
+                }
+            }
+            int aimed = 0;
+            for (int i = 0; i < 128; i++)
+            {
+                cave.Center = new(2208, i % 2 == 0 ? 1408 : 1616);
+                Roll();
+                Check(shot.end.Y == 1728, sea ? "水下雷落到海床" : "落点忽略头顶熔岩，停在脚下熔岩");
+                var strike = SpawnStrike(shot.end, shot.seed, shot.casterY, shot.aim);
+                for (int tick = 0; tick <= DescentTicks; tick++) strike.AI();
+                Check(strike.Colliding(default, new((int)shot.end.X - 16, 1696, 32, 32)) == true,
+                    "弯折雷道和接地复查也能穿过头顶液体");
+                if (shot.aim != 0)
+                {
+                    aimed++;
+                    Check(strike.CanDamage() != false && strike.Colliding(default, cave.Hitbox) == true, "主干能命中液面下方的锁定目标");
+                }
+                strike.OnKill(0);
+            }
+            Check(aimed is > 0 and < 128, "同时覆盖锁定雷和随机雷");
+            Console.WriteLine($"{(sea ? "海底" : "地狱")}：128 道雷均到达脚下，锁定命中 {aimed} 道");
+            for (int x = 0; x < Main.maxTilesX; x++)
+            for (int y = 40; y <= 108; y++) Main.tile[x, y].ClearEverything();
+        }
 
         NPC dry = Enemy(6, 1800);
         dry.velocity = new(10, -2);
@@ -92,9 +174,9 @@ sealed partial class PosePreview
             locked++;
             Check(shot.end.X == predicted.X && shot.aim == predicted.Y, "普通敌人按下落时间预判");
             if (locked > 64) continue;
-            // 真实弹幕收到的只有种子、柱顶和途经高度。随后移动目标，不允许各端再索敌。
+            // 真实弹幕收到的只有种子、施法者和途经点的高度。随后移动目标，不允许各端再索敌。
             dry.position.X += 600;
-            var strike = SpawnStrike(shot.end, shot.seed, shot.top, shot.aim);
+            var strike = SpawnStrike(shot.end, shot.seed, shot.casterY, shot.aim);
             for (int tick = 0; tick <= DescentTicks; tick++) strike.AI();
             Check(strike.Projectile.timeLeft == StrikeLifetime && strike.Colliding(default, new((int)predicted.X-16, (int)predicted.Y-16, 32, 32)) == true,
                 "同步途经点命中，寿命独立于途经高度");

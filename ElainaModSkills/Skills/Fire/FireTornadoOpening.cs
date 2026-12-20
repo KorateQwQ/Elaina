@@ -42,6 +42,10 @@ internal static class FireTornadoOpening
     static float TrailTicks => 10f;
     static float TailHalfWidthScale => .60f;
     static float TailFilterRadius => 1.35f;
+    // 以翼长为单位，蝶身后方先留出翼根，再展开成完整的光带。
+    static float TailRootInset => .14f;
+    static float TailFullLightDistance => .92f;
+    static float TailFullWidthDistance => 1.7f;
     static float SparkCycle => 17f;
     static int SparksPerButterfly => 4;
     static Vector2 SparkSize => new(2.5f, 4.4f);
@@ -161,25 +165,34 @@ internal static class FireTornadoOpening
         float history = Math.Min(TrailTicks, age - route.Delay * duration);
         if (history <= 0 || age >= duration) return false;
         Vector2 At(float tick) => center + Path(route, tick / duration);
-        float speed = Vector2.Distance(At(age), At(age - 1));
+        Vector2 head = At(age);
+        float speed = Vector2.Distance(head, At(age - 1));
         float width = Math.Max(route.Size * TailWidthRatio, speed * FastTrailWidthRatio) * TailHalfWidthScale
             * IncomingTailScale;
         int last = vertices.Length / 2 - 1;
-        float step = history / last;
-        Vector2 p = At(age), previous = p;
+        // 高速入场时均匀采样的首段能跨过整片后翅。靠近蝶身多取样，不改变历史时长。
+        float u = 0;
+        Vector2 p = head, previous = p;
         for (int i = 0; i <= last; i++)
         {
-            float u = i / (float)last;
-            Vector2 next = At(age - Math.Min(i + 1, last) * step);
+            float f = Math.Min(i + 1, last) / (float)last;
+            float nextU = f * f;
+            Vector2 next = At(age - nextU * history);
             Vector2 tangent = next - previous;
+            // 先画的 HDR 尾迹仍会穿透半透明后翅。按实际距离收束，转弯回到蝶身附近时同样生效。
+            float distance = Vector2.Distance(p, head) / route.Size;
+            float light = MathHelper.SmoothStep(0, 1, (distance - TailRootInset) / (TailFullLightDistance - TailRootInset));
             float ideal = width * (1 - u);
-            float footprint = Math.Max(ideal, TailFilterRadius / pixelsPerUnit);
+            float narrow = ideal * MathHelper.SmoothStep(0, 1, distance / TailFullWidthDistance);
+            float footprint = Math.Max(narrow, TailFilterRadius / pixelsPerUnit);
             Vector2 edge = new Vector2(-tangent.Y, tangent.X) * (footprint / Math.Max(.0001f, tangent.Length()));
-            var tint = Color.Lerp(Gold, Cinder, u) * ((1 - u * u) * ideal / footprint);
+            // 前端由 light 控制亮度，避免最细处再衰减一次而断开；远端仍按原有笔触宽度过滤。
+            var tint = Color.Lerp(Gold, Cinder, u) * ((1 - u * u) * light * Math.Min(1, ideal / footprint));
             vertices[2*i] = new(new Vector3(p - edge, 0), tint, new(.5f, 0));
             vertices[2*i+1] = new(new Vector3(p + edge, 0), tint, new(.5f, 1));
             previous = p;
             p = next;
+            u = nextU;
         }
         return true;
     }
@@ -211,7 +224,7 @@ internal static class FireTornadoOpening
         }
     }
 
-    internal static void DrawWings(FireButterflyDrawing wings, Matrix transform, Vector2 center, int age, int duration, Flight[] flights)
+    internal static void DrawWings(FireButterflyDrawing wings, Matrix transform, Vector2 center, int age, int duration, Flight[] flights, bool bloom)
     {
         float t = age / (float)duration;
         for (int i = 0; i < flights.Length; i++)
@@ -224,7 +237,7 @@ internal static class FireTornadoOpening
             float heading = MathF.Atan2(tangent.X, -tangent.Y);
             var orientation = Matrix.CreateRotationY(.55f * MathF.Sin(i + t * MathHelper.TwoPi)) * Matrix.CreateRotationZ(-heading);
             wings.Draw(transform, center + point, orientation, route.Size * (1 + .10f * MathF.Sin(i)),
-                flightAge * FlapRate + i, Math.Clamp(flightAge * .25f, 0, 1));
+                flightAge * FlapRate + i, Math.Clamp(flightAge * .25f, 0, 1), bloom);
         }
     }
 }

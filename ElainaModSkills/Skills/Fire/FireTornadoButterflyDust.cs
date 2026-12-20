@@ -61,7 +61,7 @@ public sealed class FireTornadoButterflyDust : KLBasicDust
                     Matrix.CreateOrthographicOffCenter(0, Main.screenWidth, Main.screenHeight, 0, 0, 1);
                 var flight = state.Flight;
                 ModContent.GetInstance<FireTornadoOpeningSystem>().Wings.Draw(transform, dust.position - Main.screenPosition,
-                    flight.Orientation, flight.Size, flight.Flap, flight.Opacity);
+                    flight.Orientation, flight.Size, flight.Flap, flight.Opacity, DrawSystem.GetShouldBloom());
             }
             if (context.IsLast) EndBeginDraw();
         };

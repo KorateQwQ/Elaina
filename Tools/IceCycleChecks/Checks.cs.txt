@@ -56,7 +56,7 @@ static partial class Checks
         var npc = new NPC { active = true, whoAmI = index, type = NPCID.BlueSlime, realLife = realLife, life = 10000, lifeMax = 10000 };
         npc.buffImmune = new bool[BuffLoader.BuffCount];
         var icebound = new IceboundNPC(); icebound.SetDefaults(npc);
-        typeof(NPC).GetField("_globals", All)!.SetValue(npc, new GlobalNPC[] { new ElementalGlobalNPC(), icebound, NewFire(npc), new WaterExposureNPC() });
+        typeof(NPC).GetField("_globals", All)!.SetValue(npc, new GlobalNPC[] { new ElementalGlobalNPC(), icebound, NewFire(npc), new WaterExposureNPC(), new ForcedFreeze() });
         GameMain.npc[index] = npc;
         return npc;
     }
@@ -136,7 +136,7 @@ static partial class Checks
         typeof(ModType).GetProperty("Mod", All)!.SetValue(template, mod);
         typeof(GlobalNPC).GetMethod("Register", All)!.Invoke(template, null);
         ContentInstance.Register(template);
-        Register(mod, new IceboundNPC()); Register(mod, new FireBurnNPC()); Register(mod, new WaterExposureNPC());
+        Register(mod, new IceboundNPC()); Register(mod, new FireBurnNPC()); Register(mod, new WaterExposureNPC()); Register(mod, new ForcedFreeze());
         Register(mod, new ElementalGlobalProjectile());
         Register(mod, new KL.Utils.TimeStopManager.TimeStopGlobalProjectile());
         Register(mod, new global::伊蕾娜.ElainaModSkills.ElainaDamageClass.ElainaBasicDamage());

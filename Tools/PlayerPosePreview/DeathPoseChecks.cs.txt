@@ -145,6 +145,7 @@ sealed partial class PosePreview
         Host.tile = (Tilemap)Activator.CreateInstance(typeof(Tilemap), Hidden, null,
             new object[] { (ushort)Host.maxTilesX, (ushort)Host.maxTilesY }, null)!;
         var pixels = new Color[width * height];
+        int PinkPixels() => pixels.Count(c => c.R > 220 && c.R - c.G > 45 && c.B - c.G > 20);
         void DrawPose()
         {
             CheckHidden();
@@ -184,7 +185,7 @@ sealed partial class PosePreview
                 if (i % 3 == 0 || i >= 118)
                 {
                     DrawPose();
-                    int pink = pixels.Count(c => c.R > 220 && c.R - c.G > 45 && c.B - c.G > 20);
+                    int pink = PinkPixels();
                     Check(pose.Age == i, $"{name} 绘制不推进计时 {i}");
                     if (i is 118 or 119) Check(OriginalBody(), $"{name} 提前消融 {i}");
                     if (i == 120)
@@ -198,14 +199,18 @@ sealed partial class PosePreview
                         Host.gamePaused = false;
                         Check(previous.SequenceEqual(pixels), $"{name} 暂停后重绘一致 {i}");
                     }
-                    if (i is 265 or 300) Check(pixels.Any(c => c != background), $"{name} 身体消失后仍有粉蝶 {i}");
+                    if (i is 265 or 300)
+                    {
+                        Check(pink > 8, $"{name} 身体消失后仍有粉蝶 {i} pink={pink}");
+                        Check(!pixels.Any(c => c.R > 185 && c.G - c.B > 18), $"{name} 死亡蝶不能串用火蝶色板 {i}");
+                    }
                     if (i == 240 && name == "ground")
                     {
                         foreach (float zoom in new[] { 1.25f, 2f })
                         {
                             Host.GameViewMatrix.Zoom = new Vector2(zoom);
                             DrawPose();
-                            Check(pixels.Count(c => c.R > 220 && c.B > c.G) > pink, $"蝶翼与粒子跟随缩放 {zoom}");
+                            Check(PinkPixels() > pink, $"蝶翼与粒子跟随缩放 {zoom}");
                             using var zoomed = File.Create(Path.Combine(folder, $"zoom-{zoom * 100:0}.png"));
                             target.SaveAsPng(zoomed, width, height);
                         }

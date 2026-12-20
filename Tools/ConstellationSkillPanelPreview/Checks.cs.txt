@@ -12,7 +12,7 @@ internal static class Fixtures
             "LightningSkill" => "Lightning",
             "AshenWitchSkill" => "AshenWitch", "MagicBarrierSkill" => "MagicBarrier", "WindBladeSkill" => "Wind",
             "HealSkill" => "Heal", "WaterLaserSKill" or "WaterBallSkill" => "Water", "FireLaserSkill" or "FireBurstSkill" or "FireTornadoSkill" => "Fire",
-            "IceConeSkill" or "ShardbindSkill" => "Ice", "RecallSkill" => "Recall", "AlchemySkill" => "Alchemy", _ => "MagicMissile"
+            "IceConeSkill" or "ShardbindSkill" or "WinterSpireSkill" => "Ice", "RecallSkill" => "Recall", "AlchemySkill" => "Alchemy", _ => "MagicMissile"
         };
         string asset = name == "WindBladeSkill" ? "WindSlashSkill" : name;
         return $"伊蕾娜/ElainaModSkills/Skills/{folder}/{asset}";

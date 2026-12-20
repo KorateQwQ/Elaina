@@ -10,7 +10,7 @@
 
 ## 死亡击飞回归
 
-`pwsh -File Tools/PlayerPosePreview/run.ps1 -Dissolve` 运行死亡回归并在 `.vissandbox/death-pose-preview/dissolve/` 输出正式绘制帧、缩放对照与 `dissolve.gif`，不改写跟随镜头图解。左侧为平地戴帽常服，右侧为高空反向常服。另有泳装和 108 格高空场景。第 118、119 帧对比原始身体像素，第 120 帧检查消融，后续检查暂停重绘、粉蝶存续、清场与中途复活。正式死亡特效调参见 [DeathDissolve](../../System/DeathDissolve.cs) 和 [蝶群路线](../../System/DeathDissolve.Wings.cs)。
+`pwsh -File Tools/PlayerPosePreview/run.ps1 -Dissolve` 运行死亡回归并在 `.vissandbox/death-pose-preview/dissolve/` 输出正式绘制帧、缩放对照与 `dissolve.gif`，不改写跟随镜头图解。左侧为平地戴帽常服，右侧为高空反向常服。另有泳装和 108 格高空场景。第 118、119 帧对比原始身体像素，第 120 帧检查消融，后续检查暂停重绘、粉蝶存续、清场与中途复活。第 265、300 帧另检查死亡蝶没有误用火红色板。正式死亡特效调参见 [DeathDissolve](../../System/DeathDissolve.cs) 和 [蝶群路线](../../System/DeathDissolve.Wings.cs)。
 
 [常服碰撞箱](图解/死亡动画碰撞箱/常服.png) · [泳装碰撞箱](图解/死亡动画碰撞箱/泳装.png) · [镜头跟随动图](图解/死亡动画碰撞箱/镜头跟随.gif)
 

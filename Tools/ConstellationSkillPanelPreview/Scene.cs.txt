@@ -125,6 +125,12 @@ internal sealed class PanelScene
             if (!_state.Unlock()) throw new InvalidOperationException("Expected the shield to be learnable.");
             if (scenario == "witch-relations") _state.Select(nameof(AshenWitchSkill));
         }
+        if (scenario == "spire")
+        {
+            _state = new(Fixtures.Player(typeof(WinterSpireSkill)));
+            _state.Select(nameof(WinterSpireSkill));
+            _state.Current.Skill.MaxCD = ((WinterSpireSkill)_state.Current.ModSkill).PreviewCooldown;
+        }
         if (scenario == "thunder")
         {
             _state = new(Fixtures.Player(typeof(LightningSkill)));

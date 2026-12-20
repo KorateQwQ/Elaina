@@ -4,17 +4,34 @@
 
 双击同目录的 `打开火蝴蝶调参.cmd`，或执行 `./Tools/FireTornadoLookPreview/start-editor.ps1`。页面只显示火蝴蝶，默认循环散场片段。「全程」可查看常态生成，「全景」可查看较大活动范围。初次打开、修改参数或换随机种子时，本机服务用正式 C# 粒子逻辑计算整段姿态。页面在内存中按游戏帧索引，播放和拖时间轴都只读取目标帧。
 
-网页使用正式蝶翼曲线、笔触贴图和材质参数。WebGL 在浏览器中执行对应 KL 的溢色提取、四级高斯降采样和重建合成，使用缩放编码的 RGBA8 缓冲区。没有 WebGL 的浏览器使用 Canvas 2D 线条预览。完整技能的 FNA 验证仍使用下方的离线导出入口。
+网页使用正式蝶翼曲线、笔触贴图和轻透红色板。燕尾的尾突与后翅同步折叠。WebGL 读取正式外缘和尾丝的 HDR 顶点色，用分瓣渐变近似翼膜，在缩放编码的 RGBA8 缓冲区做五级高斯降采样和归一化重建。没有 WebGL 的浏览器使用 Canvas 2D 渐变，不模拟 Bloom。精确颜色、光芯和完整技能以 FNA 离线导出为准。
 
 滑块和数值框都可以调参。暂停或拖动时间轴后，改值会用同一随机种子重绘当前帧。初始速度是相对龙卷中心的首帧位移，单位为像素/帧；大小是翼根到翼尖的基础长度，散场蝶使用页面标明的尺度。常态生成间隔设为 0 可单看散场蝶。数量很大时会自动缩短放蝶间隔，以便在消融结束前放完，页面会显示实际间隔。
 
-实机参数直接写在 `ElainaModSkills/Skills/Fire/FireButterflyTuning.cs` 的 13 个表达式体属性里。修改箭头右侧的数值并应用 C# 热重载，下一次施放火龙卷就会使用新值。每个龙卷在首次客户端 AI 时读取一次全部参数。
+网页调节的 13 个数值在 `ElainaModSkills/Skills/Fire/FireButterflyTuning.cs` 里。修改箭头右侧的数值并应用 C# 热重载，下一次施放火龙卷就会使用新值。每个龙卷在首次客户端 AI 时读取一次这组数值。
 
 网页的「保存到项目」只更新这个 C# 文件里对应的数值。「还原项目值」从该文件重新读取。「导出 JSON」可供单独备份。
 
 散场数量支持 0～256。水平和垂直跨度是以龙卷中心为原点的出生椭圆全宽和全高，任一轴设 0 即可单轴分布。落点和绕行相位均随种子变化；少量蝶优先避开后续轨迹，大群在随机候选点中优先选间距较大的落点。高密度下允许交叉。单次数量超过剩余消融帧数时，会在同一帧放出多只。
 
 `./Tools/FireTornadoLookPreview/run.ps1 -BenchmarkButterflies` 使用同一张余焰画面比较 0、16、64、256 只存活蝴蝶的 FNA 绘制耗时，包含 KL Bloom 与每帧一个像素的同步回读。各组预热 15 帧、记录 60 帧，排除粒子生成与游戏逻辑，便于单独评估增加数量的绘制开销。
+
+## 圆翼与燕尾对照
+
+在仓库根目录运行 `./Tools/FireButterflyPreview/run.ps1 -Compare`。隐藏窗口的 FNA 预览使用正式蝶翼绘制器、`PortalLine.png` 和 KL Bloom，左右两栏共用相同姿态和扇翅相位。输出在 `.vissandbox/butterfly-glass/`，每组有 GIF 动图和同名 PNG 首帧：
+
+- `fire`：正式轻透红翼膜。`moonlight`：同一套绘制换成原蓝色色板。两组下排均为 1:1 翼长采样，大图放慢扇翅以便看清轮廓。导出前在透明底检查两套色板的首帧覆盖率逐像素一致，并检查圆翼、燕尾都有足够的半透明着色面积。
+- `swarm`：两栏共用同一批 `FireTornadoButterfly`，缩小出生范围，翼长放大 2.5 倍，按每秒 30 个游戏帧慢放。未叠加龙卷本体。
+
+火龙卷和死亡蝶默认都是 B 燕尾，分别由 `FireButterflyTuning.Shape` 和 `FireButterflyDrawing.PinkShape` 控制。把对应属性改为 `ButterflyShape.Round` 并热重载，可单独切回 A 圆翼。两者共用翼膜绘制，分别使用 `FireButterflyDrawing.Fire` 和 `FireButterflyDrawing.Pink` 色板。调参页的基础翼长只影响火龙卷，死亡蝶独立读取 `FireButterflyTuning.PinkSize`。死亡叠加层不经过 KL Bloom，使用 `DeathDissolve.WingGain` 补亮 RGB，不改变翼膜透明度。
+
+不加 `-Compare` 可在 `.vissandbox/fire-butterflies/` 导出当前轮廓的独立环飞和近景动图。环飞轨迹仅用于观察姿态，绘制器与模组共用。
+
+`./Tools/FireButterflyPreview/run.ps1 -Palette` 用同一组飞行实例，逐帧核对正式火蝶、死亡蝶与参考燕尾在 Bloom 前的覆盖率；任一正式入口改回圆翼都会使这项定稿检查失败。`.vissandbox/butterfly-palette/same-frame.png` 取原对照动图第 008 号帧，下方为同一区域放大；`same-flight.webp` 从这帧开始循环。三栏依次为参考蓝、旧版火红、正式轻透红。灰度增量取第 008 号帧中有覆盖的像素，比较开启 Bloom 后与同位置空背景的平均灰度差，不是 Alpha 或物理亮度。
+
+`-Palette` 同时导出火蝶在实机截图背景色 `#409194`（`day.png`）、浅蓝天（`sky.png`）以及关闭 Bloom 的青色背景（`day-unlit.png`）上的六种姿态。上中下三排分别用 1×、2×、4× 投影。按透明底的覆盖率筛出翼膜，每排单独检查亮度的第 5 百分位不低于背景，避免亮边和大图掩盖小尺寸下的暗斑。
+
+`night-base.png` 与 `night.png` 使用相同的五级 KL Bloom，区别仅在于是否向外缘、尾丝写入 HDR 颜色。逐排比较轮廓外像素的红通道增量总和，不把亮边本身算作光晕。`FireButterflyDrawing.FireRimGain` 控制翼尖增益，`FireRootLight` 控制翼根保留多少增益，透明度低于 `FullRimOpacity` 时平滑收回增益。关闭 KL Bloom 时直接使用原色，不改变翼膜、分瓣线或粉蝶。
 
 ## 离线导出
 
@@ -38,7 +55,11 @@ powershell.exe -NoProfile -ExecutionPolicy Bypass -File Tools/FireTornadoLookPre
 
 同目录的 `spiral-release.gif` 以 30 帧/秒播放轴心局部。轨迹检查测量出生偏距、清晰可见阶段的最大上升、横向扩散和单帧位移，并检查绕行经过前后两面时的横移方向。
 
+`./Tools/FireTornadoLookPreview/run.ps1 -NightFinale -CheckDefaults` 在 `out/finale/night/` 逐 tick 导出夜景收尾。`finale.gif` 为原速全景，`wings-slow.gif` 从火焰散开时开始，以半速播放同一组帧的局部，像素放大 3 倍。两段都保留火星、余焰和正式蝶群参数，不额外增亮或聚拢。原生画面为 `000.png` 起的 1000×1200 帧序列，按 `count.txt` 限定帧数，60 帧/秒播放。
+
 `./Tools/FireTornadoLookPreview/run.ps1 -Opening` 后台导出 `.vissandbox/fire-tornado-look/out/shell/shell-burst.gif`（左昼右夜）和原尺寸逐帧 PNG。底部环带从稀疏火纹逐渐连成旋转的亮弧，沿用爆发环带的前后分层。宽风丝与细火芯都从两侧不同高度显现，前端先随风卷入、尾部稍后跟进；检查第 18、36、54、68 帧的横向收束和点火前的余势。预览使用正式光带、火蝶、尾迹与爆发代码，包含径向模糊，不模拟震屏。
+
+火蝶先画拖尾、再画半透明蝶翼。`FireTornadoOpening.BuildTail` 按距蝶身的距离分别调整发光和宽度，防止高亮尾迹从后翅透出。`TailRootInset`、`TailFullLightDistance`、`TailFullWidthDistance` 均以基础翼长为单位。开场导出会在 1×、1.5×、2× 下检查蝶心没有尾迹颜色、亮带与蝶身之间有过渡，且没有整条消失。可对照第 17、23 帧的高速入场与第 68 帧的弯道。
 
 `SourceDistance` 控制来流离轴距离，风丝半径从该起点等比收至 `WindRadius` 或 `CoreRadius`；`EntryTurns` 和 `SpinGain` 控制起转和加速，`WakeDuration` 控制保留多长的飞行历史。开场用宽幅镜头保留两侧远端。导出用三个种子检查两侧入场、前后面交替，并测量八帧前的风头距当前带身折线的距离；只检查头尾间距不能排除整条光带平移。第 68 帧昼景可检查蝶尾连续性；蝶尾继续使用正式 XNB 的 Tail pass，底部环带的消融、颜色和缩放与游戏共用。
 

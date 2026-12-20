@@ -20,9 +20,31 @@ namespace 伊蕾娜.ElainaModSkills.Skills.Fire
     {
         internal static object BrowserShape()
         {
+            var shape = FireButterflyTuning.Shape;
+            var (wing, _, detail) = new WingPaths().Get(shape);
+            var rim = Fire.Edge.ToVector4();
+            var hot = HotRim(rim, 1f);
+            float[][] Highlight(Vector2[] path) => path.Select(point => {
+                var c = Vector4.Lerp(rim, hot, RimLight(point.X));
+                return new[] { c.X, c.Y, c.Z, c.W };
+            }).ToArray();
+            return new { Wings = BrowserShape(Fire, shape), WingRim = Highlight(wing), TailRim = Highlight(detail), FullRimOpacity };
+        }
+        internal static object BrowserPinkShape() => BrowserShape(Pink, PinkShape);
+
+        static object BrowserShape(Palette p, ButterflyShape shape)
+        {
             static float[][] PointsOf(Vector2[] path) => path.Select(v => new[] { v.X, v.Y }).ToArray();
-            return new { Paths = new[] { PointsOf(Outline), PointsOf(Division), PointsOf(Antenna), PointsOf(Axis) },
-                Ink = new[] { Ink.X, Ink.Y, Ink.Z }, PenRadius, FoldBias, FoldAmplitude, TipLag, WingTwist, PerspectiveDistance };
+            static float[] Rgba(Color c) => [c.R / 255f, c.G / 255f, c.B / 255f, c.A / 255f];
+            var (wing, split, detail) = new WingPaths().Get(shape);
+            bool swallowtail = shape == ButterflyShape.Swallowtail;
+            var axis = swallowtail ? Axis.Select(v => v * BodyLength).ToArray() : Axis;
+            return new { Paths = new[] { PointsOf(wing), PointsOf(split), PointsOf(detail), PointsOf(axis) },
+                Swallowtail = swallowtail, TailWidth, MinTailRadius, TailProfile = Enumerable.Range(0, detail.Length).Select(TailProfile).ToArray(),
+                Drop = Rgba(p.Drop), DropSize = new[] { TailLight.X, TailLight.Y },
+                Shade = Rgba(p.Shade), Tip = Rgba(p.Tip), Root = Rgba(p.Root), Core = Rgba(p.Core), Halo = Rgba(p.Halo),
+                Rim = Rgba(p.Edge), RimWidth, PenRadius,
+                FoldBias, FoldAmplitude, TipLag, WingTwist, PerspectiveDistance };
         }
     }
 }

@@ -53,22 +53,22 @@ public sealed class HeavenlyThunder : ElainaBasicProjectile
         if (!HasAuthority() || Age < nextStrike || Projectile.timeLeft <= DescentTicks) return;
         nextStrike = Age + Interval(Main.rand.NextFloat());
         Vector2 center = Owner.MountedCenter;
-        float top = Math.Max(0, center.Y - AboveCaster);
+        float top = ThunderTerrain.StrikeTop(center.Y);
         float bottom = Math.Min((Main.maxTilesY - 1) * 16f, center.Y + BelowCaster);
-        var (end, aimY) = Main.rand.NextFloat() < LockChance ? PickTarget(center.X, top, bottom) : default;
+        var (end, aimY) = Main.rand.NextFloat() < LockChance ? PickTarget(center, top, bottom) : default;
         if (aimY == 0)
         {
             float x = Math.Clamp(center.X + Main.rand.NextFloat(-HorizontalReach, HorizontalReach), 16f, (Main.maxTilesX - 1) * 16f);
-            end = new(x, ThunderTerrain.Surface(x, top, bottom));
+            end = new(x, ThunderTerrain.Surface(x, top, bottom, center.Y));
             if (end.Y <= top) return;
         }
-        // 途经点与落点同列。同步种子和高度即可，不让其他端按各自的 NPC 位置重新瞄准。
+        // 同步施法者高度快照，避免雷源被世界顶截断后无法反推穿砖边界。
         Projectile.NewProjectile(Projectile.GetSource_FromThis(), end, Vector2.Zero,
             ModContent.ProjectileType<ThunderStrike>(), Projectile.damage, 0, Projectile.owner,
-            Main.rand.Next(1, 1 << 24), top, aimY);
+            Main.rand.Next(1, 1 << 24), center.Y, aimY);
     }
 
-    private (Vector2 End, float AimY) PickTarget(float centerX, float top, float bottom)
+    private (Vector2 End, float AimY) PickTarget(Vector2 center, float top, float bottom)
     {
         (Vector2 End, float AimY) selected = default;
         Span<double> scores = stackalloc double[Main.maxNPCs];
@@ -76,9 +76,9 @@ public sealed class HeavenlyThunder : ElainaBasicProjectile
         double best = 0;
         foreach (NPC npc in Main.ActiveNPCs)
         {
-            if (npc.life <= 0 || !npc.CanBeChasedBy(Projectile) || Math.Abs(npc.Center.X - centerX) > HorizontalReach) continue;
+            if (npc.life <= 0 || !npc.CanBeChasedBy(Projectile) || Math.Abs(npc.Center.X - center.X) > HorizontalReach) continue;
             Vector2 aim = npc.Center + npc.velocity * DescentTicks;
-            if (Math.Abs(aim.X - centerX) > HorizontalReach || aim.X < 16 || aim.X > (Main.maxTilesX - 1) * 16f
+            if (Math.Abs(aim.X - center.X) > HorizontalReach || aim.X < 16 || aim.X > (Main.maxTilesX - 1) * 16f
                 || aim.Y <= top || aim.Y > bottom) continue;
             // U^(1/权重) 取最大值，等价于按权重抽一次。共享主体只抽一次，遮挡的体节不占名额。
             ref double score = ref scores[npc.GetElementAnchorNPC().whoAmI];
@@ -89,7 +89,7 @@ public sealed class HeavenlyThunder : ElainaBasicProjectile
             }
             // 只有可能替换当前目标时才查地形，不给每只怪都扫描整列瓦片。
             if (score <= best) continue;
-            float surface = ThunderTerrain.Surface(aim.X, top, bottom);
+            float surface = ThunderTerrain.Surface(aim.X, top, bottom, ThunderTerrain.CollisionFrom(center.Y, aim.Y));
             float head = aim.Y - npc.height * .5f;
             if (surface <= top || head >= surface) continue;
             best = score;

@@ -1,4 +1,4 @@
-param([string]$TmlPath = 'D:/Steam/steamapps/common/tModLoader', [switch]$Butterflies, [switch]$Live, [switch]$CheckDefaults, [switch]$BenchmarkButterflies, [switch]$Opening, [switch]$ShellBurst, [switch]$BakeShell)
+param([string]$TmlPath = 'D:/Steam/steamapps/common/tModLoader', [switch]$Butterflies, [switch]$Live, [switch]$CheckDefaults, [switch]$BenchmarkButterflies, [switch]$Opening, [switch]$ShellBurst, [switch]$BakeShell, [switch]$NightFinale)
 $ErrorActionPreference = 'Stop'
 $root = (Resolve-Path (Join-Path $PSScriptRoot '../..')).Path
 $kl = (Resolve-Path (Join-Path $root '../KL')).Path
@@ -12,6 +12,7 @@ $out = Join-Path $work 'out'
 if ($BakeShell) { $options += '--bake-shell' }
 if ($ShellBurst) { $options += '--shell-burst' }
 if ($Opening) { $options += '--opening' }
+if ($NightFinale) { $Butterflies = $true; $options += '--night-finale' }
 if ($Butterflies -or $BenchmarkButterflies) { $options += '--butterflies' }
 if ($BenchmarkButterflies) { $options += '--benchmark-butterflies' }
 if ($Live) { $options += '--live' }
@@ -27,6 +28,7 @@ if ($ShellBurst -or $Opening) {
     if ($LASTEXITCODE -ne 0) { throw 'Shell animation export failed' }
 }
 if ($Butterflies -and !$Live -and !$BenchmarkButterflies) {
-    python "$PSScriptRoot/finale.py" "$work/out/finale"
+    if ($NightFinale) { python "$PSScriptRoot/finale.py" "$out/finale/night" --night }
+    else { python "$PSScriptRoot/finale.py" "$out/finale" }
     if ($LASTEXITCODE -ne 0) { throw 'Butterfly animation export failed' }
 }

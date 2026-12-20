@@ -41,9 +41,12 @@ internal sealed partial class ThunderBolt
     internal Vector2 Source => nodes[0].P;
     internal float Size { get; private set; }
 
-    internal static ThunderBolt Rent(uint seed, Vector2 end, float top, bool visuals, float aimY = 0)
+    private float collisionFrom;
+
+    internal static ThunderBolt Rent(uint seed, Vector2 end, float top, bool visuals, float aimY = 0, float? collisionFrom = null)
     {
         var bolt = Pool.Count > 0 ? Pool.Pop() : new ThunderBolt();
+        bolt.collisionFrom = collisionFrom ?? top;
         bolt.Build(seed, end, top, visuals, aimY);
         return bolt;
     }
@@ -77,7 +80,7 @@ internal sealed partial class ThunderBolt
                 b.Y = contactY;
                 changed = true;
             }
-            if (!ThunderTerrain.ClipLiquid(nodes[i - 1].P, ref b)) continue;
+            if (!ThunderTerrain.ClipLiquid(nodes[i - 1].P, ref b, collisionFrom)) continue;
             used = i + 1;
             return true;
         }
@@ -241,7 +244,7 @@ internal sealed partial class ThunderBolt
     internal bool Hits(Rectangle target)
     {
         Vector2 end = End;
-        // 主干和落点都只打液面以上露出的部分，圆形判定的下半边不能隔水伤害。
+        // 主干和接地圆都不能打到这道雷被截断的位置以下。
         if (target.Width <= 0 || target.Height <= 0 || target.Top >= end.Y || target.Bottom <= Source.Y || nodes[main.Last].Distance <= 0) return false;
         // Rectangle.Right 为开区间。贴着岸边的目标不能借右侧第一列干燥瓦片绕过液面。
         float right = BitDecrement(target.Right);
@@ -269,5 +272,5 @@ internal sealed partial class ThunderBolt
         return false;
     }
 
-    private bool Exposed(float x, int top, float y) => top < ThunderTerrain.Surface(x, Source.Y, Max(y, top + 1));
+    private bool Exposed(float x, int top, float y) => top < ThunderTerrain.Surface(x, Source.Y, Max(y, top + 1), collisionFrom);
 }

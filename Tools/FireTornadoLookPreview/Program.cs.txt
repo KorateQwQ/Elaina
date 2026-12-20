@@ -24,6 +24,7 @@ internal static class Program
         if (args.Contains("--live")) { ButterflyEditor.Run(args[1], args[2]); return; }
         using var game = new LookPreview(args[0], args[1], args[2], args.Contains("--opening"));
         game.ShowButterflies = args.Contains("--butterflies");
+        game.NightFinale = args.Contains("--night-finale");
         game.BakeShell = args.Contains("--bake-shell");
         game.ShellBurst = game.BakeShell || args.Contains("--shell-burst") || args.Contains("--opening");
         game.ShowOpening = args.Contains("--opening") || game.ShellBurst;
@@ -349,21 +350,19 @@ sealed partial class LookPreview : Game
 
     Color[] Composite(Look look, int frame, bool night)
     {
-        using var scene = new RenderTarget2D(GraphicsDevice, Width, Height, false, SurfaceFormat.Color, DepthFormat.None,
+        bool blur = ShowOpening && frame >= 0 && frame < FireTornadoOpening.BlurTicks;
+        using var scene = new RenderTarget2D(GraphicsDevice, Width, Height, blur, SurfaceFormat.Color, DepthFormat.None,
             0, RenderTargetUsage.PreserveContents);
         DrawScene(scene, look, frame, night);
         if (BakeShell && ShellVisible(frame)) CompositeShellGlow(scene, look, frame);
         var pixels = new Color[Width * Height];
-        if (ShowOpening && frame >= 0 && frame < FireTornadoOpening.BlurTicks)
+        if (blur)
         {
             using var post = new RenderTarget2D(GraphicsDevice, Width, Height);
             GraphicsDevice.SetRenderTarget(post);
-            openingBlur.Parameters["center"].SetValue(Center / new Vector2(Width, Height));
-            openingBlur.Parameters["Iteration"].SetValue(FireTornadoOpening.BlurSamples);
-            openingBlur.Parameters["strength"].SetValue(FireTornadoOpening.BlurStrength * (1 - frame / (float)FireTornadoOpening.BlurTicks));
             batch.Begin(SpriteSortMode.Immediate, BlendState.Opaque, SamplerState.LinearClamp, DepthStencilState.None, RasterizerState.CullNone);
-            openingBlur.CurrentTechnique.Passes[0].Apply();
-            batch.Draw(scene, Vector2.Zero, Color.White);
+            RadialBlurPass.DrawFromMip(batch, openingBlur, scene, Center,
+                FireTornadoOpening.BlurStrength * (1 - frame / (float)FireTornadoOpening.BlurTicks), FireTornadoOpening.BlurSamples);
             batch.End();
             GraphicsDevice.SetRenderTarget(null);
             post.GetData(pixels);
@@ -412,7 +411,7 @@ sealed partial class LookPreview : Game
                 FireTornadoOpening.DrawFire(batch, sparkDot, openingGlow, Center, frame + duration, duration, openingFlights);
                 Begin(0);
                 if (frame < 0) FireTornadoOpening.DrawWings(butterflyDrawing,
-                    projection, Center, frame + duration, duration, openingFlights);
+                    projection, Center, frame + duration, duration, openingFlights, bloom: true);
                 if (FireTornadoOpening.Exposure(frame) > 0) DrawFront(look, frame, burstOnly: true);
                 if (openingRing) DrawSlash(look, frame, false, shell: true);
                 Begin(0);
@@ -488,12 +487,40 @@ sealed partial class LookPreview : Game
     }
     Texture2D openingGlow;
     Effect openingBlur;
+    static void CheckButterflyTail(FireTornadoOpening.Flight flight, int duration)
+    {
+        Span<VertexPositionColorTexture> strip = stackalloc VertexPositionColorTexture[2 * 65];
+        bool sawBrightTail = false;
+        foreach (float zoom in new[] { 1f, 1.5f, 2f })
+        for (int age = (int)(flight.Delay * duration) + 1; age < duration; age++)
+        {
+            if (!FireTornadoOpening.BuildTail(strip, flight, Vector2.Zero, age, duration, zoom))
+                throw new InvalidOperationException($"Missing butterfly trail at {age}");
+            var head = FireTornadoOpening.Path(flight, age / (float)duration);
+            bool connected = false, bright = false;
+            for (int i = 0; i < strip.Length; i += 2)
+            {
+                var mid = (strip[i].Position + strip[i + 1].Position) * .5f;
+                float distance = Vector2.Distance(new Vector2(mid.X, mid.Y), head) / flight.Size;
+                int red = strip[i].Color.R;
+                if ((i == 0 && red != 0) || (distance < .33f && red > 40))
+                    throw new InvalidOperationException($"Trail obscured butterfly at {age}, {zoom}x: {distance:F2}, R={red}");
+                connected |= distance < .95f && red > 16;
+                bright |= distance > 2 && red > 96;
+            }
+            if (bright && !connected) throw new InvalidOperationException($"Detached butterfly trail at {age}, {zoom}x");
+            sawBrightTail |= bright;
+        }
+        if (!sawBrightTail) throw new InvalidOperationException("Missing bright section of butterfly trail");
+    }
+
     static void CheckGatherMotion(int duration)
     {
         foreach (int seed in new[] { 13, 703, 1297 })
         {
             foreach (var butterfly in FireTornadoOpening.CreateFlights(new Random(seed)))
             {
+                CheckButterflyTail(butterfly, duration);
                 float t = butterfly.Delay + butterfly.Approach;
                 const float dt = .0005f;
                 Vector2 At(float progress) => FireTornadoOpening.Path(butterfly, progress);
@@ -546,7 +573,7 @@ sealed partial class LookPreview : Game
                 starts.Max(p => p.Y) - starts.Min(p => p.Y) < 260)
                 throw new InvalidOperationException("Opening light must enter from both sides and multiple heights.");
         }
-        Console.WriteLine("Light intake: projected wake history, front/back crossings and lateral convergence passed (3 seeds).");
+        Console.WriteLine("Light intake: butterfly tail clearance and connection (1x/1.5x/2x), wake history, crossings and convergence passed (3 seeds).");
     }
     FireTornadoOpeningDrawing openingDrawing;
     FireTornadoAirflow openingFlow;
@@ -562,7 +589,7 @@ sealed partial class LookPreview : Game
         using var drawing = new FireTornadoOpeningDrawing(GraphicsDevice, flow, mantle);
         openingDrawing = drawing;
         using var effects = new ContentManager(Services, Path.Combine(kl, "Effects/Content"));
-        openingBlur = effects.Load<Effect>("RadialBlur");
+        openingBlur = effects.Load<Effect>("RadialBlurMip");
         using var stream = File.OpenRead(Path.Combine(elaina, FireButterflyDrawing.LinePath + ".png"));
         using var line = Texture2D.FromStream(GraphicsDevice, stream);
         using var wings = new FireButterflyDrawing(GraphicsDevice, line);

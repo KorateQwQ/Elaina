@@ -6,8 +6,8 @@
 
 ## 资源与重建
 
-- [Capture.cs.txt](Capture.cs.txt) 在隐藏 FNA 窗口里调用 KL 的 `PlayerDeathPose.Start/Update/Draw`，使用 `Items/Armors/新版身体/Death.png`，以白光、平坦石面和默认碰撞箱导出常服无帽动作。`run.ps1` 生成 [assets.js](assets.js)，包含去重后的透明姿势、腰点轨迹和 `FireButterflyDrawing.BrowserShape()` 的曲线与振翅参数。正常播放无需启动 FNA。
-- 蝶翼使用 [火龙卷的 projectWings](../FireTornadoLookPreview/wings.js)，粉色描边、光晕、飞行轨迹、镜头和身体消融由 Canvas 2D 绘制。正式实现见 [DeathDissolve.cs](../../System/DeathDissolve.cs) 和 [DeathDissolve.Wings.cs](../../System/DeathDissolve.Wings.cs)。正式绘制回归用 `pwsh -File Tools/PlayerPosePreview/run.ps1 -Dissolve`。
+- [Capture.cs.txt](Capture.cs.txt) 在隐藏 FNA 窗口里调用 KL 的 `PlayerDeathPose.Start/Update/Draw`，使用 `Items/Armors/新版身体/Death.png`，以白光、平坦石面和默认碰撞箱导出常服无帽动作。`run.ps1` 生成 [assets.js](assets.js)，包含去重后的透明姿势、腰点轨迹和 `FireButterflyDrawing.BrowserPinkShape()` 的曲线、粉色色板与振翅参数。正常播放无需启动 FNA。
+- 死亡蝶使用 B 燕尾和独立的粉色色板，复用[火龙卷的投影](../FireTornadoLookPreview/wings.js)，两条尾突随翅膀开合。Canvas 2D 使用渐变近似粉色半透明翼膜，光晕、飞行轨迹、镜头和身体消融由播放器绘制。正式实现见 [DeathDissolve.cs](../../System/DeathDissolve.cs) 和 [DeathDissolve.Wings.cs](../../System/DeathDissolve.Wings.cs)。正式绘制回归用 `pwsh -File Tools/PlayerPosePreview/run.ps1 -Dissolve`。
 - [paint.py](paint.py) 用固定种子生成 [dusk.png](dusk.png) 和 [moss.png](moss.png)，分别为夜景远景和草地前景。[fragment.py](fragment.py) 可将同一播放器及依赖内联到指定的 HTML 片段中。
 
 在模组根目录运行下列命令。`-Check` 只比对已保存的 `assets.js`，去掉该参数才会更新。绘制背景需要 Python 和 Pillow，浏览器检查使用可由 Node 解析的 Playwright 及本机 Chrome。

@@ -1,0 +1,100 @@
+using Microsoft.Xna.Framework;
+using Microsoft.Xna.Framework.Graphics;
+using SDL2;
+using 伊蕾娜.ElainaModSkills.Skills.Ice;
+
+using var game = new Probe(args);
+game.RunOneFrame();
+if (!game.Done) throw new InvalidOperationException("Missing draw");
+
+sealed class Probe : Game
+{
+    public bool Done { get; private set; }
+    readonly string output, root;
+    public Probe(string[] args)
+    {
+        root=args[0];output=args[1]; Content.RootDirectory = root+"/Effects/Content";
+        _ = new GraphicsDeviceManager(this) { GraphicsProfile = GraphicsProfile.HiDef, SynchronizeWithVerticalRetrace = false };
+        IsFixedTimeStep = false;
+        SDL.SDL_HideWindow(Window.Handle); Hidden();
+    }
+    void Hidden()
+    {
+        var flags = (SDL.SDL_WindowFlags)SDL.SDL_GetWindowFlags(Window.Handle);
+        if (!flags.HasFlag(SDL.SDL_WindowFlags.SDL_WINDOW_HIDDEN) || flags.HasFlag(SDL.SDL_WindowFlags.SDL_WINDOW_SHOWN))
+            throw new InvalidOperationException("Visible preview");
+    }
+    protected override void LoadContent() => Hidden();
+    protected override void Draw(GameTime time)
+    {
+        if (Done) return;
+        Hidden();
+        string assets=root+"/Effects/Tex/WinterSpire/";
+        Texture2D Load(string path) {using var input=File.OpenRead(path); return Texture2D.FromStream(GraphicsDevice,input);}
+        using var ice=Load(assets+"Icefield.png");using var sky=Load(assets+"Sky.png");
+        using var veins=Load(assets+"Veins.png");using var flakes=Load(assets+"Flakes.png");
+        using var forest=Load(root+"/Tools/ShardbindPreview/Assets/ForestDay.png");
+        using var batch=new SpriteBatch(GraphicsDevice);
+        using var pixel=new Texture2D(GraphicsDevice,1,1);pixel.SetData(new[]{Color.White});
+        using var r=new SpireRenderer(GraphicsDevice,Content.Load<Effect>("WinterSpire"),ice,sky,veins,flakes,File.ReadAllBytes(assets+"Spire.bin"));
+        var ages=Enumerable.Range(0,SpireTimeline.Length);
+        if(!ages.Where(SpireTimeline.Hit).SequenceEqual(new[]{369,402,429,447}) || ages.Count(SpireTimeline.Aerial)!=115) throw new Exception("Timing");
+        foreach(var (w,h) in new[]{(1920,1080),(1366,768),(2560,1080),(3840,2160),(640,360)})
+        {
+            using var target=new RenderTarget2D(GraphicsDevice,w,h);
+            // 无实体时，叠加高层冰面不应改变底图。覆盖静止冰原和碾压时的非整数机位。
+            foreach(int tick in new[]{350,450}){
+                Hidden();
+                Color[] Ice(bool shelf){
+                    GraphicsDevice.SetRenderTarget(target);
+                    r.Background(batch,tick,false);
+                    if(shelf)r.Background(batch,tick,true);
+                    GraphicsDevice.SetRenderTarget(null);
+                    var data=new Color[w*h];target.GetData(data);return data;
+                }
+                var behind=Ice(false);var layered=Ice(true);
+                int maxDelta=0;
+                for(int k=0;k<behind.Length;k++){
+                    var a=behind[k];var b=layered[k];
+                    maxDelta=Math.Max(maxDelta,Math.Max(Math.Abs(a.R-b.R),Math.Max(Math.Abs(a.G-b.G),Math.Abs(a.B-b.B))));
+                }
+                if(maxDelta>2)throw new Exception($"Ice seam {w}x{h} tick {tick}: RGB delta {maxDelta}");
+            }
+            int[] picks=w==1920 ? [0,24,48,72,90,105,120,135,150,180,205,206,230,264,294,314,320,321,330,350,365,370,386,450,495,540,586,673] : [72,120,180,270,350,450];
+            foreach(int i in w==640 ? ages : picks.AsEnumerable())
+            {
+                Hidden();GraphicsDevice.SetRenderTarget(target);GraphicsDevice.Clear(Color.Black);
+                var caster = new Vector2(.5f);
+                if(i<SpireTimeline.Lift){
+                    var move=SpireTimeline.Ascent(i);
+                    caster.Y+=move.Height*move.Zoom;
+                    // 原版远景的替身：地表比近景的施法点移动慢，顶部延伸天空颜色。
+                    int width=(int)(w*move.Zoom),height=(int)(h*move.Zoom);
+                    int top=(h-height)/2+(int)(h*move.Height*.4f);
+                    batch.Begin();
+                    if(top>0)batch.Draw(forest,new Rectangle(0,0,w,top),new Rectangle(0,0,forest.Width,1),Color.White);
+                    batch.Draw(forest,new Rectangle((w-width)/2,top,width,height),Color.White);
+                    batch.End();
+                }
+                else if(SpireTimeline.Field(i)||SpireTimeline.Aerial(i))r.Background(batch,i,false);
+                else {batch.Begin();batch.Draw(forest,target.Bounds,Color.White);batch.End();}
+                if(SpireTimeline.Field(i)){
+                    int y=(int)(r.Frame(i).Cam.Y*h/800);
+                    batch.Begin();
+                    for(int j=-20;j<20;j++)batch.Draw(pixel,new Rectangle(w/2+j*29,y-35+(int)(70*Math.Sin(j*.25)),27,42),Color.IndianRed);
+                    batch.End();r.Background(batch,i,true);
+                }
+                r.Draw(batch,target,i,default,caster);GraphicsDevice.SetRenderTarget(null);
+                if(w==640)continue;
+                var pixels=new Color[w*h];target.GetData(pixels);
+                int dark=pixels.Count(c=>c.R<4 && c.G<4 && c.B<4);
+                if(i==320 || i==321){if(dark!=pixels.Length)throw new Exception("Blackout leak");}
+                else if(i==540){if(pixels.Any(c=>c.R<250||c.G<250||c.B<250))throw new Exception("Whiteout leak");}
+                else if(i!=365 && i!=370 && dark>pixels.Length*.85)throw new Exception($"Missing image {i}");
+                using var file=File.Create(Path.Combine(output,$"{w}-{i}.png"));target.SaveAsPng(file,w,h);
+            }
+            Console.WriteLine($"PASS {w}x{h}");
+        }
+        Done=true;
+    }
+}

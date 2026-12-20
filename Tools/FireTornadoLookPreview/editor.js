@@ -70,7 +70,7 @@ async function reloadTimeline(){
     for(let i=1;i<=end;i++){const count=counts[cursor++];offsets[i]=cursor;cursor+=count*14;}
     if(cursor!==counts.length)throw Error('蝴蝶轨迹长度有误');
     offsets[end+1]=cursor+1;timeline={poses,offsets,end};shown=true;invalidate();updateInfo();
-  } catch(e){status(e.message,true);} finally {busy=false;if(version!==revision)reloadTimeline();}
+  } finally {busy=false;if(version!==revision)reloadTimeline();}
 }
 function loop(now){
   if(playing && shown && !document.hidden){tick+=(now-lastTime)*.060*Number($('rate').value);if(tick>+$('time').max)tick=startTick();}
@@ -100,4 +100,5 @@ async function init(){
   document.addEventListener('visibilitychange',()=>{lastTime=performance.now();});await reloadTimeline();lastTime=performance.now();requestAnimationFrame(loop);
 }
 window.addEventListener('unhandledrejection',e=>status(String(e.reason),true));
-init().catch(e=>status(location.protocol==='file:'?'请通过启动脚本打开此页面，以读取项目配置和粒子轨迹。':e.message,true));
+if(location.protocol==='file:')status('请通过启动脚本打开此页面，以读取项目配置和粒子轨迹。',true);
+else init();

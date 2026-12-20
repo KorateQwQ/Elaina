@@ -1,6 +1,6 @@
 namespace 伊蕾娜.ElainaModSkills.Skills.Fire;
 
-/// <summary>实机调参直接修改箭头右侧的数值。应用热重载后，下一个火龙卷读取新值。</summary>
+/// <summary>热重载后外形随绘制更新，出场和飞行参数从下一次火龙卷起生效。</summary>
 internal static class FireButterflyTuning
 {
     // 出场：数量（0～256）、间隔（游戏帧）、出生椭圆的全宽和全高（像素）。
@@ -17,9 +17,14 @@ internal static class FireButterflyTuning
     internal static float TurnSpeed => 0.092f;
     internal static int Lifetime => 64;
 
-    // 蝶翼：基础翼长区间（翼根至翼尖，像素）与振翅角速度（弧度/帧）。
-    internal static float SizeMin => 6.2f;
-    internal static float SizeMax => 8.4f;
+    // 火龙卷开场、常态与散场共用燕尾。切回 Round 只影响火龙卷，不改变死亡蝶。
+    internal static ButterflyShape Shape => ButterflyShape.Swallowtail;
+
+    // 火蝶基础翼长（翼根至翼尖，像素）。化蝶围绕角色消融，独立于火龙卷的尺寸调节。
+    internal static float SizeMin => 8f;
+    internal static float SizeMax => 11f;
+    internal static (float SizeMin, float SizeMax) PinkSize => (6.2f, 8.4f);
+    // 振翅角速度（弧度/帧）。
     internal static float FlapSpeed => 0.26f;
 
     internal static ButterflySettings Capture() => new ButterflySettings(Count, Interval, AmbientInterval,

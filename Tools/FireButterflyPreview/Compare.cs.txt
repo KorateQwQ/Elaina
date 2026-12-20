@@ -1,0 +1,360 @@
+global using DewBloomCompiler = Program;
+using Microsoft.Xna.Framework;
+using Microsoft.Xna.Framework.Graphics;
+using SDL2;
+using 伊蕾娜.ElainaModSkills.Skills.Fire;
+using static System.MathF;
+
+namespace 伊蕾娜.ElainaModSkills.Skills.Fire
+{
+    internal sealed partial class FireButterflyDrawing
+    {
+        // 蓝色参考不加火蝶的 HDR 增益，几何、半透明混合和笔触全部走正式绘制器。
+        static Palette Moonlight => new(new(19, 61, 146, 130), new(82, 182, 224, 175), new(55, 128, 221, 136),
+            new(.60f, 1.28f, 1.92f), new(211, 255, 255, 203), new(67, 147, 219, 40), new(111, 194, 221, 77));
+
+        // 旧火红仅用于对照；右栏直接调用正式火蝶入口，避免预览色板和游戏脱节。
+        static Palette PreviousFire => new(new(154, 12, 8, 130), new(244, 87, 24, 175), new(224, 43, 13, 136),
+            new(2.05f, .68f, .26f), new(255, 237, 181, 203), new(238, 86, 16, 40), new(245, 136, 48, 77));
+
+        internal enum Swatch { Blue, Red, Ember, Pink }
+
+        internal void CompareSwatch(Matrix projection, Vector2 center, FireTornadoButterfly p, float scale, Swatch swatch)
+        {
+            float size = p.Size * scale;
+            switch (swatch)
+            {
+                case Swatch.Ember:
+                    Draw(projection, center, p.Orientation, size, p.Flap, p.Opacity, bloom: true);
+                    break;
+                case Swatch.Pink:
+                    // 只验证正式死亡蝶覆盖率，实际光晕和轨迹由 PlayerPosePreview 回归。
+                    DrawPink(projection, center, p.Orientation, size, p.Flap, p.Opacity, Vector3.One);
+                    break;
+                case Swatch.Blue:
+                case Swatch.Red:
+                    DrawShape(projection, center, p.Orientation, size, p.Flap, p.Opacity, ButterflyShape.Swallowtail,
+                        swatch == Swatch.Blue ? Moonlight : PreviousFire, Vector3.One, false);
+                    break;
+                default: throw new ArgumentOutOfRangeException(nameof(swatch));
+            }
+        }
+
+        internal void Compare(Matrix projection, Vector2 center, Matrix orientation, float size, float flap,
+            ButterflyShape shape, bool moonlight, float opacity, bool glow)
+        {
+            if (moonlight) DrawShape(projection, center, orientation, size, flap, opacity, shape, Moonlight, Vector3.One, false);
+            else if (shape == FireButterflyTuning.Shape) Draw(projection, center, orientation, size, flap, opacity, glow);
+            else DrawShape(projection, center, orientation, size, flap, opacity, shape, Fire, Vector3.One, glow);
+        }
+    }
+}
+
+internal sealed class ButterflyPreview(string kl, string output, string root, bool paletteOnly) : Game
+{
+    static int Width => 960;
+    static int Height => 432;
+    static int Frames => 120;
+    static float CloseupSize => 131f;
+    static float StartCycle => .725f;
+    static int Samples => 7;
+    static Vector2 ReleaseSpread => new(162, 158);
+    static Vector2 ReleaseOrigin => new(Width / 4 - 8, 294);
+    static float SwarmSize => 2.5f;
+    static int SwarmStart => 45;
+    static Color Night => new(10, 16, 57);
+    static Color Haze => new(32, 46, 137);
+    static Color Charcoal => new(20, 23, 35);
+    static Matrix Projection => Matrix.CreateOrthographicOffCenter(0, Width, Height, 0, 0, 1);
+    Texture2D pen, sky;
+    FireButterflyDrawing drawing;
+    SpriteBatch batch;
+    RenderTarget2D scene;
+    DewBloomReplay bloom;
+
+    static void Main(string[] args)
+    {
+        System.Runtime.InteropServices.NativeLibrary.Load(Path.Combine(Environment.SystemDirectory, "d3d11.dll"));
+        using var game = new ButterflyPreview(args[0], args[1], args[2], args.Contains("--palette"));
+        _ = new GraphicsDeviceManager(game) { PreferredBackBufferWidth = Width, PreferredBackBufferHeight = Height,
+            GraphicsProfile = GraphicsProfile.HiDef, SynchronizeWithVerticalRetrace = false };
+        game.IsFixedTimeStep = false;
+        SDL.SDL_HideWindow(game.Window.Handle);
+        game.AssertHidden();
+        game.RunOneFrame();
+    }
+
+    void AssertHidden()
+    {
+        var flags = (SDL.SDL_WindowFlags)SDL.SDL_GetWindowFlags(Window.Handle);
+        if (!flags.HasFlag(SDL.SDL_WindowFlags.SDL_WINDOW_HIDDEN) || flags.HasFlag(SDL.SDL_WindowFlags.SDL_WINDOW_SHOWN))
+            throw new InvalidOperationException("Offline preview window became visible.");
+    }
+
+    protected override void LoadContent()
+    {
+        AssertHidden();
+        batch = new SpriteBatch(GraphicsDevice);
+        bloom = new DewBloomReplay(GraphicsDevice, batch, Services, kl);
+        using var stream = File.OpenRead(Path.Combine(root, FireButterflyDrawing.LinePath + ".png"));
+        pen = Texture2D.FromStream(GraphicsDevice, stream);
+        drawing = new FireButterflyDrawing(GraphicsDevice, pen);
+        scene = new RenderTarget2D(GraphicsDevice, Width, Height, false, SurfaceFormat.Color, DepthFormat.None,
+            0, RenderTargetUsage.PreserveContents);
+        sky = new Texture2D(GraphicsDevice, Width / 2, Height);
+        var pixels = new Color[sky.Width * sky.Height];
+        var random = new Random(317);
+        for (int i = 0; i < pixels.Length; i++)
+        {
+            float x = (i % sky.Width) / (float)sky.Width, y = (i / sky.Width) / (float)sky.Height;
+            float light = 1 - 1.2f * (x - .5f) * (x - .5f) - 2.8f * (y - .56f) * (y - .56f);
+            pixels[i] = Color.Lerp(Night, Haze, Math.Clamp(light, 0, 1));
+        }
+        for (int i = 0; i < 113; i++)
+        {
+            int x = random.Next(4, sky.Width - 4), y = random.Next(5, sky.Height - 80);
+            if (y < 47 && x < 138) continue;
+            float shine = .2f + .75f * Pow(random.NextSingle(), 2);
+            float radius = .28f + .61f * shine;
+            for (int dy = -3; dy <= 3; dy++)
+            for (int dx = -3; dx <= 3; dx++)
+            {
+                float d = (dx*dx + dy*dy) / (radius * radius);
+                int index = (y + dy) * sky.Width + x + dx;
+                pixels[index] = Color.Lerp(pixels[index], Color.AliceBlue, shine * (.84f * Exp(-d) + .16f * Exp(-.16f*d)));
+            }
+        }
+        sky.SetData(pixels);
+    }
+
+    void Pair(Vector2 center, Matrix orientation, float size, float beat, bool moonlight, float opacity, bool glow)
+    {
+        drawing.Compare(Projection, center, orientation, size, beat, ButterflyShape.Round, moonlight, opacity, glow);
+        drawing.Compare(Projection, center + new Vector2(Width / 2, 0), orientation, size, beat, ButterflyShape.Swallowtail, moonlight, opacity, glow);
+    }
+
+    void Closeup(int frame, bool moonlight, bool glow)
+    {
+        float loop = Tau * frame / Frames;
+        float a = Tau * StartCycle + loop;
+        var direction = Matrix.CreateRotationY(-.62f * Cos(a)) * Matrix.CreateRotationX(.12f + .17f * Sin(2*a)) *
+            Matrix.CreateRotationZ(-.21f * Cos(a) - .13f * Sin(2*a));
+        Pair(new Vector2(Width / 4 + 9 * Sin(a), 208 + 6 * Sin(2*a)), direction, CloseupSize,
+            5*a + .44f + .24f * Sin(2*a), moonlight, 1, glow);
+        for (int i = 0; i < Samples; i++)
+        {
+            float t = i / (Samples - 1f);
+            float size = MathHelper.Lerp(FireButterflyTuning.SizeMin, FireButterflyTuning.SizeMax * FireTornadoButterfly.ReleaseSize, t);
+            var pose = Matrix.CreateRotationY(.65f * Sin(i * 2.4f)) * Matrix.CreateRotationX(-.2f) * Matrix.CreateRotationZ(.4f * Cos(i));
+            Pair(new Vector2(60 + t * (Width / 2 - 120), Height - 38), pose, size,
+                loop * Round(2 * Frames * FireButterflyTuning.FlapSpeed / Tau) + i * Tau / 3 - .62f, moonlight, 1, glow);
+        }
+    }
+
+    void Swarm()
+    {
+        // 两栏共用同一批正式飞行实例。压紧出生范围，放大粒子；一帧对应一个游戏 tick。
+        var settings = FireButterflyTuning.Capture() with { WidthSpread = ReleaseSpread.X, HeightSpread = ReleaseSpread.Y };
+        var layout = new FireTornadoButterfly.Layout(settings);
+        var flights = new List<FireTornadoButterfly>();
+        var random = new Random(703);
+        int fade = FireTornadoTiming.FadeTicks;
+        var swatches = Enum.GetValues<FireButterflyDrawing.Swatch>();
+        var reference = new Color[Width * Height];
+        var sample = new Color[reference.Length];
+        if (paletteOnly)
+            foreach (var color in swatches) Directory.CreateDirectory(Path.Combine(output, color.ToString()));
+        for (int i = 0; i < Frames; i++)
+        {
+            int remaining = fade - ButterflySettings.ReleaseStart - i;
+            if (remaining > 0)
+            {
+                int count = FireTornadoButterfly.Emissions(settings, FireTornadoTiming.LifetimeTicks - remaining, remaining, fade, out int first);
+                for (int j = 0; j < count; j++)
+                    flights.Add(layout.Create(random, ReleaseOrigin, Vector2.Zero, 1, first + j, remaining));
+            }
+            foreach (var p in flights) p.Step();
+            flights.RemoveAll(p => !p.Alive);
+            int number = (i + Frames - SwarmStart) % Frames;
+            if (paletteOnly)
+            {
+                // 坐标和顺序与原始 B 栏完全一致。逐帧直接读取透明底，不用最终成图反推透明度。
+                foreach (var color in swatches)
+                {
+                    void DrawSample()
+                    {
+                        foreach (var p in flights)
+                            drawing.CompareSwatch(Projection, p.Position + new Vector2(Width / 2, 0), p, SwarmSize, color);
+                    }
+                    AssertHidden();
+                    GraphicsDevice.SetRenderTarget(scene);
+                    GraphicsDevice.Clear(Color.Transparent);
+                    DrawSample();
+                    GraphicsDevice.SetRenderTarget(null);
+                    if (color == FireButterflyDrawing.Swatch.Blue) scene.GetData(reference);
+                    else
+                    {
+                        scene.GetData(sample);
+                        for (int j = 0; j < sample.Length; j++)
+                            if (sample[j].A != reference[j].A)
+                                throw new InvalidOperationException($"{color}, frame {number}: alpha mismatch at pixel {j}");
+                    }
+                    if (number == 8) Save($"{color}/raw.png");
+                    if (color == FireButterflyDrawing.Swatch.Pink) continue;
+                    Render($"{color}/{number:000}.png", true, true, DrawSample);
+                }
+                continue;
+            }
+            Render($"swarm/{number:000}.png", false, true, () =>
+            {
+                foreach (var p in flights)
+                    Pair(p.Position, p.Orientation, p.Size * SwarmSize, p.Flap, false, p.Opacity, true);
+            });
+        }
+        if (flights.Count != 0) throw new InvalidOperationException("Increase Frames to fit the full flight.");
+    }
+
+    void Render(string name, bool moonlight, bool glow, Action draw)
+    {
+        AssertHidden();
+        GraphicsDevice.SetRenderTarget(scene);
+        GraphicsDevice.Clear(Charcoal);
+        if (moonlight)
+        {
+            batch.Begin();
+            batch.Draw(sky, Vector2.Zero, Color.White);
+            batch.Draw(sky, new Vector2(Width / 2, 0), Color.White);
+            batch.End();
+        }
+        bloom.Draw(scene, Matrix.Identity, draw, glow, iterations: 5);
+        GraphicsDevice.SetRenderTarget(null);
+        Save(name);
+    }
+
+    void Save(string name)
+    {
+        using var file = File.Create(Path.Combine(output, name));
+        scene.SaveAsPng(file, Width, Height);
+    }
+
+    // 实机截图里的青绿色天空。只看整只蝶的均值会被亮边掩盖，用翼面最暗的 5% 检查发黑。
+    void CheckLighting()
+    {
+        var tuning = FireButterflyTuning.Capture();
+        var rows = new[] { (Zoom: 1, Y: 58), (Zoom: 2, Y: 162), (Zoom: 4, Y: 318) };
+        void SamplesOnSky(bool glow)
+        {
+            foreach (var (zoom, y) in rows)
+            for (int i = 0; i < 6; i++)
+            {
+                var center = new Vector2(80 + 160 * i, y);
+                var pose = Matrix.CreateRotationY(.1f + .15f * i) * Matrix.CreateRotationX(-.2f) *
+                    Matrix.CreateRotationZ(-.84f + .38f * i);
+                float size = MathHelper.Lerp(tuning.SizeMin, tuning.SizeMax, (i + 1) % 3 * .5f);
+                drawing.Draw(Matrix.CreateScale(zoom, zoom, 1) * Projection, center / zoom, pose,
+                    size * FireTornadoButterfly.ReleaseSize, -.44f + .54f * i, 1, glow);
+            }
+        }
+
+        static float Luma(Color c) => .2126f * c.R + .7152f * c.G + .0722f * c.B;
+        var teal = new Color(64, 145, 148);
+        var mask = new Color[Width * Height];
+        AssertHidden();
+        GraphicsDevice.SetRenderTarget(scene);
+        GraphicsDevice.Clear(Color.Transparent);
+        SamplesOnSky(false);
+        GraphicsDevice.SetRenderTarget(null);
+        scene.GetData(mask);
+        Color[] Panel(string name, Color background, bool glow, bool hdr)
+        {
+            AssertHidden();
+            GraphicsDevice.SetRenderTarget(scene);
+            GraphicsDevice.Clear(background);
+            bloom.Draw(scene, Matrix.Identity, () => SamplesOnSky(hdr), glow, iterations: 5);
+            GraphicsDevice.SetRenderTarget(null);
+            Save($"{name}.png");
+            var pixels = new Color[mask.Length];
+            scene.GetData(pixels);
+            return pixels;
+        }
+
+        // 两张夜景都开启 KL Bloom。只统计轮廓外的光，排除单纯把蝶翼本身画白的情况。
+        var dark = new Color(7, 12, 11);
+        var baseline = Panel("night-base", dark, true, false);
+        var lit = Panel("night", dark, true, true);
+        foreach (var (zoom, y) in rows)
+        {
+            var exterior = Enumerable.Range((y - 20 * zoom) * Width, 40 * zoom * Width).Where(i => mask[i].A == 0);
+            int RedLight(Color[] image) => exterior.Sum(i => Math.Max(0, image[i].R - dark.R));
+            int before = RedLight(baseline), after = RedLight(lit);
+            Console.WriteLine($"night {zoom}x: red light beyond wings {before} -> {after}");
+            if (before == 0 || after < 2 * before) throw new InvalidOperationException($"{zoom}x: weak fire butterfly bloom");
+        }
+        foreach (var (name, background, glow) in new[] { ("day", teal, true),
+                     ("sky", new Color(124, 184, 234), true), ("day-unlit", teal, false) })
+        {
+            var pixels = Panel(name, background, glow, glow);
+            foreach (var (zoom, y) in rows)
+            {
+                var wing = Enumerable.Range((y - 20 * zoom) * Width, 40 * zoom * Width)
+                    .Where(i => mask[i].A is > 100 and < 200).Select(i => Luma(pixels[i])).Order().ToArray();
+                if (wing.Length < 100) throw new InvalidOperationException($"{name}: missing fire wings");
+                float delta = wing[wing.Length / 20] - Luma(background);
+                Console.WriteLine($"{name} {zoom}x: wing p05 luma above sky = {delta:F1}/255");
+                if (delta < 0) throw new InvalidOperationException($"{name} {zoom}x: dark membrane against sky");
+            }
+        }
+    }
+
+    // 透明底直接读回覆盖率，排除只有亮边、翼面不透明或换色改变透明度的回归。
+    void CheckMembranes()
+    {
+        Color[] Read(bool moonlight)
+        {
+            AssertHidden();
+            GraphicsDevice.SetRenderTarget(scene);
+            GraphicsDevice.Clear(Color.Transparent);
+            Closeup(0, moonlight, false);
+            GraphicsDevice.SetRenderTarget(null);
+            var pixels = new Color[Width * Height];
+            scene.GetData(pixels);
+            return pixels;
+        }
+        var red = Read(false);
+        var blue = Read(true);
+        int[] coverage = new int[2];
+        for (int i = 0; i < red.Length; i++)
+        {
+            if (red[i].A != blue[i].A) throw new InvalidOperationException($"Wing coverage changed at pixel {i}");
+            if (red[i].A is > 100 and < 200 && red[i].R > red[i].G * 2 && blue[i].B > blue[i].R * 2)
+                coverage[i % Width / (Width / 2)]++;
+        }
+        if (coverage.Min() < 4000) throw new InvalidOperationException("Missing translucent wing membrane");
+        Console.WriteLine($"Identical alpha; translucent red pixels: round={coverage[0]}, swallowtail={coverage[1]}.");
+    }
+
+    protected override void Draw(GameTime gameTime)
+    {
+        AssertHidden();
+        CheckMembranes();
+        if (paletteOnly) CheckLighting();
+        if (!paletteOnly)
+        {
+            Render("without-bloom.png", false, false, () => Closeup(0, false, false));
+            for (int i = 0; i < Frames; i++)
+            {
+                Render($"frames/{i:000}.png", false, true, () => Closeup(i, false, true));
+                Render($"closeup/{i:000}.png", true, true, () => Closeup(i, true, true));
+            }
+        }
+        Swarm();
+        if (paletteOnly) Console.WriteLine($"Swallowtail: identical alpha across {Frames} frames (blue, previous red, live fire, live pink).");
+        File.WriteAllText(Path.Combine(output, "count.txt"), Frames.ToString());
+    }
+
+    protected override void UnloadContent()
+    {
+        bloom.Dispose(); drawing.Dispose(); scene.Dispose(); pen.Dispose(); sky.Dispose(); batch.Dispose();
+        base.UnloadContent();
+    }
+}

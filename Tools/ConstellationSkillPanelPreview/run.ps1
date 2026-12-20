@@ -3,6 +3,7 @@ param(
     [switch]$LocalizationOnly,
     [switch]$FireOnly,
     [switch]$ThunderOnly,
+    [switch]$SpireOnly,
     [switch]$DetailSectionsOnly,
     [switch]$IceWaterOnly,
     [switch]$ResolutionOnly,
@@ -79,7 +80,9 @@ $playerSource = [IO.File]::ReadAllText((Join-Path $repo '../KL/SkillSystem/KLSki
 $stateSource = [IO.File]::ReadAllText((Join-Path $repo 'System/ElainaStatePlayer.cs'))
 $skillPlayerSource = [IO.File]::ReadAllText((Join-Path $repo 'ElainaModSkills/ElainaSkillModPlayer.cs'))
 $fireSkillSource = [IO.File]::ReadAllText("$repo/ElainaModSkills/Skills/Fire/FireLaserSkill.cs")
+$spireSource = [IO.File]::ReadAllText("$repo/ElainaModSkills/Skills/Ice/WinterSpireSkill.cs")
 $members = @{
+    '// LIVE_SPIRE_VALUES' = ([regex]::Matches($spireSource, '(?m)^    (private static float TestCooldown|private static float TestCost|internal static int (ImpactDamage|CrushDamage|CrushCooldown)|public override int MaxLevel|protected override object\[\] SkillDescriptionArgs)[^\r\n]+').Value -join "`n")
     '// LIVE_FIRE_DAMAGE_PREVIEW' = [regex]::Match($fireSkillSource, '(?ms)^    public override \(string Label, string Current, string Next, string Unit\)\[\] GetConstellationUpgradePreview\(int nextLevel\)\s*\{.*?^    \}').Value
     '// LIVE_FIRE_COOLDOWN' = [regex]::Match($fireSkillSource, '(?m)^    public const float SkillCooldown = [^\r\n]+').Value
     '// LIVE_FIRE_INTERVAL' = [regex]::Match($fireSkillSource, '(?m)^    private static int IntervalFrames\([^\r\n]+').Value
@@ -156,6 +159,7 @@ $previewArgs = @($repo, (Join-Path $Tml '../Terraria/Content'), $Culture, "--tml
 if ($LocalizationOnly) { $previewArgs += '--localization-only' }
 if ($FireOnly) { $previewArgs += '--fire-only' }
 if ($ThunderOnly) { $previewArgs += '--thunder-only' }
+if ($SpireOnly) { $previewArgs += '--spire-only' }
 if ($DetailSectionsOnly) { $previewArgs += '--detail-sections-only' }
 if ($IceWaterOnly) { $previewArgs += '--ice-water-only' }
 if ($ResolutionOnly) { $previewArgs += '--resolution-only' }

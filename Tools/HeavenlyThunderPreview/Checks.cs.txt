@@ -262,18 +262,19 @@ sealed partial class PosePreview : Game
         var arrivals = new List<int>();
         using var spawn = new Hook(typeof(Projectile).GetMethod("NewProjectile", Hidden, null,
             [typeof(IEntitySource),typeof(Vector2),typeof(Vector2),typeof(int),typeof(int),typeof(float),typeof(int),typeof(float),typeof(float),typeof(float)],null),
-            (Func<IEntitySource,Vector2,Vector2,int,int,float,int,float,float,float,int>)((_,position,_,_,value,_,owner,seed,top,aimY) =>
+            (Func<IEntitySource,Vector2,Vector2,int,int,float,int,float,float,float,int>)((_,position,_,_,value,_,owner,seed,casterY,aimY) =>
             {
                 int elapsed = (int)projectile.ai[0] - projectile.timeLeft;
                 arrivals.Add(elapsed + DescentTicks);
                 Check(value == damage && owner == 0 && seed > 0 && aimY == 0, "无目标时使用随机落雷");
                 if (projectile.timeLeft == DescentTicks + 1)
                 {
-                    var last = SpawnStrike(position, seed, top, aimY);
+                    var last = SpawnStrike(position, seed, casterY, aimY);
                     Check(last.Projectile.timeLeft == StrikeLifetime, "末帧接地的雷拥有独立寿命");
                     last.OnKill(0);
                 }
-                Check(Math.Abs(position.X - player.Center.X) <= HorizontalReach && top < position.Y, "落点跟随施法者");
+                Check(Math.Abs(position.X - player.Center.X) <= HorizontalReach && casterY == player.MountedCenter.Y
+                    && ThunderTerrain.StrikeTop(casterY) < position.Y, "落点跟随施法者");
                 return 0;
             }));
         for (; projectile.timeLeft > 0; projectile.timeLeft--)
@@ -316,7 +317,7 @@ sealed partial class PosePreview : Game
             float y = 1136 - 16f * amount / 255f;
             Check(MathF.Abs(ThunderTerrain.Surface(1608, 160, 1500) - y) < .001f, "液面高度");
             Vector2 b = new(1618, 1140);
-            Check(ThunderTerrain.ClipLiquid(new(1594, 1112), ref b) && MathF.Abs(b.Y - y) < .001f, "斜线穿薄液体");
+            Check(ThunderTerrain.ClipLiquid(new(1594, 1112), ref b, 160) && MathF.Abs(b.Y - y) < .001f, "斜线穿薄液体");
             var bolt = ThunderBolt.Rent(611, new Vector2(1608, y), 160, true);
             Check(!bolt.Hits(new Rectangle(1602, (int)MathF.Ceiling(y), 12, 21)), "水下目标");
             Check(bolt.Hits(new Rectangle(1600, (int)y - 12, 16, 27)), "露出液面的目标");
@@ -331,6 +332,14 @@ sealed partial class PosePreview : Game
         tile.IsHalfBlock = true;
         Check(ThunderTerrain.Surface(1608, 500, 1600) == 1128, "半砖");
         tile.ClearEverything();
+        for (int row = 60; row <= 71; row++) Main.tile[100, row].LiquidAmount = 255;
+        Main.tile[100, 73].LiquidAmount = 255;
+        Check(ThunderTerrain.Surface(1608, 160, 1500, 960) == 960, "起碰点恰在真实水面时仍然截断");
+        Check(ThunderTerrain.Surface(1608, 160, 1500, 1024) == 1168, "水下跨越格线，遇到下一片水面才截断");
+        Vector2 throughWater = new(1608, 1320);
+        Check(ThunderTerrain.ClipLiquid(new(1608, 900), ref throughWater, 1024) && throughWater.Y == 1168,
+            "跨越起碰高度的雷段不在水体内部截断");
+        for (int row = 60; row <= 73; row++) Main.tile[100, row].ClearEverything();
         var incoming = ThunderBolt.Rent(78471, new(1700, 1490), 150, true);
         for (int i = 0; i < Main.maxTilesX; i++) Main.tile[i, 69].LiquidAmount = 127;
         incoming.RefreshContact(true);
@@ -342,7 +351,7 @@ sealed partial class PosePreview : Game
         var projectile = new Projectile { active = true, owner = 0, damage = 50, Center = new(1700, 1490) };
         Bind(strike, projectile);
         projectile.ai[0] = 73411;
-        projectile.ai[1] = 150;
+        projectile.ai[1] = 150 + AboveCaster;
         projectile.ai[2] = 660;
         strike.OnSpawn_AllClient();
         for (int i = 0; i < StrikeLifetime; i++)

@@ -33,10 +33,8 @@ internal sealed partial class DeathDissolve
     private static float TurnRate => .052f;
     private static float MaxLean => .88f;
     private static float WingGlow => .40f;
-    private static float OutlineWidth => 1.12f;
-    private static float CoreWidth => .55f;
-    private static Vector3 OutlineInk => new(1.5f, .32f, .67f);
-    private static Vector3 CoreInk => new(1.35f, .87f, .97f);
+    // 死亡叠加层直接画到场景，不经过火龙卷的 KL Bloom。只补发光，不增加翼膜覆盖率。
+    private static Vector3 WingGain => new(1.24f);
     private static float TrailSize => .56f;
     private static int TrailInTicks => 12;
     private static int TrailOutTicks => 14;
@@ -52,7 +50,8 @@ internal sealed partial class DeathDissolve
         {
             var route = routes[i];
             if (elapsed != route.Tick * duration / ReferenceTicks) continue;
-            float size = MathHelper.Lerp(FireButterflyTuning.SizeMin, FireButterflyTuning.SizeMax, Noise(751 + i));
+            var (min, max) = FireButterflyTuning.PinkSize;
+            float size = MathHelper.Lerp(min, max, Noise(751 + i));
             flights.Add(new Flight(elapsed, source, route, size * route.Scale, Noise(961 + i) * MathHelper.TwoPi,
                 FireButterflyTuning.FlapSpeed * (.74f + .24f * Noise(287 + i))));
         }
@@ -111,8 +110,7 @@ internal sealed partial class DeathDissolve
                 Matrix.CreateRotationX(Pitch) * Matrix.CreateRotationZ(lean);
             float size = Size(b, age), beat = b.Phase + age * b.Rate;
             var position = center + Position(b, age);
-            wings.DrawTinted(transform, position, orientation, size, beat, alpha, OutlineInk, OutlineWidth);
-            wings.DrawTinted(transform, position, orientation, size, beat, alpha, CoreInk, CoreWidth);
+            wings.DrawPink(transform, position, orientation, size, beat, alpha, WingGain);
         }
         device.Indices = indices;
         device.Textures[0] = texture;

@@ -47,7 +47,7 @@ internal sealed partial class ThunderBolt
         for (int i = center + side; i >= 0 && i < ground.Length; i += side)
         {
             float x = firstX + i * 16, previous = ground[i - side];
-            float y = ThunderTerrain.Surface(x, Max(Source.Y, previous - range), previous + range);
+            float y = ThunderTerrain.Surface(x, Max(Source.Y, previous - range), previous + range, collisionFrom);
             if (Abs(y - previous) > step || y > bottom)
             {
                 // 空中的冲击波仍可越过边缘，但不再向另一层地形弯折。

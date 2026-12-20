@@ -65,13 +65,12 @@ namespace ShardbindPreview
             }
         }
 
-        public static float Strength => DrawSystem.RadialBlurInfos.Count == 0 ? 0f : StrengthOf(DrawSystem.RadialBlurInfos[0]);
-        static float StrengthOf(RadialBlurInfo blur) => MathHelper.Lerp(blur.Strength, 0f, blur.CurrentFrame / blur.TotalFrames);
+        public static float Strength => DrawSystem.StrongestRadialBlur(out float strength) == null ? 0f : strength;
 
-        public static void ApplyBlur()
+        public static void ApplyBlur(SpriteBatch batch, Texture2D source)
         {
-            var blur = DrawSystem.RadialBlurInfos[0];
-            RadialBlurEffect(blur.Position.GetScreenPosition(), StrengthOf(blur), blur.Iterations);
+            var blur = DrawSystem.StrongestRadialBlur(out float strength);
+            DrawRadialBlurFromMip(batch, source, blur.Position.GetScreenPosition(), strength, blur.Iterations);
         }
     }
 }

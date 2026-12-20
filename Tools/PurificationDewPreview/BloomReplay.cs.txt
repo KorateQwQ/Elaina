@@ -35,6 +35,9 @@ internal sealed class DewBloomReplay : IDisposable
     }
     static void Set(Type type, string name, object value) => type.GetField(name, All).SetValue(null, value);
     public void Draw(RenderTarget2D target, Matrix transform, Action action, bool enabled = true)
+        => Draw(target, transform, action, enabled, 4);
+
+    public void Draw(RenderTarget2D target, Matrix transform, Action action, bool enabled, int iterations)
     {
         Set(main, "screenWidth", target.Width); Set(main, "screenHeight", target.Height);
         object view = main.GetField("GameViewMatrix").GetValue(null);
@@ -50,7 +53,7 @@ internal sealed class DewBloomReplay : IDisposable
                 endBegin.Invoke(null, new object[] { 0, 0, true, null, null });
             };
             request.Invoke(null, new object[] { "Elaina:PurificationDew", layer, timing, draw, 0 });
-            run.Invoke(engine, new object[] { 1f, 4, enabled });
+            run.Invoke(engine, new object[] { 1f, iterations, enabled });
         }
         finally { presentation.BackBufferWidth = oldWidth; presentation.BackBufferHeight = oldHeight; }
     }

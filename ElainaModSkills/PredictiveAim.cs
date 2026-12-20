@@ -1,6 +1,4 @@
-using KL.Buffs.ElementalDebuff;
 using KL.DamageSystem;
-using KL.Extensions;
 using KL.Utils;
 
 namespace 伊蕾娜.ElainaModSkills;
@@ -37,18 +35,8 @@ internal static class PredictiveAim
     /// <summary>目标自身或其元素锚点（多部位 Boss）处于 KL 冻结。</summary>
     internal static bool IsFrozenOrAnchorFrozen(NPC target)
     {
-        if (IsFrozen(target))
-            return true;
-
-        // 多部位 Boss 共用元素锚点；不能只依赖 PostAI 中会被清除的 IsLogicFrozen。
-        NPC anchor = target.GetElementAnchorNPC();
-        return anchor != target && anchor is { active: true } && IsFrozen(anchor);
-    }
-
-    private static bool IsFrozen(NPC target)
-    {
         ElementalGlobalNPC state = target.GetGlobalNPC<ElementalGlobalNPC>();
-        return target.HasBuff<ElementalAffliction_Freeze>()
+        return ElementalStatusRules.IsFrozen(target)
             || state.GetAffliction(ElementType.Ice)
             || state.IsLogicFrozen;
     }

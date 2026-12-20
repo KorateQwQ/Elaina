@@ -270,7 +270,7 @@ public partial class FireTornado : ElainaBasicProjectile
         EndBeginDraw();
         if (time < 0)
         {
-            FireTornadoOpening.DrawWings(assets.Wings, transform, center, Age, gatherDuration, openingFlights);
+            FireTornadoOpening.DrawWings(assets.Wings, transform, center, Age, gatherDuration, openingFlights, DrawSystem.GetShouldBloom());
             EndBeginDraw();
         }
         if (FireTornadoOpening.Exposure(time) > 0)

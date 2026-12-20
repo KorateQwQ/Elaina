@@ -437,6 +437,12 @@ internal static class SkillBalanceConfigForPreview
     }
 }
 [SkillUIInfo(State = 4, Pixels = 400)] public class WaterLaserSKill : 伊蕾娜.ElainaModSkills.ElainaSkill { protected override object[] SkillDescriptionArgs => [10f / 60f, 伊蕾娜.Localization.SkillValueText.Damage(96, 伊蕾娜.Localization.SkillValueKind.Water), 伊蕾娜.ElainaModSkills.SkillHitBalance.WaterStreamSplashDamageMultiplier * 100f, 1.25f, 伊蕾娜.ElainaModSkills.SkillHitBalance.WaterStreamBuildup, (伊蕾娜.ElainaModSkills.SkillHitBalance.WaterStreamBurningDamageMultiplier - 1f) * 100f]; }
+[SkillUIInfo(State = 19, Pixels = 780)] public sealed class WinterSpireSkill : ElainaSkill
+{
+    // LIVE_SPIRE_VALUES
+    internal float PreviewCooldown => TestCooldown;
+    public WinterSpireSkill() { MagicPointCost = TestCost; }
+}
 [SkillUIInfo(State = 18, Pixels = 740)] public sealed class LightningSkill : ElainaSkill
 {
     protected internal override string BalanceId => 伊蕾娜.ElainaModSkills.Skills.Lightning.ThunderRules.ConfigId;

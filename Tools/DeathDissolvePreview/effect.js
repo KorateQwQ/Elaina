@@ -124,32 +124,8 @@ const deathFilm = (() => {
     const data = [0, 0, size, beat, alpha,
       a*g-d*f*h, a*h+d*f*g, -d*e, -e*h, e*g, f, d*g+a*f*h, d*h-a*f*g, a*e];
     glow(0, 0, size * 4.3, .38 * alpha);
-    ctx.lineJoin = ctx.lineCap = 'round';
-    let index = 0;
-    projectWings(data, 0, data.length, wings, zoom, (path, count, radius) => {
-      ctx.beginPath();
-      ctx.moveTo(path[0] - 300, path[1] - 290);
-      for (let j = 1; j < count; j++) ctx.lineTo(path[j * 2] - 300, path[j * 2 + 1] - 290);
-      if (index === 0 || index === 3) {
-        ctx.fillStyle = '#ff72bc';
-        ctx.globalAlpha = .23 * alpha;
-        ctx.fill();
-      }
-      ctx.globalAlpha = .2 * alpha;
-      ctx.strokeStyle = '#fa388d';
-      ctx.lineWidth = radius * 3.6;
-      ctx.stroke();
-      ctx.globalAlpha = .91 * alpha;
-      ctx.strokeStyle = '#ff81bc';
-      ctx.lineWidth = radius * 1.54;
-      ctx.stroke();
-      ctx.globalAlpha = alpha;
-      ctx.strokeStyle = '#ffe5f1';
-      ctx.lineWidth = radius * .72;
-      ctx.stroke();
-      index++;
-    });
-    ctx.globalAlpha = 1;
+    ctx.translate(-300, -290);
+    drawWingCanvas(ctx, data, 0, data.length, wings, zoom);
   }
 
   function renderer(canvas, sky, moss, atlas) {

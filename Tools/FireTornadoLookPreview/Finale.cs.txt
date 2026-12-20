@@ -9,6 +9,7 @@ using 伊蕾娜.ElainaModSkills.Skills.Fire;
 sealed partial class LookPreview
 {
     internal bool ShowButterflies;
+    internal bool NightFinale;
     internal bool CheckDefaults;
     internal bool BenchmarkButterflies;
     readonly List<FireTornadoButterfly> butterflies = new();
@@ -22,7 +23,7 @@ sealed partial class LookPreview
         var projection = Matrix.CreateOrthographicOffCenter(0, Width, Height, 0, 0, 1);
         foreach (var p in butterflies)
             if ((p.Depth >= 0) == front)
-                butterflyDrawing.Draw(projection, Center + p.Position - cameraTravel, p.Orientation, p.Size, p.Flap, p.Opacity);
+                butterflyDrawing.Draw(projection, Center + p.Position - cameraTravel, p.Orientation, p.Size, p.Flap, p.Opacity, bloom: true);
     }
 
     void ExportButterflies()
@@ -35,10 +36,11 @@ sealed partial class LookPreview
         butterflyDrawing = drawing;
         if (BenchmarkButterflies) { MeasureButterflies(); return; }
         string dir = Path.Combine(output, "finale");
+        if (NightFinale) dir = Path.Combine(dir, "night");
         Directory.CreateDirectory(dir);
         var look = new Look("current");
         int life = FireTornadoTiming.LifetimeTicks, fadeTicks = FireTornadoTiming.FadeTicks;
-        int exported = 0;
+        int exported = 0, lastFlight = life;
         ResetTimeline(703);
         bool survived = false;
         for (int tick = 1; tick <= life + Math.Max(120, (int)(layout.Settings.Lifetime * 1.1f) + 1); tick++)
@@ -46,6 +48,16 @@ sealed partial class LookPreview
             AssertHidden();
             StepTimeline(tick, look);
             if (tick == life + 24) survived = butterflies.Count > 0;
+            if (NightFinale)
+            {
+                // 每个游戏 tick 导出一次，慢放只改变播放速率，不改蝶群密度、尺寸或余焰。
+                if (butterflies.Count > 0) lastFlight = Math.Max(lastFlight, tick);
+                if (tick < life - fadeTicks - 12 || tick > lastFlight + 9) continue;
+                var night = Composite(look, tick, true);
+                SaveCrop($"finale/night/{exported:000}.png", night, new Rectangle(0, 0, Width, 1200));
+                exported++;
+                continue;
+            }
             if (tick < life - fadeTicks - 30 || (tick - life) % 2 != 0) continue;
             var pixels = Composite(look, tick, false);
             SaveSheet($"finale/flight-{exported:000}.png", [pixels]);
