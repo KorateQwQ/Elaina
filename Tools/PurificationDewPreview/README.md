@@ -48,7 +48,7 @@
 
 视觉包围盒由旧版 48×240 收细为 24×210 像素；实际拖尾采用非线性渐缩宽度，前端较宽、尾端收尖。沿贴图长度从亮端到淡端采样，复用边缘纹理而非原先的等宽程序化光丝。`Time` 为年龄/60 秒，`Opacity` 负责渐入；保留小型前端彩虹光环、白亮露滴，色相沿尾迹缓慢流动。
 
-输出为 HDR 发光 RGB、alpha=0，以 AlphaBlend 叠加而不遮暗场景。通过 `DrawBehind` 提交到魔力飞弹同一 `LayerDrawRequestSystem.RequestBloom(Projectiles, After)` 队列；同层露滴、飞弹共享一次亮部提取、下采样、上采样与合成。关闭 KL Bloom 时仍绘制原始窄拖尾。没有为每个露滴分配全屏目标。旧版“没有全屏后处理”和旧性能数字不适用于此版：现在会使用 KL 已有的共享 Bloom 后处理。
+输出为 HDR 发光 RGB、alpha=0，以 AlphaBlend 叠加而不遮暗场景。通过 `DrawBehind` 提交到魔力飞弹同一 `LayerDrawRequestSystem.RequestBloom(Projectiles, After)` 队列；同层同时机的露滴和飞弹共享一次请求层捕获、下采样、上采样与合成。关闭 KL Bloom 时仍绘制原始窄拖尾。没有为每个露滴分配全屏目标。旧版“没有全屏后处理”和旧性能数字不适用于此版：现在会使用 KL 已有的共享 Bloom 后处理。
 
 Renderer 只借用正式 Effect 和拖尾纹理，没有自建 GPU 资源。提交前进行屏幕范围检查；弹幕 Bloom 回调末尾直接调用 KL `DrawHelper.EndBeginDraw()`，不反射读取 SpriteBatch，也不实现任意绘制状态的保存/恢复。专用服务器不创建图形资源。材质无法加载时退回物品贴图。
 
@@ -63,7 +63,7 @@ pwsh -File Tools/AlchemyPreview/run.ps1 -Scene recipe-isolation-learned
 pwsh -File Tools/AlchemyPreview/run.ps1 -Culture en-US -Scene recipe-isolation-learned
 ```
 
-Shader 编译器默认取同级 `KL/Effects/XNBCompiler.exe`，`compile.ps1 -CompilerDirectory` 可覆盖。预览使用安装的 FNA 和 Terraria 方块纹理，直接链接正式 Renderer，加载正式 XNB 和 KL LightTrail2。复用 `Tools/BloomBackbufferPreview` 的 Roslyn 提取器，运行当前 KL 的真实 Bloom 队列、HDR 提取、模糊和合成方法；仅适配游戏设备/窗口上下文。地下地形和净化色带是预览夹具；实际转换另由引擎检查验证。
+Shader 编译器默认取同级 `KL/Effects/XNBCompiler.exe`，`compile.ps1 -CompilerDirectory` 可覆盖。预览使用安装的 FNA 和 Terraria 方块纹理，直接链接正式 Renderer，加载正式 XNB 和 KL LightTrail2。复用 `Tools/BloomBackbufferPreview` 的 Roslyn 提取器，运行当前 [KL Bloom](../../../KL/Drawing/BLOOM_RENDERING.md) 的请求队列、HDR 捕获、模糊和合成方法；仅适配游戏设备/窗口上下文。地下地形和净化色带是预览夹具；实际转换另由引擎检查验证。
 
 输出 `.vissandbox/purification-dew/`：`purification-dew.gif`、`dew-sequence.png`、`dew-125.png`。默认隐藏窗口，导出后退出。脚本和 `.cs.txt` 可跟踪；生成的工程、图片不进入模组。`package.ps1` 在独立保存目录打包，不覆盖游戏正在使用的模组包。
 

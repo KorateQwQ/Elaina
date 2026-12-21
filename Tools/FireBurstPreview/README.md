@@ -18,15 +18,14 @@
 默认使用本机 .NET 10、FNA D3D11 和相邻 KL 项目；可用 `-Dotnet`、`-TmlPath` 覆盖运行时路径。
 输出目录：`.vissandbox/fire-burst-preview/out`。
 
-Bloom 参数默认从 `KL/Configs/BloomConfig.cs` 提取实际 `SetBloomInfo` 调用，当前强度 1、采样层数 3。
-此前预览写死了 5 层，因此火柱周围比游戏多出更大范围的淡辉光；已修正预览默认值，不改动游戏配置。
-`bloom-config-vs-five.png` 为同一帧、同一分辨率的对照：左侧当前游戏配置（3 层），右侧 5 层。
+预览从 [BloomConfig.cs](../../../KL/Configs/BloomConfig.cs) 读取 `SetBloomInfo` 调用。当前配置为强度 1、5 级采样，后处理见 [KL Bloom](../../../KL/Drawing/BLOOM_RENDERING.md)。
+`bloom-config-vs-five.png` 记录当时游戏配置为 3 级时与预览固定 5 级的对照。当前重跑应以本地 KL 配置为准。
 `comparison-bloom5-f36.png` 仅用于参数比较，其他常规输出使用游戏配置；预览仍不模拟游戏的完整背景、分辨率和后续屏幕特效。
 
 每次运行从当前 `FireBurstProj.cs` 提取实际阶段属性、默认值、AI、伤害开关和所有绘制方法，
 从 KL 提取实际插值、纹理绘制、CommonMagic 参数绑定和 Bloom 管线，加载正式 PNG/XNB（含 `FireBurstFlame.xnb`）。
 爆发火柱的着色：流纹贴图 `Trail/Eff_Trail_2014` × 包络的亮度在 0.06 / 0.15 / 0.42 三个阈值之间连续插值颜色，从外到内 暗红 → 红 → 黄，
-颜色再乘贴图亮度，黄层超过 Bloom 阈值晕出白芯；透明度乘 1/外层阈值，轮廓内不透明。
+颜色再乘贴图亮度，明亮的黄层经 Bloom 晕出白芯。透明度乘 1/外层阈值，轮廓内不透明。
 曾对比过三层硬分层、色带取色和多种流纹纹理，最终保留原光柱形状与放大变细的曲线，只改为平滑分层。
 流纹贴图原为 `光柱`：其两侧暗纹使轮廓内侧成为宽而破碎的暗褐边，顶端包络弱而贴图亮，外层成片饱和橙色，故换为亮度更均匀的 `Eff_Trail_2014`。
 火柱包络原为 `lightMask` 贴图，现由 shader 按公式计算（拟合 `lightMask`，参数在 `DrawVisual` 开头），分辨率无关；
@@ -209,6 +208,8 @@ KL `TrailEffect` 与 `ElainaTrailVisualStyle.DrawTrail` 增加逐点半宽重载
 `--cast` 直接绘制正式 `DrawImpactParticles`，新增 `CheckImpactParticles` 覆盖 8 个随机种子的同一发射圆心、两种星光的四象限分布、径向外移与生命周期。输出 `impact-stars-{night,day}.png` 为完整结尾，`impact-particles-{night,day}-f48/f59/f79.png` 为关闭闪光、冲击波和余热后的粒子检查，`impact-stars-detail.png` 为完整结尾的原生像素裁切。已查看明暗背景和起手无地面法阵的 FNA 离线预览；相关回归与伊蕾娜完整 C# 编译通过，尚未在运行中的游戏内验证。
 
 ## 扩散初期的火圈 Bloom（2026-11-10）
+
+> 本节的初燃补偿和测量对应 2026-11-10 的旧管线。2026-12-15 起，KL 请求层直接参与模糊，复测时应比较补偿前后的亮区面积和颜色，不能沿用当时的阈值判断。
 
 扩散和常驻原本使用同一 `RequestBloom` 请求及 `DomainRing` 通道。初燃时 `RingStrength = age / 10` 降低火势，着色落在橙红层；外层 HDR 色 `(2, 0.46, 0.06)` 的感知亮度为 0.878，低于 KL `DrawOverflowColor` 的阈值 1。红通道超过 1 不代表能触发 Bloom，因而会出现亮边清晰但没有光晕的早期帧。
 

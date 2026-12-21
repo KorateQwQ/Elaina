@@ -30,6 +30,11 @@
 - 水球蓄力、持续射线等需要按住输入的技能，以及用户明确要求联动的动作，可按对应机制保持或结束动作。
 - 新增角色跑步图层或修改移动中持物、施法的绘制时，先读[跑步动画注意事项的游戏接入章节](Tools/PlayerPosePreview/跑步动画注意事项.md#6-接入游戏时验移动攻击)。按该角色自己的正式资源、左右朝向和完整步态验收移动攻击，核对同帧腿部锚点及前后手分别由哪一层绘制。[回归入口与对照图说明](Tools/PlayerPosePreview/README.md#移动攻击回归)
 
+## 战斗特效（与 KL 共用）
+
+- 设计或调整技能、弹幕、爆点、粒子和拖尾时，参考[共用特效设计指南](../KL/Drawing/VFX_DESIGN.md)。先确定起止、粒子运动与前后遮挡，再看原速演出和关键连续帧。
+- 涉及 KL Bloom 时以[当前请求与合成流程](../KL/Drawing/BLOOM_RENDERING.md)为准。通用经验在同级 KL 仓库维护，技能参数、试验和对照图留在对应工具目录。在 GitHub 上可直接阅读[特效指南](https://github.com/KorateQwQ/KorateLibrary/blob/main/Drawing/VFX_DESIGN.md)和 [Bloom 说明](https://github.com/KorateQwQ/KorateLibrary/blob/main/Drawing/BLOOM_RENDERING.md)。
+
 ## UI 分辨率与栅格清晰度（与 KL 共用）
 
 - 新增或修改 UI 的文字、线稿图标、细线、星形、点状装饰、采样或缩放逻辑前，先读取 [共用 UI 渲染经验](../KL/Drawing/UI_RENDERING.md)。该文档在同级 KL 仓库统一维护。

@@ -430,10 +430,12 @@ FNA 编译、时序和隐藏窗口检查通过；这是独立预览实现，尚�
 
 ### KL Bloom 阈值诊断
 
+> 这里单独测试旧版提取 pass。2026-12-15 起，[KL 请求层 Bloom](../../../KL/Drawing/BLOOM_RENDERING.md) 直接模糊全部 RGB。下方历史记录中感知亮度、白点和 soft-knee 的对照只适用于当时的算法。
+
 `run.ps1 -Probe -Target none` 通过 KL 正式直通 Alpha 混合态和 `Bloom.xnb` 的提取 pass，
 核对 7 组颜色及 5 档透明度，结果写入 `.vissandbox/shardbind-preview/npc-probe/bloom-threshold.csv`。
 旧版按捕获后的感知亮度判断，灰阶从 1.000 变为 1.001 就会从 0 跳到 1.001。
-现版按通道提取超出白点的分量，单个光片等价于 `alpha * max(rgb - 1, 0)`。
+该诊断所用的提取 pass 按通道提取超出白点的分量，单个光片等价于 `alpha * max(rgb - 1, 0)`。
 纯加法与多源叠加的语义见 KL 的 `Drawing/BLOOM_RENDERING.md`。
 
 双击本目录的 **`rebuild.cmd`**，显示上次成功渲染的帧选择，回车沿用；也可输入新帧号（如 `176,194,211`、`190-212`），输入 `all` 切回完整动画。
@@ -498,7 +500,7 @@ HTTP 页面/元数据/PNG 返回正常。耗时随设备负载变化，不是固
 用户要求预览与游戏使用相同 Bloom。已删除 `compile_bloom.ps1`，移除 SheetBloom
 加载、切换、专用 ContentManager 和 BloomSource 字符串替换。前后版统一直接加载
 `KL/Effects/Content/Bloom.xnb`、`ReColor.xnb`，通过现有 BloomSource 抽取当前 KL
-DrawSystem 的提取、模糊与合成方法，使用原有 strength=1、iterations=5。
+DrawSystem 的捕获、模糊与合成方法，使用原有 strength=1、iterations=5。
 不再修改高亮提取阈值或过渡曲线。光片仍为恒定 RGB、仅 Alpha 向外渐隐，森林背景与时序保留。
 
 第十五版的 soft-knee 方案已撤销，下节仅保留历史记录，不是当前实现。
@@ -509,7 +511,7 @@ Probe 中关闭 Bloom 使用 KL 原有关闭路径，可能因 Color 目标截�
 2772 帧完整性、渐亮和生命周期检查通过。已查看 194 tick 夜景原生帧和网页
 176 tick 白昼画面，浏览器已刷新到第十六版。当前 RGB 保留文件中的
 (1.14, 2.68, 2.1)，本轮只恢复 Bloom，没有覆盖用户的颜色调整。
-当前参数下原始 Bloom 仍能看到高亮阈值形成的亮暗分界，此处如实保留，不用独立算法隐藏。
+2026-11-16 的旧版 Bloom 仍能看到高亮阈值形成的亮暗分界。此项记录保留当时的观察结果。
 
 ## 2026-11-15 第十五版：恒定蓝色、仅 Alpha 褪出、森林昼夜背景
 
@@ -520,7 +522,7 @@ Alpha 只沿长度从 255 平滑降至 0，每一行完全相同，没有横向�
 避免正式 VertexDraw 的 coord.z 同时衰减 RGB。颜色值不随位置或出现进度改变。
 
 保留 130 tick 全部抵达、140 开始渐亮、212 终爆的时间轴。
-Bloom 的正式提取 Shader 在亮度越过 1 时直接返回完整颜色，造成白色硬分界。
+当时的 Bloom 提取 Shader 在亮度越过 1 时直接返回完整颜色，造成白色硬分界。
 `compile_bloom.ps1` 每次从当前 KL Bloom.fx 抽取、仅替换高亮提取为连续 soft-knee，
 编译到 `.vissandbox`；原有模糊和合成仍来自 KL。此试验仅用于优化版，修改前仍加载原 Shader，
 没有改动 KL 或正式技能。正式接入前需单独决定此提取策略的作用范围。

@@ -5,6 +5,8 @@ description: 伊蕾娜模组的光效/命中爆点/粒子特效制作经验：�
 
 # 光效制作经验
 
+演出节奏、前后遮挡、粒子轨迹和退场示例见[共用特效设计指南](../../../../KL/Drawing/VFX_DESIGN.md)。2026-12-15 起，KL [请求层 Bloom](../../../../KL/Drawing/BLOOM_RENDERING.md) 直接模糊捕获层的全部 RGB，包括暗色和零覆盖率加色光。下文只讨论命中光效的素材和调参。
+
 范例实现：魔法飞弹命中特效（`ElainaModSkills/Skills/MagicMissile/MagicMissileHitVisuals.cs`、`MagicMissileHitDust.cs`，预览 `Tools/MagicMissileHitPreview/`）。该特效的具体参数只记在它自己的 README 里，不要照搬到其他特效。
 
 ## 流程
@@ -33,9 +35,9 @@ description: 伊蕾娜模组的光效/命中爆点/粒子特效制作经验：�
 
 ## 光感
 
-- 光感靠"一层纯色 + 明显超过阈值的 HDR 倍率"让 Bloom 晕出，中心自然过曝泛白、边缘保留颜色。HDR 用 KL `ReColorEffect` 设置，Immediate 模式下每次绘制前单独设置。
+- 从一层纯色开始，先确定亮芯面积与覆盖度，再调 HDR 倍率，观察中心亮度和边缘保色。使用 KL `ReColorEffect` 时，在 Immediate 模式下每次绘制前单独设置。
 - 不要为了渐变叠白芯/浅色等多层。
-- 倍率只略高于阈值时几乎不出 Bloom，实心剪影会成没有光感的纯色块；倍率过高或多个实心形状叠在同一点会冲成白团。
+- 低倍率也会产生光晕。看不出光时先查请求层、覆盖度、采样和实际像素宽度。大面积柔边、多份实心形状同点叠加或过高倍率都可能冲成白团。
 
 ## 承载与节奏
 
