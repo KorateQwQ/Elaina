@@ -1,5 +1,11 @@
 # 冰水循环行为检查
 
+## 2026-12-22 魔力投入和故事的下一页
+
+`pwsh -File Tools/IceCycleChecks/run.ps1 -StatusOnly` 校验 500 魔力时的四项预算、技能学习与遗忘、最大魔力上限、首次附着/续时不回蓝、跨体节转换、跨弹幕共享一次返还、再次施法按当前缺口结算、关闭被动及联机风扩散的转换组。`-BuildupOnly` 另验风龙卷牵引。无参数入口覆盖普通与快捷冰凌锁的消耗、冷却、收招和水冰不再直接增伤。
+
+`Tools/AshenWitchSyncChecks/run.ps1` 在隔离的服务端及客户端状态间传递实际 KL RPC，验证回城等未装备魔法计数与遗忘；不是联机实战。`Tools/ConstellationSkillPanelPreview/run.ps1 -LocalizationOnly -MagicOnly -Culture zh-Hans`（或 `en-US`）以 500 魔力、基准 DPS 100 的主动技能样本检查正式星图绘制与换行，截图在 `.vissandbox/constellation-skill-panel/output/<语言>/`。
+
 ## 2026-11-30 元素覆盖与风扩散
 
 在 `../KL/DamageSystem/ElementalStatusRules.Balance.cs` 调整覆盖倍率、潮湿催化、风扩散半径和脉冲间隔。风技能的扩散点数由 `SkillHitBalance` 提供。`-RayOnly` 验证基础积蓄下水流术挂潮湿需要 18 跳，把燃烧转成潮湿需要 30 跳。`-StatusOnly` 覆盖水火冰互相转换、伤害补偿和霜裂。`-BuildupOnly` 经过正式风命中入口检查原目标和附近敌人等量积蓄、既有状态时长、友方排除、体节和重叠范围去重、扩散后再次直接命中的单层限制，以及风脉冲的联机收包和重放。

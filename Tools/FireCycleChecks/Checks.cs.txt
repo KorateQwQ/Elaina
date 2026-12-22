@@ -36,7 +36,7 @@ static class Checks
             realLife = realLife, width = 40, height = 40, position = new Vector2(200 + index * 60, 200) };
         npc.buffImmune = new bool[BuffLoader.BuffCount];
         var burn = new FireBurnNPC(); burn.SetDefaults(npc);
-        typeof(NPC).GetField("_globals", All)!.SetValue(npc, new GlobalNPC[] { burn, new WaterExposureNPC(), new ElementalGlobalNPC() });
+        typeof(NPC).GetField("_globals", All)!.SetValue(npc, new GlobalNPC[] { burn, new WaterExposureNPC(), new ElementalGlobalNPC(), new ForcedFreeze() });
         GameMain.npc[index] = npc;
         return npc;
     }
@@ -74,6 +74,7 @@ static class Checks
         typeof(ModType).GetProperty("Mod",All)!.SetValue(elementTemplate,mod);
         typeof(GlobalNPC).GetMethod("Register",All)!.Invoke(elementTemplate,null);
         ContentInstance.Register(elementTemplate);
+        Register(mod, new ForcedFreeze());
         System.Runtime.CompilerServices.RuntimeHelpers.RunClassConstructor(typeof(BuffID.Sets).TypeHandle);
         SetFactory.ResizeArrays(false);
         typeof(BuffLoader).GetMethod("ResizeArrays", All)!.Invoke(null, null);
@@ -368,7 +369,7 @@ static class Checks
             new Rectangle((int)projectile.Center.X + x, (int)projectile.Center.Y + y, 2, 2)) == true;
         Check(Hit(200, -290) && !Hit(200, 150) && Hit(145, 300), "crown, waist and flared base");
         Check(Enumerable.Range(-430, 810).All(y => Hit(0, y)), "unbroken central hitboxes");
-        Check(tornado.InfusionElement == new ElementInfusion(ElementType.Fire, 5), "5 base fire buildup");
+        Check(tornado.InfusionElement == new ElementInfusion(ElementType.Fire, 10), "10 base fire buildup");
         var update = typeof(FireTornado).GetMethod("UpdateCombat", All)!;
         void Frame(int frame) {
             projectile.localAI[0] = gather + frame;
@@ -385,7 +386,7 @@ static class Checks
         var hit = FireBurnNPC.CaptureHit(target)!.Value;
         bool Claim() => (bool)claim.Invoke(batch, [hit, ElementType.Fire])!;
         Check(Claim() && !Claim(), "one buildup claim per anchor and pulse");
-        Check(target.Center.X < before.X && before.X - target.Center.X < 6 && target.Center.Y == before.Y
+        Check(target.Center.X < before.X && before.X - target.Center.X < 15 && target.Center.Y == before.Y
             && !Hit(158, 0), "outer reach attracts without damage");
         Check(target.velocity == new Vector2(-3, 4), "forced displacement preserves velocity");
         Check(projectile.usesLocalNPCImmunity && projectile.localNPCHitCooldown == 10, "native per-NPC hit interval");
@@ -445,10 +446,10 @@ static class Checks
         Check(Damage() == 100, "ordinary damage");
         target.buffType[0] = ModContent.BuffType<ElementalAffliction_Freeze>();
         target.buffTime[0] = 60;
-        Check(Damage() == 150, "frozen damage");
+        Check(Damage() == 100, "no frozen damage bonus");
         target.buffType[0] = 0;
         typeof(ElementalGlobalNPC).GetField("freezeCooldown", All)!.SetValue(target.GetGlobalNPC<ElementalGlobalNPC>(), 60);
-        Check(Damage() == 150, "frost fracture damage");
+        Check(Damage() == 100, "no frost fracture damage bonus");
         target.active = projectile.active = false;
     }
     static void CheckDamageIgnition(FireCyclePlayer cycle, Projectile beam)

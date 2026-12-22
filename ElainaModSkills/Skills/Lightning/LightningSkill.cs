@@ -25,9 +25,16 @@ public sealed class LightningSkill : ElainaSkill
     public override string ConstellationRevealHint => CharacterLevelCapRevealHint(ConfigId, StageCap);
 
     private int StrikeDamage(int? level = null) => ThunderRules.StrikeDamage(GetConfiguredDamage(hitCount: 1, skillLevel: level));
-    protected override object[] SkillDescriptionArgs =>
-        [ThunderRules.DurationTicks / 60f, SkillValueText.Damage(StrikeDamage(), SkillValueKind.Lightning),
-            ThunderRules.LockChance * 100f];
+    protected override object[] SkillDescriptionArgs
+    {
+        get
+        {
+            bool found = TryGetConfiguredBalance(out var balance, hitCount: 1);
+            return [ThunderRules.DurationTicks / 60f, SkillValueText.Damage(found ? ThunderRules.StrikeDamage(balance.DamagePerHit) : 0,
+                SkillValueKind.Lightning, found ? ThunderRules.StrikeDamage(balance.FixedDamagePerHit) : 0,
+                balance?.Investment.DamageBonusPercent ?? 0), ThunderRules.LockChance * 100f];
+        }
+    }
 
     public override (string Label, string Current, string Next, string Unit)[] GetConstellationUpgradePreview(int nextLevel) =>
         [(UIText.LocalizeUI("Damage"), StrikeDamage(Math.Max(1, nextLevel - 1)).ToString(), StrikeDamage(nextLevel).ToString(), "")];
@@ -38,9 +45,8 @@ public sealed class LightningSkill : ElainaSkill
         var actions = Player.GetModPlayer<ActionModPlayer>();
         var action = new Action_Lightning(ThunderRules.CastTicks(balance.Entry.OccupySeconds),
             ThunderRules.StrikeDamage(balance.DamagePerHit), ThunderRules.DurationTicks);
-        if (!Player.GetModPlayer<ElainaAttributeModPlayer>().ConsumeMagicPoint(MagicPointCost)) return false;
         int side = Math.Sign(Main.MouseWorld.X - Player.MountedCenter.X);
         return actions.StartAction(action, rotation: (side == 0 ? Player.direction : side) < 0 ? MathHelper.Pi : 0f)
-            && base.OnCast(source);
+            && PayCast(actions, balance) && base.OnCast(source);
     }
 }

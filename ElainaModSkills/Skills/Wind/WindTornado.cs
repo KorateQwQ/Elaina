@@ -12,10 +12,13 @@ public class WindTornado : ElainaBasicProjectile
     private RenderTarget2D scene;
     private float age, rotation, distortion, textureTravel;
     private static float HitRadius => 144f;
+    private static float PullRadius => HitRadius * 2.5f;
+    private static float PullSpeed => 12f;
 
     public override void SetDefaults()
     {
         InfusionElement = new(KL.DamageSystem.ElementType.Wind, SkillHitBalance.WindTornadoBuildup);
+        BeginConversionGroup();
         Projectile.timeLeft = Lifetime;
         Projectile.friendly = true;
         Projectile.tileCollide = false;
@@ -31,6 +34,7 @@ public class WindTornado : ElainaBasicProjectile
     public override void AI()
     {
         Projectile.localNPCHitCooldown = KL.DamageSystem.ElementalStatusRules.WindPulseTicks;
+        GatherEnemies();
         if (!Main.dedServ) {
             float next = (Lifetime - Projectile.timeLeft + 1) / 60f;
             float step = CoreTime(next) - CoreTime(age);
@@ -40,6 +44,26 @@ public class WindTornado : ElainaBasicProjectile
             age = next;
         }
         base.AI();
+    }
+
+    // 只拉动追击目标，不改原 AI 速度，也不把同一条蠕虫的各节拉到一点。
+    private void GatherEnemies()
+    {
+        float radius = PullRadius;
+        foreach (NPC npc in Main.ActiveNPCs)
+        {
+            if (!npc.CanBeChasedBy(Projectile) || npc.realLife >= 0 && npc.realLife != npc.whoAmI) continue;
+            Vector2 offset = Projectile.Center - npc.Center;
+            float distance = offset.Length();
+            if (distance <= 0f || distance >= radius || PredictiveAim.IsFrozenOrAnchorFrozen(npc)) continue;
+            float speed = PullSpeed * Math.Min(1f, (radius - distance) / (radius - HitRadius));
+            Vector2 step = offset * Math.Min(1f, speed / distance);
+            if (!npc.noTileCollide) step = Collision.TileCollision(npc.position, step, npc.width, npc.height);
+            if (step == Vector2.Zero) continue;
+            npc.position += step;
+            if (Main.netMode == Terraria.ID.NetmodeID.Server && Projectile.timeLeft % Projectile.localNPCHitCooldown == 0)
+                npc.netUpdate = true;
+        }
     }
 
     private static float CoreTime(float t)

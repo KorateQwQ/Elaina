@@ -193,6 +193,8 @@ def validate_payload(payload):
         if "costPercent" not in row:
             row["costPercent"] = 0
         number(row, "costPercent", 0, 100)
+        if row["costPercent"] > 0 and not row["cost"]:
+            raise ValueError("百分比投入需要正的固定消耗。")
         number(row, "cd", .1, 600)
         if "ratio" in row:
             number(row, "ratio", 0, 5)

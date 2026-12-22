@@ -1,6 +1,7 @@
 using System;
 using System.Text;
 using KL.Utils;
+using 伊蕾娜.ElainaAttribute;
 using Terraria;
 using Terraria.ModLoader;
 #if DEBUG
@@ -25,12 +26,8 @@ public sealed class SkillBalanceSystem : ModSystem
 
     public override void Load()
     {
-        defaults = SkillBalanceConfig.Fallback;
-        if (Mod.FileExists(SkillBalanceConfig.ResourcePath))
-        {
-            string json = Encoding.UTF8.GetString(Mod.GetFileBytes(SkillBalanceConfig.ResourcePath));
-            defaults = SkillBalanceConfig.Parse(json);
-        }
+        string json = Encoding.UTF8.GetString(Mod.GetFileBytes(SkillBalanceConfig.ResourcePath));
+        defaults = SkillBalanceConfig.Parse(json);
         store = new(defaults);
 #if DEBUG
         Poll(false, true);
@@ -98,7 +95,11 @@ public sealed class SkillBalanceSystem : ModSystem
         return SkillBalanceConfig.ToHitDamage(config.GetSkillDamage(GetCharacterBaselineDps(characterLevel), entry, characterLevel), hitCount ?? entry.HitCount);
     }
 
-    /// <summary>按技能实际等级一次读取同一份配置；玩家只提供装备增伤，不再提供伤害基准等级。</summary>
+    internal static MagicInvestment Investment(Player player, SkillBalanceEntry entry) => entry.Invest(
+        entry.ManaCostMaxPercent > 0 && player != null && player.TryGetModPlayer(out ElainaAttributeModPlayer attributes)
+            ? attributes.MaxMagicPoint : 0);
+
+    /// <summary>等级决定基础伤害，施法时的最大魔力与装备决定本次完整预算。</summary>
     public static bool TryGetPlayerBalance(Player player, string id, int skillLevel, DamageClass damageClass,
         out SkillBalanceResult result, int? hitCount = null)
     {
@@ -112,9 +113,11 @@ public sealed class SkillBalanceSystem : ModSystem
         double sourceDamage = config.GetSourceDamage(baseline, entry, characterLevel);
         double baseDamage = entry.ToCastDamage(sourceDamage);
         // 固定值加成也按同级普攻结算一次，避免五发平分一份加成。
-        double damage = entry.ToCastDamage(player.GetTotalDamage(damageClass).ApplyTo((float)sourceDamage));
+        double fixedDamage = entry.ToCastDamage(player.GetTotalDamage(damageClass).ApplyTo((float)sourceDamage));
+        var investment = Investment(player, entry);
+        double damage = investment.Scale(fixedDamage);
         result = new(entry, config.GetSkillDps(baseline, entry, characterLevel), baseDamage, damage, hits,
-            SkillBalanceConfig.ToHitDamage(damage, hits), skillLevel, characterLevel);
+            SkillBalanceConfig.ToHitDamage(damage, hits), skillLevel, characterLevel, investment, fixedDamage);
         return true;
     }
 
@@ -124,4 +127,8 @@ public sealed class SkillBalanceSystem : ModSystem
 
 /// <summary>本次定价快照；DamagePerHit 可直接传给弹幕，不可再次应用装备增伤或再次除以发数。</summary>
 public sealed record SkillBalanceResult(SkillBalanceEntry Entry, double BaseDps, double BaseCastDamage,
-    double CastDamage, int HitCount, int DamagePerHit, int SkillLevel, int CharacterLevel);
+    double CastDamage, int HitCount, int DamagePerHit, int SkillLevel, int CharacterLevel,
+    MagicInvestment Investment, double FixedCastDamage)
+{
+    public int FixedDamagePerHit => SkillBalanceConfig.ToHitDamage(FixedCastDamage, HitCount);
+}

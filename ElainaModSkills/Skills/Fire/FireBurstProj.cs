@@ -1,6 +1,5 @@
 using System;
 using System.Collections.Generic;
-using System.IO;
 using KL.Drawing;
 using KL.Dusts;
 using KL.Dusts.Fire;
@@ -31,25 +30,6 @@ public class FireBurstProj : ElainaBasicProjectile
     // 每道火柱首次命中敌人时判断单体补偿，后续进入火柱的敌人不再触发。
     private float singleMultiplier = 1f;
     private bool hasHitEnemy;
-    private int targetGeneration;
-
-    internal void BindTarget(NPC target)
-    {
-        Projectile.ai[2] = target.whoAmI + 1;
-        targetGeneration = target.GetGlobalNPC<FireBurnNPC>().InstanceId;
-    }
-
-    public override void SendExtraAI(BinaryWriter writer)
-    {
-        base.SendExtraAI(writer);
-        writer.Write(targetGeneration);
-    }
-
-    public override void ReceiveExtraAI(BinaryReader reader)
-    {
-        base.ReceiveExtraAI(reader);
-        targetGeneration = reader.ReadInt32();
-    }
 
     internal void SetSingleTargetMultiplier(float single)
     {
@@ -129,14 +109,6 @@ public class FireBurstProj : ElainaBasicProjectile
 
     public override void AI()
     {
-        int index = (int)Projectile.ai[2] - 1;
-        if ((uint)index < Main.maxNPCs && targetGeneration != 0
-            && AshenWitch.NextPageSkill.HasPage(Main.player[Projectile.owner]))
-        {
-            NPC target = Main.npc[index];
-            if (target.CanBeChasedBy(Projectile) && target.GetGlobalNPC<FireBurnNPC>().InstanceId == targetGeneration)
-                Projectile.Center = target.Bottom;
-        }
         Projectile.ai[0]++;
         Projectile.friendly = IsBursting;
 

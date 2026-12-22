@@ -93,17 +93,18 @@ static class Checks
         Witch(id).IsEnabled = enabled;
     }
 
-    static void Stats(int id, bool learned, bool enabled)
+    static void Stats(int id, bool learned, bool enabled, int spellBonus = 0)
     {
         var player = GameMain.player[id];
         player.statLifeMax2 = 500; player.statLife = 500;
+        player.GetModPlayer<ElainaAttributeModPlayer>().BonusMaxMagicPoint = 0;
         Skills(id).ResetEffects(); player.GetModPlayer<BarrierPlayer>().ResetEffects(); Skills(id).UpdateEquips();
         Check(player.statLifeMax2 == (learned && enabled ? 300 : 500), "Final max life recomputes from synchronized state");
         Check(player.statLife == player.statLifeMax2, "Current life is clamped only by the active skill");
         if (learned)
         {
             Check(Witch(id).LostMaxLife == (enabled ? 200 : 0), "LostMaxLife is derived, not transmitted");
-            Check(player.GetModPlayer<ElainaAttributeModPlayer>().MaxMagicPoint == (enabled ? 400 : 200), "Unique magic maximum follows life conversion");
+            Check(player.GetModPlayer<ElainaAttributeModPlayer>().MaxMagicPoint == (enabled ? 400 + spellBonus : 200), "Unique magic maximum follows life conversion and spell count");
         }
         Check(player.GetModPlayer<ElainaAttributeModPlayer>().UniqueMagicEnabled == (learned && enabled), "Unique magic mode agrees with skill toggle");
     }
@@ -178,6 +179,7 @@ static class Checks
         new AshenWitchSkill().Load(mod);
         new MagicBarrierSkill().Load(mod);
         new NextPageSkill().Load(mod);
+        new 伊蕾娜.ElainaModSkills.Skills.Recall.RecallSkill().Load(mod);
         Learn(0, true); LearnBarrier(0, true);
         Skills(0).UnlockSkill(Skill.NewSkill(typeof(NextPageSkill), mod));
         CheckToggleSaves();
@@ -197,6 +199,12 @@ static class Checks
                 "The saved shield stays enabled even when its prerequisite is disabled");
         }
         At(0); Check(ReferenceEquals(owner0, Witch(0)), "ClientToAll does not replace the owner's skill");
+        Skills(0).UnlockSkill(Skill.NewSkill(typeof(伊蕾娜.ElainaModSkills.Skills.Recall.RecallSkill), mod));
+        Sync(0).PostUpdate(); Pump();
+        foreach (int endpoint in worlds.Keys) { At(endpoint); Stats(0, true, true, 10); }
+        At(0); Skills(0).LockSkill(Skills(0).UnlockedSkill["RecallSkill"]); Sync(0).PostUpdate(); Pump();
+        foreach (int endpoint in worlds.Keys) { At(endpoint); Stats(0, true, true); }
+        At(0);
         int count = sent.Count;
         foreach (int endpoint in worlds.Keys)
         {

@@ -23,20 +23,12 @@ public class FireTornadoSkill : ElainaSkill
     {
         get
         {
-            int total = GetConfiguredDamage(hitCount: 1);
-            return [global::System.Math.Min(FireTornado.FullHitCount, total), SkillValueText.Damage(total, SkillValueKind.Fire)];
+            TryGetConfiguredBalance(out var balance, hitCount: 1);
+            int total = balance?.DamagePerHit ?? 0;
+            return [global::System.Math.Min(FireTornado.FullHitCount, total),
+                SkillValueText.Damage(total, SkillValueKind.Fire, balance?.FixedDamagePerHit ?? 0, balance?.Investment.DamageBonusPercent ?? 0),
+                SkillHitBalance.FireTornadoBuildup];
         }
-    }
-
-    public override void Initialize()
-    {
-        MaxCD = 1;
-        base.Initialize();
-    }
-
-    public override void ResetEffects(Player player)
-    {
-        base.ResetEffects(player);
     }
 
     protected override bool OnCast(IEntitySource source)
@@ -44,11 +36,10 @@ public class FireTornadoSkill : ElainaSkill
         if (!TryGetConfiguredBalance(out var balance, hitCount: 1)) return false;
         var actions = Player.GetModPlayer<ActionModPlayer>();
         bool quick = source?.Context == nameof(Action_FireLaser);
-        bool instant = quick && AshenWitch.NextPageSkill.HasPage(Player);
-        AnimAction action = instant ? new Action_NextPageCast() : new Action_FireTornado { UsesQuickCastInput = quick };
+        var action = new Action_FireTornado { UsesQuickCastInput = quick };
         int side = CastSide(Player);
         action.AddNode(new ShootActionNode(
-                instant ? 0 : Action_FireTornado.SpawnFrame,
+                Action_FireTornado.SpawnFrame,
                 ModContent.ProjectileType<FireTornado>(),
                 FireTornado.OpeningCenter,
                 damage: balance.DamagePerHit,
@@ -56,9 +47,7 @@ public class FireTornadoSkill : ElainaSkill
                 player => Vector2.UnitX * player.direction * FireTornadoOpening.TravelSpeed));
         if (!actions.StartAction(action, rotation: side < 0 ? MathHelper.Pi : 0f)) return false;
 
-        Player.GetModPlayer<ElainaAttributeModPlayer>().ConsumeMagicPoint(MagicPointCost);
-        CurrentCD = 1;
-        return base.OnCast(source);
+        return PayCast(actions, balance) && base.OnCast(source);
     }
 
     private static int CastSide(Player player) => Main.MouseWorld.X == player.MountedCenter.X

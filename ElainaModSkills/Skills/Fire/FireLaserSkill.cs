@@ -44,7 +44,6 @@ public class FireLaserSkill : ElainaSkill
                 SkillValueText.Damage(balance?.DamagePerHit ?? 0, SkillValueKind.Fire),
                 MagicPointCost,
                 SkillHitBalance.FireLaserBuildup,
-                (SkillHitBalance.FireLaserFrostDamageMultiplier - 1f) * 100f,
                 (singleMultiplier - 1f) * 100f
             ];
         }

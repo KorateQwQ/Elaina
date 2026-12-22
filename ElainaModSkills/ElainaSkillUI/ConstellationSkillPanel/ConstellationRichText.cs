@@ -9,6 +9,7 @@ using SilkyUIFramework.Helper;
 using Terraria.GameContent;
 using Terraria.GameContent.UI.Chat;
 using Terraria.UI.Chat;
+using 伊蕾娜.Localization;
 
 namespace 伊蕾娜.ElainaModSkills.ElainaSkillUI.ConstellationSkillPanel;
 
@@ -45,10 +46,17 @@ internal sealed class ConstellationRichText
             Width = Math.Max(Width, used);
             line = []; used = 0;
         }
+        float Advance(TextSnippet snippet) => (snippet.UniqueDraw(true, out _, null) ? snippet.GetStringLength(font) * _scale
+            : TextWidth(snippet.Text, snippet.Scale)) + font.CharacterSpacing * snippet.Scale * _scale;
+        float Punctuation(int index)
+        {
+            string next = index < source.Count ? source[index].Text : null;
+            return !string.IsNullOrEmpty(next) && "，。！？；：、”」）%,.!?;:)".Contains(next[0])
+                ? TextWidth(next[..1]) + font.CharacterSpacing * _scale : 0;
+        }
         void Add(TextSnippet snippet, float reserve = 0)
         {
-            float advance = (snippet.UniqueDraw(true, out _, null) ? snippet.GetStringLength(font) * _scale
-                : TextWidth(snippet.Text, snippet.Scale)) + font.CharacterSpacing * snippet.Scale * _scale;
+            float advance = Advance(snippet);
             if (line.Count > 0 && used + advance + reserve > width)
             {
                 Commit();
@@ -57,18 +65,45 @@ internal sealed class ConstellationRichText
             }
             line.Add(snippet); used += advance;
         }
-        foreach (var snippet in source)
-        {
-            if (snippet is KLTextureSnippet texture)
+        foreach (var part in source)
+            if (part is KLTextureSnippet texture)
                 texture.SetFontScale(font.LineSpacing / (float)Math.Max(1, FontAssets.MouseText.Value.LineSpacing), 10.5f);
+        for (int index = 0; index < source.Count; index++)
+        {
+            var snippet = source[index];
+            // 总伤害 (基础 + 魔力图标 百分比 (增量)) 元素伤害。尽量整组排版，超长时只把类型另起一行。
+            if (index + 3 < source.Count && snippet.Text.EndsWith('+')
+                && source[index + 1] is KLTextureSnippet { Path: ElainaTerms.MagicPowerIcon } star
+                && source[index + 2] is PlainTagHandler.PlainSnippet bonus
+                && source[index + 3] is PlainTagHandler.PlainSnippet suffix && suffix.Text.StartsWith(')'))
+            {
+                float tail = Punctuation(index + 4);
+                float reserve = Advance(star) + Advance(bonus);
+                bool fits = Advance(snippet) + reserve + Advance(suffix) + tail <= width;
+                var end = fits ? suffix : suffix.Copy(")");
+                Add(snippet, reserve + Advance(end) + (fits ? tail : 0));
+                Add(star);
+                Add(bonus);
+                Add(end);
+                if (!fits) Add(suffix.Copy(suffix.Text[1..].TrimStart()), tail);
+                index += 3;
+                continue;
+            }
             // Keep a term's icon and its (short) name together on one line.
             if (snippet is KLTextureSnippet { Path: var path } && KLTerms.Find(path) != null)
             {
-                int next = source.IndexOf(snippet) + 1;
+                int next = index + 1;
                 Add(snippet, next < source.Count ? TextWidth(source[next].Text) + font.CharacterSpacing * _scale : 0);
                 continue;
             }
             if (snippet is not PlainTagHandler.PlainSnippet) { Add(snippet); continue; }
+            // 独立着色的数值短语（总伤害、括号内加成、百分比）整体换行，给紧随的标点留位。
+            if (snippet.Color != color && !snippet.Text.Contains('\n') && Regex.IsMatch(snippet.Text, @"\d")
+                && TextWidth(snippet.Text, snippet.Scale) <= width)
+            {
+                Add(snippet, Punctuation(index + 1));
+                continue;
+            }
             foreach (Match match in Regex.Matches(snippet.Text, @"[A-Za-z0-9]+(?:['’-][A-Za-z0-9]+)*|[^\r]"))
             {
                 string token = match.Value;

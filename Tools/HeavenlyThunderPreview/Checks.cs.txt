@@ -149,7 +149,7 @@ sealed partial class PosePreview : Game
         var skill = new LightningSkill();
         skill.Initialize();
         var entry = store.Current.Skills["prototype.Lightning"];
-        Check(skill.MaxCD == entry.BaseCooldown && skill.MagicPointCost == entry.ManaCost && skill.ChargePointCost == entry.EnergyCost, "天雷配置映射");
+        Check(skill.MaxCD == entry.BaseCooldown && skill.MagicPointCost == entry.Invest(player.GetModPlayer<ElainaAttributeModPlayer>().MaxMagicPoint).Cost && skill.ChargePointCost == entry.EnergyCost, "天雷配置映射");
         ticks = CastTicks(entry.OccupySeconds);
         Check(StrikeDamage(1000) == 50 && StrikeDamage(0) == 0, "伤害倍率");
         Console.WriteLine($"施法 {ticks} 帧，雷暴 {DurationTicks} 帧，魔力 {skill.MagicPointCost}，CD {skill.MaxCD} 秒");
@@ -231,7 +231,7 @@ sealed partial class PosePreview : Game
         Check(lightning.CanUseSkill(), "天雷可施放");
         skills.UseSkill(0);
         Check(actions.CurrentAnimAction is Action_Lightning && skill.Stack == 0 && skill.CurrentCD > 0, "实际施法占用及冷却");
-        Check(before - magic.MagicPoint == lightning.MagicPointCost, "一次扣魔");
+        Check(before - magic.MagicPoint == lightning.MagicPointCost && lightning.MagicPointCost == 675, "一次扣魔：225 + 450");
         // 只修改隔离宿主的内存配置。出手节点必须保留起手时的快照。
         int originalDuration = DurationTicks;
         var store = (SkillBalanceFileStore)typeof(SkillBalanceSystem).GetField("store", Hidden).GetValue(null);

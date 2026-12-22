@@ -15,35 +15,17 @@ public class WindTornadoSkill : ElainaSkill
 
     public override string ConstellationRevealHint => SpellbookRevealHint<Spellbooks.WindBookII>();
 
-    public override void Initialize()
-    {
-        MaxCD = 5;
-        MaxStack = 1;
-        base.Initialize();
-    }
-
     protected override bool OnCast(IEntitySource source)
     {
-        CurrentCD = 0.1f;
+        if (!TryGetConfiguredBalance(out var balance) || !Player.GetModPlayer<ElainaAttribute.ElainaAttributeModPlayer>()
+            .ConsumeMagicPoint(balance.Investment.Cost)) return false;
         Projectile.NewProjectileDirect(source, WandCenter, Vector2.Zero, ModContent.ProjectileType<WindTornado>(),
-            HitDamage, 2, Player.whoAmI);
+            balance.DamagePerHit, 2, Player.whoAmI);
         
         return base.OnCast(source);
     }
 
     protected override DamageClass SkillDamageClass => ModContent.GetInstance<KL.DamageSystem.ElementalDamageClass.WindDamage>();
-    private static int BaseHitDamage => 10;
-    private int HitDamage => global::System.Math.Max(1, (int)Player.GetTotalDamage(SkillDamageClass).ApplyTo(BaseHitDamage));
-    protected override object[] SkillDescriptionArgs => [SkillValueText.Damage(HitDamage, SkillValueKind.Wind), SkillHitBalance.WindTornadoBuildup];
+    protected override object[] SkillDescriptionArgs => [ConfiguredDamageText(SkillValueKind.Wind), SkillHitBalance.WindTornadoBuildup];
 
-    public override bool PreUpdateCD()
-    {
-        return base.PreUpdateCD();
-    }
-    
-    public override void PostDrawSkillIcon(Vector2 position, Vector2 scale,Color color, Effect effect = null)
-    {
-        base.PostDrawSkillIcon(position, scale,color, effect);
-
-    }
 }

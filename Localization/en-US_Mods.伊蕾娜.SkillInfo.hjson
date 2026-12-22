@@ -1,5 +1,6 @@
 Snippets: {
-	MagicPoint: "[klicon/16,0:伊蕾娜/Snippets/MagicStarIcon][c/4C91FF:Magic Power]"
+	MagicBreakdown: "{0:0.##} + [c/BA9CFF:{1:0.##}%] of max {$Mods.伊蕾娜.SkillInfo.Snippets.MagicPoint} [c/BA9CFF:({2:0.##})]"
+	MagicPoint: "[klicon/16,0:伊蕾娜/Snippets/MagicStarIcon][c/BA9CFF:Magic Power]"
 	Shield: "[klicon/16,0:伊蕾娜/Snippets/ShieldIcon]"
 	NoLifeConversion: "[c/E28096:Cannot be cast through Ashen Witch's life conversion]"
 	MagicCrystalCost: "[klicon/16,0:伊蕾娜/ElainaAttribute/ResourceBarAssets/Star][c/BBA7EA:{$Mods.伊蕾娜.Terms.MagicCrystal.Name}] ×{0}"
@@ -44,25 +45,23 @@ SkillDesc: {
 	LightningSkill: Calls down lightning around you for {0:0.##} seconds. Each bolt deals {1} and stops at liquid surfaces below you. Bolts have a {2:0.#}% chance to target a nearby enemy, favoring [klicon/16,0:KL/Drawing/Snippets/Icons/WaterIcon][c/66C3E8:Wet] enemies.
 	NextPageSkill:
 		'''
-		With Ashen Witch enabled, inflicting an elemental affliction restores {0} Magic Crystal. Water, Fire, and Ice each record a Journey for {1:0.##}s. An active Journey cannot be recorded again.
-		Collect all three Journeys to spend them, instantly restore {2:0.##}% of maximum {$Mods.伊蕾娜.SkillInfo.Snippets.MagicPoint}, and gain Next Page for {3:0.##}s.
-		During Next Page, recover an extra {4:0.##}% of maximum {$Mods.伊蕾娜.SkillInfo.Snippets.MagicPoint} per second. Inflicting or clearing an elemental affliction refreshes Next Page. Journey recording resumes when Next Page ends.
-		Quick-cast Water Orbs fire instantly and retain their recovery time. You can act immediately after quick-casting Shardbind or Fire Tornado. Your Flame Burst domain follows you and its magic circles track their targets. Ice cones pursue the enemy locked onto by your cursor.
+		With Ashen Witch enabled, each active spell you know increases maximum {$Mods.伊蕾娜.SkillInfo.Snippets.MagicPoint} by {0}, up to {1}. Basic attacks do not count.
+		Replacing one elemental affliction on an enemy with another restores {2:0.##}% of your missing {$Mods.伊蕾娜.SkillInfo.Snippets.MagicPoint}. Active spells can trigger this once per cast.
 		'''
-	WindTornadoSkill: Summons a vortex at the tip of your wand. Each hit deals {0} and applies {1:0.##} points of [klicon/16,0:KL/Drawing/Snippets/Icons/WindIcon][c/7CE1C2:Diffusion].
+	WindTornadoSkill: Summons a vortex at the tip of your wand that pulls nearby enemies toward its center. Each hit deals {0} and applies {1:0.##} points of [klicon/16,0:KL/Drawing/Snippets/Icons/WindIcon][c/7CE1C2:Diffusion].
 	FireBurstSkill:
 		'''
 		Unleash a flame domain around yourself for {4:0.##}s. Enemies inside are repeatedly struck by Flame Bursts, which fall faster the more enemies there are.
 		Each Flame Burst deals {0} and adds {8} [klicon/16,0:KL/Drawing/Snippets/Icons/FireIcon][c/FF8F5A:Burning] buildup. It deals {6} extra when it hits only one enemy. Deals {9:0.#}% more damage against enemies affected by [klicon/16,0:KL/Drawing/Snippets/Icons/IceIcon][c/8FE3FF:Freeze] or [c/8FE3FF:Frost Fracture].
 		The first time each enemy is ignited inside, it extends the domain by {5:0.##}s, up to {7:0.##}s remaining. Casting again replaces the previous domain.
 		'''
-	FireTornadoSkill: With Fire Tornado equipped, right-click while channeling {$Mods.伊蕾娜.SkillInfo.SkillName.FireLaserSkill} to cast Fire Tornado. A target caught for the full duration takes {0} hits for a total of {1}.
-	FireLaserSkill: Hold for {0:0.##}s to channel a flame beam. Every {1:0.##}s, spend {3:0.##} [klicon/16,0:伊蕾娜/Snippets/MagicStarIcon][c/4C91FF:Magic Power] to deal {2} and add {4:0.###} [klicon/16,0:KL/Drawing/Snippets/Icons/FireIcon][c/FF8F5A:Burning] buildup to each target. Deals {6:0.#}% more damage if only one target is hit and {5:0.#}% more against foes with [klicon/16,0:KL/Drawing/Snippets/Icons/IceIcon][c/8FE3FF:Freeze] or [c/8FE3FF:Frost Fracture].
+	FireTornadoSkill: With Fire Tornado equipped, right-click while channeling {$Mods.伊蕾娜.SkillInfo.SkillName.FireLaserSkill} to cast Fire Tornado. A target caught for the full duration takes {0} hits for a total of {1}. Each hit adds {2:0.##} [klicon/16,0:KL/Drawing/Snippets/Icons/FireIcon][c/FF8F5A:Burning] buildup.
+	FireLaserSkill: Hold for {0:0.##}s to channel a flame beam. Every {1:0.##}s, spend {3:0.##} {$Mods.伊蕾娜.SkillInfo.Snippets.MagicPoint} to deal {2} and add {4:0.###} [klicon/16,0:KL/Drawing/Snippets/Icons/FireIcon][c/FF8F5A:Burning] buildup to each target. Deals {5:0.#}% more damage if only one target is hit.
 	FlightSkill:
 		'''
 		While riding the broom, increases flight speed by {0:0.##}% and enables the Broom Acceleration key:
-		Hold it to boost to {1:0.##}x speed, costing {2:0.##} [klicon/16,0:伊蕾娜/Snippets/MagicStarIcon][c/4C91FF:Magic Power] per second.
-		Tap it to dash in your movement direction, costing {3:0.##} [klicon/16,0:伊蕾娜/Snippets/MagicStarIcon][c/4C91FF:Magic Power] with a {4:0.##}-second cooldown.
+		Hold it to boost to {1:0.##}x speed, costing {2:0.##} {$Mods.伊蕾娜.SkillInfo.Snippets.MagicPoint} per second.
+		Tap it to dash in your movement direction, costing {3:0.##} {$Mods.伊蕾娜.SkillInfo.Snippets.MagicPoint} with a {4:0.##}-second cooldown.
 		'''
 	HealSkill: Restores {0} to you or one nearby teammate over {2} seconds. Healing stacks.
 	AlchemySkill:
@@ -72,7 +71,7 @@ SkillDesc: {
 		'''
 	DollControlSkill:
 		'''
-		Consumes 20 [klicon/16,0:伊蕾娜/Snippets/MagicStarIcon][c/4C91FF:Magic Power] to summon {0} dolls that follow you until dismissed.
+		Consumes 20 {$Mods.伊蕾娜.SkillInfo.Snippets.MagicPoint} to summon {0} dolls that follow you until dismissed.
 		[klicon/16,0:伊蕾娜/ElainaModSkills/Skills/DollControl/Commands/DollCommand_MineChain]Hold {2} and drag over an area, then release to have the dolls mine its blocks or break its walls. Targets too far from you wait until you come closer.
 		[klicon/16,0:伊蕾娜/ElainaModSkills/Skills/DollControl/Commands/DollCommand_OpenChest]Right-click a distant chest to have a doll open it: that doll brings back items you take out, and another idle doll delivers items you put in.
 		[klicon/16,0:伊蕾娜/ElainaModSkills/Skills/DollControl/Commands/DollCommand_PlacePlanters]Click or drag a block beyond your reach to have a doll place it. Dolls tend, plant, and harvest planters placed while they are out.
@@ -93,24 +92,22 @@ SkillDesc: {
 		Summons 15 ice shards that hunt down an enemy near the cursor, each dealing a small area hit, then unleashes a large ice burst for {0} in total.
 		The final burst adds {1:0.###} [klicon/16,0:KL/Drawing/Snippets/Icons/IceIcon][c/8FE3FF:Freeze] buildup.
 		Binds the target in ice for the duration, leaving it unable to act.
-		Deals {2:0.#}% more damage against [klicon/16,0:KL/Drawing/Snippets/Icons/WaterIcon][c/66C3E8:Wet] enemies.
 		'''
 	IceConeSkill:
 		'''
 		Continuously fires ice cones, each dealing {0} and adding {1:0.###} [klicon/16,0:KL/Drawing/Snippets/Icons/IceIcon][c/8FE3FF:Freeze] buildup.
 		Ice cones lock onto enemies affected by [klicon/16,0:KL/Drawing/Snippets/Icons/IceIcon][c/8FE3FF:Freeze] near the cursor.
-		Deals {2:0.#}% more damage against [klicon/16,0:KL/Drawing/Snippets/Icons/WaterIcon][c/66C3E8:Wet] enemies.
 		'''
 	WaterBallSkill:
 		'''
-		Conjures a water orb with a {3}-second charge. Hold to keep aiming, or release to launch it once fully charged, dealing {0}.
-		After traveling a certain distance, the orb bursts in a wide splash behind the target along its flight direction. At close range, it bursts in a circular splash instead.
-		Adds {2} [klicon/16,0:KL/Drawing/Snippets/Icons/WaterIcon][c/66C3E8:Wet] buildup on hit. Against [klicon/16,0:KL/Drawing/Snippets/Icons/FireIcon][c/FF8F5A:Burning] enemies, deals {1:0.#}% more damage.
+		Charges in {3}s. Hold to aim. Once released and fully charged, the orb fires for {0}.
+		Splashes in all directions up close, or in a wide area behind the target at range.
+		Adds {2} [klicon/16,0:KL/Drawing/Snippets/Icons/WaterIcon][c/66C3E8:Wet] buildup on hit. Deals {1:0.#}% more damage to [klicon/16,0:KL/Drawing/Snippets/Icons/FireIcon][c/FF8F5A:Burning] enemies.
 		'''
 	WaterLaserSKill:
 		'''
-		Hold to channel a water beam. Every {0:0.##} seconds, consumes {3:0.##} [klicon/16,0:伊蕾娜/Snippets/MagicStarIcon][c/4C91FF:Magic Power] and deals {1}, plus {2:0.#}% splash damage to enemies near the end of the beam.
-		Each hit adds {4:0.###} [klicon/16,0:KL/Drawing/Snippets/Icons/WaterIcon][c/66C3E8:Wet] buildup. Against [klicon/16,0:KL/Drawing/Snippets/Icons/FireIcon][c/FF8F5A:Burning] enemies, deals {5:0.#}% more damage.
+		Hold to channel a water beam. Every {0:0.##} seconds, consumes {3:0.##} {$Mods.伊蕾娜.SkillInfo.Snippets.MagicPoint} and deals {1}, plus {2:0.#}% splash damage to enemies near the end of the beam.
+		Each hit adds {4:0.###} [klicon/16,0:KL/Drawing/Snippets/Icons/WaterIcon][c/66C3E8:Wet] buildup.
 		'''
 	MagicMissileSkill:
 		'''
@@ -125,14 +122,14 @@ SkillDesc: {
 		'''
 	AshenWitchSkill:
 		'''
-		Elaina uses [klicon/16,0:伊蕾娜/Snippets/MagicStarIcon][c/4C91FF:Magic Power] to cast skills. Each point of vanilla maximum mana gained increases her maximum [klicon/16,0:伊蕾娜/Snippets/MagicStarIcon][c/4C91FF:Magic Power] by 1. Her bonus life is reduced by 50%. Each point of maximum life lost to Ashen Witch increases her maximum [klicon/16,0:伊蕾娜/Snippets/MagicStarIcon][c/4C91FF:Magic Power] by 1.
+		Elaina uses {$Mods.伊蕾娜.SkillInfo.Snippets.MagicPoint} to cast skills. Each point of vanilla maximum mana gained increases her maximum {$Mods.伊蕾娜.SkillInfo.Snippets.MagicPoint} by 1. Her bonus life is reduced by 50%. Each point of maximum life lost to Ashen Witch increases her maximum {$Mods.伊蕾娜.SkillInfo.Snippets.MagicPoint} by 1.
 
-		When [klicon/16,0:伊蕾娜/Snippets/MagicStarIcon][c/4C91FF:Magic Power] is insufficient, she can spend 1% of her maximum life to restore 1% of her maximum [klicon/16,0:伊蕾娜/Snippets/MagicStarIcon][c/4C91FF:Magic Power] for casting. This is unavailable while her current life is below 10% of her maximum life.
+		When {$Mods.伊蕾娜.SkillInfo.Snippets.MagicPoint} is insufficient, she can spend 1% of her maximum life to restore 1% of her maximum {$Mods.伊蕾娜.SkillInfo.Snippets.MagicPoint} for casting. This is unavailable while her current life is below 10% of her maximum life.
 		'''
 	MagicBarrierSkill:
 		'''
 		Requires the Ashen Witch skill to be enabled.
-		Activate the barrier just before taking damage. It reduces damage by the same percentage of maximum life lost to Ashen Witch, consuming [klicon/16,0:伊蕾娜/Snippets/MagicStarIcon][c/4C91FF:Magic Power] equal to the damage blocked.
+		Activate the barrier just before taking damage. It reduces damage by the same percentage of maximum life lost to Ashen Witch, consuming {$Mods.伊蕾娜.SkillInfo.Snippets.MagicPoint} equal to the damage blocked.
 		Current damage reduction: {0:0.#}%
 		When affected by certain damage-over-time effects, the barrier also stays deployed, granting complete immunity to those effects.
 		'''
@@ -172,7 +169,7 @@ SkillTotalInfo:
 	Cost: {2}
 	Effect:
 	'''
-LackOfMagic: Not Enough [klicon/16,0:伊蕾娜/Snippets/MagicStarIcon][c/4C91FF:Magic Power]
+LackOfMagic: Not Enough {$Mods.伊蕾娜.SkillInfo.Snippets.MagicPoint}
 
 FlightStats: {
 	Speed: Broom speed

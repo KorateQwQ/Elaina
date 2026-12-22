@@ -184,7 +184,7 @@ td:last-child{text-align:right;font-variant-numeric:tabular-nums}
 
 <section class="panel section" id="skillPanel" aria-label="主动技能">
  <div class="title"><h2>主动技能</h2><button id="addSkill" type="button">添加主动技能</button></div>
- <p class="note">多重射击在「伤害定价」栏调整单发倍率，每发伤害按同级魔法飞弹计算。消耗为 0 时不扣魔力结晶。结晶定价填 1–8 可独立计算伤害，填 0 则跟随消耗。整次伤害 = 基准 DPS × 0.4 × 定价颗数 × 性价比。两项均为 0 时使用 DPS 倍率或魔力转换公式。炎爆按基础领域持续期间的单目标伤害估算。</p>
+ <p class="note">额外投入 = 最大魔力 × 百分比。伤害按总耗魔与固定耗魔的比值放大。结晶消耗为 0 时仍可独立定价：基础伤害 = 基准 DPS × 0.4 × 定价颗数 × 性价比。两项均为 0 时使用 DPS 倍率或魔力转换公式。多重射击按同级飞弹单发定价，炎爆按基础领域的单目标伤害估算。</p>
  <div class="tablewrap"><table class="rotationtable"><thead><tr><th>技能</th><th>魔力结晶</th><th>伤害定价</th><th>命中数</th><th>蓝耗</th><th title="每次释放额外消耗最大魔力的百分比">+最大魔力%</th><th>CD / 充能秒</th><th>充能上限</th><th>初始充能</th><th>操作</th></tr></thead><tbody id="rotationRows"></tbody></table></div>
  <details id="manaPricingSettings"><summary>魔力转换定价设置</summary><div class="fields"><label class="field">每 20 魔力的基准循环增幅 %<input id="rate" type="number" min="0" max="20" step="0.1"></label><label class="field">占手补偿倍率<input id="occupyRatio" type="number" min="0" max="5" step="0.05"></label></div></details>
 </section>
@@ -197,7 +197,7 @@ td:last-child{text-align:right;font-variant-numeric:tabular-nums}
   <label class="field">技能<select id="stageDamageSkill"></select></label>
   <label class="field">对比<select id="stageDamageCompare"></select></label>
   <label class="field">显示数值<select id="stageDamageMetric"><option value="hit">每发伤害</option><option value="total">整次伤害</option><option value="dps">基础周期 DPS</option></select></label>
-  <label class="check"><input id="stageDamageGear" type="checkbox">计入该阶段推荐配装的伤害加成（不含暴击）</label>
+  <label class="check"><input id="stageDamageGear" type="checkbox">计入推荐配装增伤和最大魔力投入（含灰之魔女，不含暴击、魔法积累）</label>
  </div>
  <div class="stagedamage">
   <div class="tablewrap"><table id="stageDamageTable"><thead id="stageDamageHead"></thead><tbody id="stageDamageRows"></tbody></table></div>
@@ -214,7 +214,7 @@ td:last-child{text-align:right;font-variant-numeric:tabular-nums}
  </div>
  <p class="note">输出技能的成长起点为 1，晚解锁不会赠送高阶段伤害；解锁后可花研习点逐级升到当前角色等级允许的上限。成长起点为 0 时沿用解锁节点。解锁时期快捷选项只修改解锁门槛。</p>
  <div class="tablewrap"><table id="progressionTable"><thead><tr><th>类别</th><th>技能</th><th>解锁时期</th><th>解锁阶段上限</th><th>解锁角色等级</th><th>成长起点（0随解锁）</th><th>成长方式</th><th>每阶段新增技能等级</th><th>每级角色等级间隔</th><th>最高技能等级<br><small>0 = 不封顶</small></th><th>节点预览</th><th>预览角色等级可达</th></tr></thead><tbody id="progressionRows"></tbody></table></div>
- <div class="fields"><label class="field">逐级伤害预览<select id="progressionDetailSkill"></select></label></div>
+ <div class="fields"><label class="field">逐级伤害预览<select id="progressionDetailSkill"></select></label><label class="field">试算最大魔力（0 只看基础）<input id="previewMagic" type="number" min="0" value="500"></label></div>
  <p id="progressionNotice" class="note"></p>
  <div class="tablewrap"><table><thead><tr><th>技能等级</th><th>对应角色等级</th><th>基准 B</th><th id="progressionCoefficient"></th><th>基础周期 DPS</th><th>整次伤害</th><th>每发伤害</th><th>每发整数伤害</th><th>本级提升</th></tr></thead><tbody id="progressionDetailRows"></tbody></table></div>
 </section>
@@ -451,7 +451,13 @@ function setPeriod(row,stage){const p=periods[stage-1];if(!p)return false;row.un
 function unlockedAt(row,level){return level>=row.unlockLevel&&level>=row.unlockStageCap;}
 function growthSource(s,row){return row.basicShotId?s.basicAttacks.find(b=>b.id===row.basicShotId):row;}
 function energyBudget(row){return row.energyBudget||row.energyCost||0;}
-function progressionBudget(s,row,level){
+function progressionBudget(s,row,level,maximum=0){
+ const base=fixedBudget(s,row,level),extra=maximum*(row.costPercent||0)/100;
+ if(!extra||!row.cost)return base;
+ const scale=value=>value+value*extra/row.cost,perShot=scale(base.perShot);
+ return {...base,total:scale(base.total),dps:scale(base.dps),perShot,integerHit:perShot>0?Math.max(1,Math.floor(perShot)):0};
+}
+function fixedBudget(s,row,level){
  if(row.basicShotId){
   const source=progressionBudget(s,growthSource(s,row),level),coef=row.shotMultiplier;
   const perShot=source.perShot*coef,total=perShot*row.shots;
@@ -574,6 +580,7 @@ function validSaved(x){
  const p=x.progression;if(!p||!Number.isInteger(p.phaseSize)||p.phaseSize<1||p.phaseSize>20||!Number.isInteger(p.previewLevel)||p.previewLevel<1||p.previewLevel>1000)return false;
  if(!Balance.validBasics(x))return false;
  const skillBounds={costPercent:[0,100],unlockStageCap:[1,1000],unlockLevel:[1,1000],levelsPerPhase:[1,10],shots:[1,100],cd:[.1,600],cdRatio:[0,1],cast:[0,60],maxCharges:[1,99],initialCharges:[0,99]};
+ if(Array.isArray(x.skills)&&x.skills.some(r=>r?.costPercent>0&&!r.cost))return false;
  if(!Array.isArray(x.skills)||!x.skills.every(r=>r&&['energyCost','energyBudget'].every(k=>!Object.hasOwn(r,k)||(Number.isInteger(r[k])&&r[k]>=0&&r[k]<=8))&&(!Object.hasOwn(r,'energyEfficiency')||(Number.isFinite(r.energyEfficiency)&&r.energyEfficiency>=0&&r.energyEfficiency<=200))))return false;
  if(!Array.isArray(x.skills)||x.skills.length>32||!x.skills.every(r=>r&&Balance.validGrowth(r)&&Object.entries(skillBounds).every(([key,[min,max]])=>typeof r[key]==='number'&&Number.isFinite(r[key])&&r[key]>=min&&r[key]<=max)&&Number.isInteger(r.unlockStageCap)&&Number.isInteger(r.unlockLevel)&&Number.isInteger(r.levelsPerPhase)&&Number.isInteger(r.shots)&&Number.isInteger(r.maxCharges)&&Number.isInteger(r.initialCharges)&&r.initialCharges<=r.maxCharges&&(r.ratioCurve===undefined||Balance.validCurve(r.ratioCurve,Balance.curveLimit(r)))))return false;
  return new Set(x.skills.map(r=>r.id)).size===x.skills.length&&x.skills.every(r=>(!('ratio' in r)||(typeof r.ratio==='number'&&Number.isFinite(r.ratio)&&r.ratio>=0&&r.ratio<=5))&&typeof r.id==='string'&&/^[A-Za-z][A-Za-z0-9_.-]{0,63}$/.test(r.id)&&typeof r.name==='string'&&r.name.trim().length>0&&r.name.length<=64&&['cost','k','cdRatio'].every(k=>typeof r[k]==='number'&&Number.isFinite(r[k]))&&r.cost>=0&&r.cost<=10000&&r.k>=0&&r.k<=200&&r.cdRatio>=0&&r.cdRatio<=1);
@@ -740,24 +747,26 @@ function updateProgression(){
  $('progressionCoefficient').textContent=row.basicShotId?'单发倍率':Balance.energyBudget(row)>0?'性价比':Number.isFinite(row.ratio)?'DPS 倍率':'魔力转换率';
  const growth=Balance.growthSource(s,row),nodes=Balance.progressionNodes(growth,s.progression.phaseSize),cap=Balance.skillLevelAt(growth,s.progression.previewLevel,s.progression.phaseSize);
  let previous=null;
- $('progressionDetailRows').innerHTML=nodes.slice(0,20).map((level,i)=>{const r=Balance.progressionBudget(s,row,level),change=previous&&previous.total>0?(r.total/previous.total-1)*100:null,flat=previous&&r.integerHit===previous.integerHit;previous=r;
+ const maximum=Math.max(0,Number($('previewMagic').value)||0);
+ $('progressionDetailRows').innerHTML=nodes.slice(0,20).map((level,i)=>{const r=Balance.progressionBudget(s,row,level,maximum),change=previous&&previous.total>0?(r.total/previous.total-1)*100:null,flat=previous&&r.integerHit===previous.integerHit;previous=r;
   return `<tr><td>Lv${i+1}${i+1<=cap?' · 可达':''}</td><td>${level}</td><td>${fmt(r.baseline,2)}</td><td>${fmt(r.coef,3)}</td><td>${fmt(r.dps,2)}</td><td>${fmt(r.total,2)}</td><td>${fmt(r.perShot,2)}</td><td>${r.integerHit}${flat?' · 未增长':''}</td><td>${change===null?'—':'+'+fmt(change,1)+'%'}</td></tr>`;
  }).join('');
  $('progressionNotice').textContent=row.basicShotId?`${row.name}单独升级，成长节点跟随${growth.name}。每发伤害为同级${growth.name}的 ${row.shotMultiplier} 倍。`
   :`${row.name}：解锁阶段角色上限 ${row.unlockStageCap}，解锁角色等级 ${row.unlockLevel}，首级伤害基准 ${row.growthStartLevel||row.unlockLevel}；${row.growthMode==='interval'?`固定等级间隔：从首级起每 ${row.levelInterval} 个角色等级新增 1 级`:`按阶段成长：每阶段最多新增 ${row.levelsPerPhase} 级`}（不含解锁所得 Lv1）。${row.maxLevel>0?`最高技能等级 Lv${row.maxLevel}，达到后停止升级。`:'不设固定技能等级上限，随角色等级继续成长。'}展示前 20 级；基准取 KL 等级曲线，90 级后封顶。`;
 }
 $('progressionDetailSkill').addEventListener('change',updateProgression);
+$('previewMagic').addEventListener('input',updateProgression);
 $('progressionPhaseSize').addEventListener('input',()=>{if($('progressionPhaseSize').value==='')return;s.progression.phaseSize=Math.floor(Balance.clamp($('progressionPhaseSize').value,1,20));update();});
 $('progressionPreviewLevel').addEventListener('input',()=>{if($('progressionPreviewLevel').value==='')return;s.progression.previewLevel=Math.floor(Balance.clamp($('progressionPreviewLevel').value,1,1000));update();});
 $('progressionRows').addEventListener('input',event=>{const el=event.target;if(!el.matches('[data-progression-field]')||el.value==='')return;const list=el.dataset.progressionKind==='basic'?s.basicAttacks:s.skills,row=list[+el.dataset.progressionIndex];row[el.dataset.progressionField]=Math.floor(Balance.clamp(el.value,+el.min,+el.max));update();});
 $('progressionRows').addEventListener('change',event=>{const el=event.target;if(!el.matches('[data-progression-period],[data-progression-mode]'))return;const list=el.dataset.progressionKind==='basic'?s.basicAttacks:s.skills,row=list[+el.dataset.progressionIndex];if(el.matches('[data-progression-mode]')){row.growthMode=el.value;update();return;}if(!Balance.setPeriod(row,+el.value))return;
  const tr=el.closest('tr');for(const field of ['unlockStageCap','unlockLevel'])tr.querySelector(`[data-progression-field="${field}"]`).value=row[field];update();});
 // 每个时期取角色等级上限可买到的最高技能等级；伤害基准按该技能等级映射的角色等级读取。
-function stageDamageCell(row,period,metric,multiplier){
+function stageDamageCell(row,period,metric,multiplier,maximum){
  if(!Balance.unlockedAt(row,period.cap))return null;
  const nodes=Balance.progressionNodes(Balance.growthSource(s,row),s.progression.phaseSize,period.cap);
  if(!nodes.length)return null;
- const node=nodes[nodes.length-1],r=Balance.progressionBudget(s,row,node);
+ const node=nodes[nodes.length-1],r=Balance.progressionBudget(s,row,node,maximum);
  const value=metric==='total'?r.total*multiplier:metric==='dps'?r.dps*multiplier:Math.max(1,Math.floor(r.perShot*multiplier));
  return {level:nodes.length,node,value};
 }
@@ -775,8 +784,10 @@ function stageDamage(){
  $('stageDamageHead').innerHTML=`<tr><th>时期</th><th>角色等级上限</th><th>基准 B</th>${withGear?'<th>配装伤害加成</th>':''}<th>技能等级</th><th>${label}</th>${other?`<th>对比：${escapeHtml(other.name)}</th><th>比值</th>`:''}</tr>`;
  if(!row){$('stageDamageRows').innerHTML='<tr><td colspan="6">没有造成伤害的技能。</td></tr>';stageChart=null;drawStageChart();return;}
  const points=Balance.periods.map(p=>{
-  const bonus=withGear?Balance.gear(Balance.loadoutProbe(s.loadouts[p.stage-1]),'e').damage:0,multiplier=Math.max(0,1+bonus/100);
-  return {period:p,bonus,cell:stageDamageCell(row,p,metric,multiplier),other:other?stageDamageCell(other,p,metric,multiplier):null};
+  const kit=s.loadouts[p.stage-1],gear=withGear?Balance.gear(Balance.loadoutProbe(kit),'e'):null;
+  const bonus=gear?.damage??0,multiplier=Math.max(0,1+bonus/100);
+  const maximum=gear?kit.baseMana+gear.mana+gear.magic+Balance.ashenWitchMana(kit.maxLife):0;
+  return {period:p,bonus,cell:stageDamageCell(row,p,metric,multiplier,maximum),other:other?stageDamageCell(other,p,metric,multiplier,maximum):null};
  });
  $('stageDamageRows').innerHTML=points.map(({period:p,bonus,cell:c,other:o})=>`<tr><td>${two(p.stage)} ${escapeHtml(p.label)}</td><td>${p.cap}</td><td>${fmt(Balance.levelDps(p.cap),1)}</td>${withGear?`<td>+${fmt(bonus,1)}%</td>`:''}${c?`<td title="按角色 ${c.node} 级基准">Lv${c.level}</td><td>${fmt(c.value,digits)}</td>`:'<td class="na">—</td><td class="na">—</td>'}${other?(o?`<td title="技能 Lv${o.level}，按角色 ${o.node} 级基准">${fmt(o.value,digits)}<small class="lvtag">Lv${o.level}</small></td>`:'<td class="na">—</td>')+(c&&o&&o.value>0?`<td>${fmt(c.value/o.value,2)}×</td>`:'<td class="na">—</td>'):''}</tr>`).join('');
  const series=[{name:row.name,color:'var(--purple)',points:points.map(p=>({period:p.period,cell:p.cell}))}];

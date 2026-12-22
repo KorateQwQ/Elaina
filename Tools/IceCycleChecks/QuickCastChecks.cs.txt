@@ -31,7 +31,7 @@ static partial class Checks
         GameMain.dedServ = false;
         GameMain.rand = new UnifiedRandom(123);
         player.width = 20; player.height = 42; player.bodyFrame = new Rectangle(0, 0, 40, 56);
-        player.statManaMax2 = 200; player.statLife = 1;
+        player.statManaMax2 = 500; player.statLife = 1;
         var actions = player.GetModPlayer<ActionModPlayer>();
         var skills = player.GetModPlayer<ElainaSkillModPlayer>();
         var magic = player.GetModPlayer<ElainaAttributeModPlayer>();
@@ -41,7 +41,6 @@ static partial class Checks
         ModContent.GetInstance<ShardbindProj>().Projectile.type = 2;
         AnimActionRegistry.Register(typeof(Action_IceCone));
         AnimActionRegistry.Register(typeof(Action_Shardbind));
-        AnimActionRegistry.Register(typeof(Action_NextPageCast));
         int token = 100, shots = 0, casts = 0;
         bool acceptStart = true;
         NPC delivered = null;
@@ -67,15 +66,12 @@ static partial class Checks
                             0, "Ice cone flies toward the frozen enemy from its actual spawn position");
                     return false;
                 });
-        using var cast = new Hook(typeof(ShardbindSkill).GetMethod("ShootShardbind3D")!,
-            (Func<ShardbindSkill, Player, NPC, bool> orig, ShardbindSkill s, Player p, NPC n) => {
-                bool result = orig(s, p, n);
+        using var cast = new Hook(typeof(ShardbindSkill).GetMethod("ShootShardbind3D", All)!,
+            (Func<ShardbindSkill, Player, NPC, int, bool> orig, ShardbindSkill s, Player p, NPC n, int value) => {
+                bool result = orig(s, p, n, value);
                 if (result) { casts++; delivered = n; }
                 return result;
             });
-        // Damage arithmetic is covered by the cycle checks; avoid equipment setup in this input fixture.
-        using var damage = new Hook(typeof(ElainaSkill).GetMethod("GetConfiguredDamage", All)!,
-            (ElainaSkill s, int? hitCount, int? skillLevel) => 100);
 
         Action_IceCone cone = null;
         ShardbindSkill shard = null;
@@ -97,8 +93,9 @@ static partial class Checks
             typeof(Item).GetProperty("ModItem", All)!.SetValue(item, wand);
             player.selectedItem = 0; player.inventory[0] = item;
             var ice = Owned(new IceConeSkill { Level = 1 });
-            shard = new ShardbindSkill { Stack = 1, MaxStack = 1, MaxCD = 60, MagicPointCost = 100, Level = 1 };
+            shard = new ShardbindSkill { Level = 1 };
             var state = Owned(shard);
+            shard.Initialize();
             skills.UnlockedSkill.Clear();
             skills.UnlockedSkill[nameof(AshenWitchSkill)] = Owned(new AshenWitchSkill());
             skills.UnlockedSkill[nameof(IceConeSkill)] = ice;
@@ -155,8 +152,8 @@ static partial class Checks
             Step();
             Check(actions.CurrentAnimAction is Action_Shardbind && delivered == target && casts == 1,
                 release + ": release starts real shardbind action against displayed target");
-            Check(shard.Stack == 0 && shard.CurrentCD == 30, "Quick cast spends one charge and starts haste-adjusted cooldown");
-            Near(magic.MagicPoint, 400, "Exactly one shardbind payment");
+            Check(shard.Stack == 0 && shard.CurrentCD == 15, "Quick cast spends one charge and starts haste-adjusted cooldown");
+            Near(magic.MagicPoint, 250, "Exactly one shardbind payment");
             Check(ElainaSkillModPlayer.CurrentSkillIndex == 0, "Quick cast preserves selected skill");
             new IceConeTargetSystem().PostUpdateEverything();
             Check(IceConeTargetSystem.LockedTarget == null, "Reticle clears when the cast starts");
@@ -199,15 +196,13 @@ static partial class Checks
 
         Prepare();
         skills.UnlockedSkill[nameof(NextPageSkill)] = Owned(new NextPageSkill());
-        player.AddBuff(ModContent.BuffType<NextPage>(), 1800);
         GameMain.mouseRight = true; Step();
-        Check(IceConeTargetSystem.LockedTarget == target, "Next Page locks an unfrozen enemy");
+        Check(IceConeTargetSystem.LockedTarget == target, "Quick aim still marks a target");
         GameMain.mouseRight = false; Step();
-        Check(actions.CurrentAnimAction is Action_NextPageCast && delivered == target, "Quick Shardbind skips the casting pose");
+        Check(actions.CurrentAnimAction is Action_Shardbind, "Next Page keeps the full Shardbind pose");
         int beforeRelease = shots;
         Step(); Step();
-        Check(!actions.HasAction && shots == beforeRelease + 1, "The detached spell fires once and immediately releases its caster");
-        player.ClearBuff(ModContent.BuffType<NextPage>());
+        Check(actions.HasAction && shots == beforeRelease + 1, "Controller spawns once and the caster keeps the full pose");
 
         Prepare(); target.active = false; GameMain.mouseRight = true; Step();
         Check(Locked() == null && actions.IsActionHolding, "Empty aim does not interrupt ice");

@@ -8,7 +8,7 @@ using Terraria.DataStructures;
 namespace 伊蕾娜.ElainaModSkills.Skills.Fire;
 
 /// <summary>
-/// 炎爆领域在「下一页」期间随施法者移动，持续期间由拥有端以略带随机的间隔持续降下炎爆：
+/// 炎爆领域固定在施法位置，由拥有端以略带随机的间隔持续降下炎爆：
 /// 圈内有敌人时轮流锁定其脚下，敌人越少落下越慢（单体按目标 DPS 换算频率）；没有敌人时随机轰击圈内地面。
 /// 圈内敌人首次被点燃时（含点燃时被击杀）由服务器延长持续时间，不论点燃者与领域归属；同一玩家再次施放会替换旧领域。
 /// 领域在施法动作（含快速施放）的爆燃帧生成，爆燃特效由动作播放；动作在爆燃前被中断或结束而提前生成领域时，由领域出现时自己播放（PlayImpact）。
@@ -103,6 +103,7 @@ public sealed class FireBurstDomain : ModProjectile
     {
         // 类似传送法阵：同一玩家只保留最新的领域，其他玩家的领域不受影响。
         if (Projectile.owner != Main.myPlayer) return;
+        Projectile.GetGlobalProjectile<ElementalGlobalProjectile>().BeginConversionGroup();
         foreach (Projectile other in Main.ActiveProjectiles)
             if (other.whoAmI != Projectile.whoAmI && other.owner == Projectile.owner && other.ModProjectile is FireBurstDomain)
                 other.Kill();
@@ -116,8 +117,6 @@ public sealed class FireBurstDomain : ModProjectile
             Projectile.Kill();
             return;
         }
-        if (AshenWitch.NextPageSkill.HasPage(Main.player[Projectile.owner]))
-            Projectile.Center = Main.player[Projectile.owner].Center;
         Projectile.ai[1]++;
         int remaining = RemainingTicks;
         if (remaining <= 0)
@@ -166,9 +165,7 @@ public sealed class FireBurstDomain : ModProjectile
         {
             lastLocked[target.whoAmI] = Main.GameUpdateCount;
             // 落点在敌人脚下，按其当前速度少量预判；冻结、时停等定身状态不预判。
-            Vector2 point = AshenWitch.NextPageSkill.HasPage(Main.player[Projectile.owner])
-                ? target.Bottom : PredictiveAim.GetLeadPoint(target, target.Bottom, leadTicks);
-            SpawnStrike(point, target);
+            SpawnStrike(PredictiveAim.GetLeadPoint(target, target.Bottom, leadTicks));
             return;
         }
         // 圈内没有敌人时随机轰击圈内地面；找不到地面（如悬空、整圈埋在实心物块里）则本次不落。
@@ -243,7 +240,7 @@ public sealed class FireBurstDomain : ModProjectile
         return false;
     }
 
-    private void SpawnStrike(Vector2 position, NPC target = null)
+    private void SpawnStrike(Vector2 position)
     {
         KL.Extensions.GamePlayStatic.NewProjectile(Projectile.GetSource_FromThis(), position, Vector2.Zero,
             ModContent.ProjectileType<FireBurstProj>(), Projectile.damage, Projectile.knockBack, Projectile.owner,
@@ -251,7 +248,8 @@ public sealed class FireBurstDomain : ModProjectile
             {
                 var strike = (FireBurstProj)projectile.ModProjectile;
                 strike.SetSingleTargetMultiplier(singleMultiplier);
-                if (target != null) strike.BindTarget(target);
+                projectile.GetGlobalProjectile<ElementalGlobalProjectile>().ConversionGroup =
+                    Projectile.GetGlobalProjectile<ElementalGlobalProjectile>().ConversionGroup;
             });
     }
 

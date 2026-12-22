@@ -34,54 +34,66 @@ static partial class Checks
         var part = NpcFixture(102, 101);
         void Wet(NPC target, int ticks = 180, int owner = 0) =>
             WaterExposureNPC.ApplyHit(FireBurnNPC.CaptureHit(target)!.Value, owner, ticks);
-        void Ignite(NPC target) =>
-            FireBurnNPC.ApplyBeamHit(FireBurnNPC.CaptureHit(target)!.Value, 0, 180, 1, 1);
-        int water = ModContent.BuffType<WaterJourney>(), page = ModContent.BuffType<NextPage>();
-        Wet(part, 90);
-        Check(resources.Points.Current == 0, "Partial buildup gives no crystal");
-        Wet(root, 90);
-        Check(resources.Points.Current == 1 && player.HasBuff(water), "Wet across body parts grants one crystal and one Journey");
-        player.buffTime[player.FindBuffIndex(water)] = 13;
-        Wet(root);
-        Check(resources.Points.Current == 1, "Renewing Wet gives no crystal");
-        Wet(NpcFixture(103));
-        Check(resources.Points.Current == 2 && player.buffTime[player.FindBuffIndex(water)] == 13,
-            "Fresh Wet on another enemy restores a crystal without renewing the Journey");
-        Wet(NpcFixture(104), owner: 1);
-        Check(resources.Points.Current == 2, "Another caster cannot write in this player's story");
-        Ignite(NpcFixture(105));
-        var ice = NpcFixture(106);
-        ice.GetGlobalNPC<ElementalGlobalNPC>().OnHitByElement(ElementType.Ice, ice, new NPC.HitInfo { Damage = 1 }, 0, 100);
-        Check(resources.Points.Current == 4 && player.HasBuff(page) && !player.HasBuff(water)
-            && !player.HasBuff<FireJourney>() && !player.HasBuff<IceJourney>(), "Third element spends all Journeys once");
-        Near(magic.MagicPoint, 100, "Completion restores half of 200 maximum magic");
-        Near(magic.GetMagicPointRecovery() - baseRate, 4, "Next Page adds 2% of maximum magic per second");
+        var config = SkillBalanceSystem.Current;
+        foreach (var (id, cost, damage, cd) in new[] { ("WaterBallSkill",200,350,10), ("ShardbindSkill",250,400,30), ("FireTornadoSkill",300,800,30), ("FireBurstSkill",350,400,60) }) {
+            var entry = config.Skills[id];
+            var cast = entry.Invest(500);
+            Near(cast.Cost, cost, id+" cost"); Near(entry.BaseCooldown, cd, id+" CD");
+            Near(cast.Scale(config.GetSkillDamage(100,entry,90)), damage, id+" damage");
+            Near(cast.Scale(config.GetSkillDamage(120,entry,90)), damage*1.2, id+" equipment bonus");
+            Near(entry.Invest(800).Scale(config.GetSkillDamage(100,entry,90))/entry.Invest(800).Cost, (double)damage/cost, id+" efficiency");
+        }
+        var page = skills.UnlockedSkill[nameof(NextPageSkill)].ModSkill;
+        skills.UnlockedSkill[nameof(WaterLaserSKill)] = Owned(new WaterLaserSKill());
+        skills.UnlockedSkill[nameof(伊蕾娜.ElainaModSkills.Skills.Recall.RecallSkill)] = Owned(new 伊蕾娜.ElainaModSkills.Skills.Recall.RecallSkill());
+        page.UpdateEquips(player);
+        Near(magic.MaxMagicPoint,220,"Unequipped Shardbind and Recall count, beam and passives do not");
+        magic.BonusMaxMagicPoint = 0;
+        skills.UnlockedSkill.Remove("RecallSkill");
+        page.UpdateEquips(player);
+        Near(magic.MaxMagicPoint,210,"Forgetting removes the bonus");
+        Near((int)typeof(NextPageSkill).GetMethod("Bonus",All)!.Invoke(null,[15])!,100,"Spell bonus cap");
+        magic.BonusMaxMagicPoint = 0;
+        var shot = Attach(new FireBurstProj());
+        var state = shot.Projectile.GetGlobalProjectile<ElementalGlobalProjectile>();
+        state.BeginConversionGroup();
+        void Pulse(NPC target, ElementType element, float points) {
+            state.BeginBuildupBatch(); Hit(target,new(element,points),1,projectile:shot.Projectile);
+        }
+        Pulse(part,ElementType.Water,100); Pulse(root,ElementType.Water,100);
+        Pulse(part,ElementType.Fire,100);
+        Near(magic.MagicPoint,0,"First, renewed and partial buildup give no recovery");
+        Pulse(root,ElementType.Fire,100);
+        Near(magic.MagicPoint,50,"Conversion restores a quarter of missing magic");
+        var other = NpcFixture(103); Wet(other);
+        var child = Attach(new FireBurstProj());
+        child.Projectile.GetGlobalProjectile<ElementalGlobalProjectile>().ConversionGroup = state.ConversionGroup;
+        Hit(other,new(ElementType.Ice,50),1,projectile:child.Projectile);
+        Check(ElementalStatusRules.IsFrozen(other),"Second target really converted");
+        Near(magic.MagicPoint,50,"Same domain cannot pay twice");
+        state.BeginConversionGroup();
+        Pulse(root,ElementType.Water,100); Pulse(part,ElementType.Water,100);
+        Near(magic.MagicPoint,87.5,"New group restores from remaining deficit");
+        page.IsEnabled = false; state.BeginConversionGroup();
+        Pulse(root,ElementType.Ice,50);
+        Near(magic.MagicPoint,87.5,"Disabled passive");
+        page.IsEnabled = true;
+        Near(magic.GetMagicPointRecovery(),baseRate,"No passive periodic bonus");
+        Check(resources.Points.Current == 0,"No crystals awarded");
         var domain = Attach(new FireBurstDomain());
         domain.SetDefaults();
         typeof(FireBurstDomain).GetField("PlayImpact", All)!.SetValue(domain, false);
         player.Center = new Microsoft.Xna.Framework.Vector2(300, 400);
+        var origin = domain.Projectile.Center;
         domain.AI();
-        Check(domain.Projectile.Center == player.Center && domain.Contains(player.Center), "Domain moves its damage search with the player");
+        Check(domain.Projectile.Center == origin, "Domain stays at the cast location");
         var strike = Attach(new FireBurstProj());
         using var lighting = new MonoMod.RuntimeDetour.Hook(typeof(Lighting).GetMethod(nameof(Lighting.AddLight),
             [typeof(Microsoft.Xna.Framework.Vector2), typeof(Microsoft.Xna.Framework.Vector3)])!,
             (Action<Microsoft.Xna.Framework.Vector2, Microsoft.Xna.Framework.Vector3>)((_, _) => { }));
-        typeof(FireBurstProj).GetMethod("BindTarget", All)!.Invoke(strike, [ice]);
-        ice.Center = player.Center;
-        strike.AI();
-        Check(strike.Projectile.Center == ice.Bottom, "Strike follows its marked enemy");
         var lastPosition = strike.Projectile.Center;
-        NpcFixture(106).Center = player.Center * 2;
         strike.AI();
-        Check(strike.Projectile.Center == lastPosition, "Strike ignores a replacement in the same NPC slot");
-        player.buffTime[player.FindBuffIndex(page)] = 9;
-        Ignite(root); Ignite(root);
-        Check(player.buffTime[player.FindBuffIndex(page)] == 1800 && resources.Points.Current == 5
-            && !player.HasBuff<FireJourney>(), "Replacement refreshes the page and grants only the application crystal");
-        Near(magic.MagicPoint, 100, "Refreshing does not pay the completion reward again");
-        player.ClearBuff(page);
-        Wet(NpcFixture(107));
-        Check(player.HasBuff(water) && resources.Points.Current == 6, "Recording resumes after the page expires");
+        Check(strike.Projectile.Center == lastPosition, "Strike does not track");
         story.Unload();
     }
 
@@ -102,6 +114,14 @@ static partial class Checks
         Check(tornado.Colliding(wind.Hitbox,wind.Hitbox) == true && tornado.Colliding(wind.Hitbox,new Microsoft.Xna.Framework.Rectangle(1000,1000,16,16)) == false,
             "the tornado has a bounded area of contact");
         var origin = new Microsoft.Xna.Framework.Vector2(20000, 20000);
+        wind.Center = origin;
+        var pulled = NpcFixture(88); pulled.noTileCollide = true; pulled.boss = true;
+        pulled.Center = origin + new Microsoft.Xna.Framework.Vector2(200,0);
+        var outside = NpcFixture(89); outside.noTileCollide = true;
+        outside.Center = origin + new Microsoft.Xna.Framework.Vector2(600,0);
+        tornado.AI();
+        Check(pulled.Center.X < origin.X+200 && outside.Center.X == origin.X+600, "Vortex pulls nearby bosses only within reach");
+        pulled.active = outside.active = false;
         NPC At(int index, float x, int root = -1) {
             var npc = NpcFixture(index, root);
             npc.width = npc.height = 16;
@@ -321,7 +341,7 @@ static partial class Checks
         for (int i = 0; i < GameMain.projectile.Length; i++) GameMain.projectile[i] ??= new Projectile();
         var fireBeam = Attach(new FireLaser()); var fireBurst = Attach(new FireBurstProj());
         foreach (var pair in new[] {
-            (Spell: (ModProjectile)fireBeam, Multiplier: SkillHitBalance.FireLaserFrostDamageMultiplier),
+            (Spell: (ModProjectile)fireBeam, Multiplier: 1f),
             (Spell: (ModProjectile)fireBurst, Multiplier: SkillHitBalance.FireBurstFrostDamageMultiplier) }) {
             foreach (var target in new[] { icy, thaw, dry, damp, frozen }) {
                 actual.InfusionElement = ElementType.Fire;
@@ -339,7 +359,7 @@ static partial class Checks
         var stream = Attach(new WaterLaser());
         typeof(WaterLaser).GetField("primaryTarget",All)!.SetValue(stream,burning.whoAmI);
         mods = Modifiers(); stream.ModifyHitNPC(burning,ref mods);
-        Near(mods.SourceDamage.ApplyTo(100),100 * 伊蕾娜.ElainaModSkills.SkillHitBalance.WaterStreamBurningDamageMultiplier,"actual water stream receives its configured burning bonus");
+        Near(mods.SourceDamage.ApplyTo(100),100,"water stream has no burning bonus");
 
         int ignitions = 0;
         FireBurnSystem.Ignited += (_,_) => ignitions++;
@@ -399,7 +419,7 @@ static partial class Checks
             伊蕾娜.ElainaModSkills.SkillBalanceConfig.ResourcePath)),out var config,out var error);
         Check(parsed,"current skill balance parses: "+error);
         Near(伊蕾娜.ElainaModSkills.SkillBalanceConfig.GetDpsRatio(config.Skills["IceConeSkill"],95),1.1,"ice cone current configured base DPS");
-        Near(伊蕾娜.ElainaModSkills.SkillBalanceConfig.GetDpsRatio(config.Skills["ShardbindSkill"],95),.05,"shardbind current configured base DPS");
+        Near(config.GetSkillDamage(1,config.Skills["ShardbindSkill"],95),3.6,"shardbind fixed budget");
         CheckMultipartHealthBars();
         CheckElementalDamageOrder();
         CheckShardbindFinalBuildup();
@@ -512,6 +532,19 @@ static partial class Checks
         windPayload.GetType().GetProperty("WindPulse")!.SetValue(windPayload,123457ul);
         WriteWind(); Receive(NetmodeID.Server);
         Near(WaterProgress(recipient),18,"independent wire pulse diffuses again");
+        int converted = 0;
+        void OnConversion(int owner,ulong group,ElementType previous,ElementType next) {
+            Check(owner==0 && group==731ul && previous==ElementType.Fire && next==ElementType.Water, "server reports the converting caster and transmitted group");
+            converted++;
+        }
+        ElementStrikeSystem.AfflictionConverted += OnConversion;
+        recipient.AddBuff(ModContent.BuffType<ElementalAffliction_Fire>(),180,quiet:true);
+        windPayload.GetType().GetProperty("ConversionGroup")!.SetValue(windPayload,731ul);
+        windPayload.GetType().GetProperty("WindPulse")!.SetValue(windPayload,123458ul);
+        windPayload.GetType().GetProperty("Infusion")!.SetValue(windPayload,new ElementInfusion(ElementType.Wind,100));
+        WriteWind(); Receive(NetmodeID.Server); Receive(NetmodeID.Server); Receive(NetmodeID.MultiplayerClient);
+        Check(converted==1,"wind conversion is reported once despite replay and client relay");
+        ElementStrikeSystem.AfflictionConverted -= OnConversion;
         GameMain.netMode=NetmodeID.SinglePlayer;
     }
 
@@ -596,8 +629,7 @@ static partial class Checks
                     var modifiers = new NPC.HitModifiers { SourceDamage = StatModifier.Default };
                     sequence.ModifyHitNPC(target, ref modifiers);
                     element.ModifyHitNPC(projectile, target, ref modifiers);
-                    Near(modifiers.SourceDamage.ApplyTo(100), target == wet ? 100 * SkillHitBalance.ShardbindWetDamageMultiplier : 100,
-                        "all shard and final damage use the status before this hit, including freeze-triggering blast");
+                    Near(modifiers.SourceDamage.ApplyTo(100), 100, "Wet changes buildup, not shard or final damage");
                     sequence.OnHitNPC(target, default, 1);
                     Hit(target,element.InfusionElement,1,projectile:projectile);
                 }

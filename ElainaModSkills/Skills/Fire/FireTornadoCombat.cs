@@ -31,7 +31,6 @@ public partial class FireTornado
     private int damageTicks;
     private int hitCount;
     private int totalDamage;
-    private float frostDamageMultiplier;
 
     private void InitializeCombat()
     {
@@ -39,8 +38,8 @@ public partial class FireTornado
         Projectile.localNPCHitCooldown = HitIntervalTicks;
         damageTicks = DamageTicks;
         hitCount = FullHitCount;
-        frostDamageMultiplier = SkillHitBalance.FireTornadoFrostDamageMultiplier;
         InfusionElement = new(ElementType.Fire, SkillHitBalance.FireTornadoBuildup);
+        BeginConversionGroup();
     }
 
     private void UpdateCombat()
@@ -100,10 +99,4 @@ public partial class FireTornado
         return distance <= strength ? toCenter : toCenter * (strength / distance);
     }
 
-    public override void ModifyHitNPC(NPC target, ref NPC.HitModifiers modifiers)
-    {
-        if (ElementalStatusRules.IsFrozenOrFrostFractured(target))
-            modifiers.SourceDamage *= frostDamageMultiplier;
-        base.ModifyHitNPC(target, ref modifiers);
-    }
 }

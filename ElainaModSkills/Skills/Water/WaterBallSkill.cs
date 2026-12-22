@@ -49,7 +49,7 @@ public class WaterBallSkill: ElainaSkill
 
 
     protected override object[] SkillDescriptionArgs =>
-        [SkillValueText.Damage(GetConfiguredDamage(), SkillValueKind.Water), (SkillHitBalance.WaterBallBurningDamageMultiplier - 1f) * 100f, SkillHitBalance.WaterBallBuildup, ChargeTicks / 60f];
+        [ConfiguredDamageText(SkillValueKind.Water), (SkillHitBalance.WaterBallBurningDamageMultiplier - 1f) * 100f, SkillHitBalance.WaterBallBuildup, ChargeTicks / 60f];
     public override (string Label, string Current, string Next, string Unit)[] GetConstellationUpgradePreview(int nextLevel)
     {
         // 与技能描述一致，使用含装备增伤的单次伤害
@@ -57,14 +57,9 @@ public class WaterBallSkill: ElainaSkill
         int next = GetConfiguredDamage(skillLevel: nextLevel);
         return [(LocalizeUI("Damage"), current.ToString(), next.ToString(), "")];
     }
-    public override void Initialize()
-    {
-        base.Initialize();
-    }
-
     protected override bool OnCast(IEntitySource source)
     {
-        if (!Player.GetModPlayer<ElainaAttributeModPlayer>().ConsumeMagicPoint(MagicPointCost))
+        if (!TryGetConfiguredBalance(out var balance))
             return false;
 
         Player localPlayer = Main.LocalPlayer;
@@ -72,12 +67,10 @@ public class WaterBallSkill: ElainaSkill
 
         float startRotation = directionToMouse.ToRotation()*Main.LocalPlayer.gravDir;
 
-        int damage = GetConfiguredDamage();
-        float multiplier = SkillHitBalance.WaterBallBurningDamageMultiplier;
-        var action = quickCasting && AshenWitch.NextPageSkill.HasPage(Player)
-            ? Action_WaterBall.InstantQuickCast(damage, multiplier)
-            : new Action_WaterBall(damage, multiplier, quickCasting);
-        if (!localPlayer.GetModPlayer<ActionModPlayer>().StartAction(action, rotation: startRotation)) return false;
+        var action = new Action_WaterBall(balance.DamagePerHit, SkillHitBalance.WaterBallBurningDamageMultiplier, quickCasting);
+        var actions = localPlayer.GetModPlayer<ActionModPlayer>();
+        if (!actions.StartAction(action, rotation: startRotation)) return false;
+        if (!PayCast(actions, balance)) return false;
 
         return base.OnCast(source);
     }

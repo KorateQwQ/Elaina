@@ -28,10 +28,10 @@ internal sealed partial class AlchemyDrawing
     private const string GlowPath = "伊蕾娜/ElainaModSkills/ElainaSkillUI/ConstellationSkillPanel/Assets/Glow";
     private const string DiscPath = "伊蕾娜/ElainaModSkills/ElainaSkillUI/ConstellationSkillPanel/Assets/Disc";
     private const string MagicIconPath = "伊蕾娜/Snippets/MagicStarIcon";
-    private const string MagicTagPrefix = "[klicon/16,0:" + MagicIconPath + "][c/4C91FF:";
+    private const string MagicTagPrefix = "[klicon/16,0:" + MagicIconPath + "][c/BA9CFF:";
     private const string ChineseMagicTag = MagicTagPrefix + "魔力]";
     private const string EnglishMagicTag = MagicTagPrefix + "Magic Power]";
-    private static readonly Color MagicColor = new(76, 145, 255);
+    private static Color MagicColor => Localization.MagicPowerStyle.Ink;
 
     // Treat the resource icon and its name as one inline unit for measuring and wrapping.
     // These private markers never enter localization or the rendered text.

@@ -191,8 +191,9 @@ static partial class Checks
         for(int i=0;i<8;i++) {
             Clock((uint)(10000+2*i));
             dry.GetGlobalNPC<ElementalGlobalNPC>().OnHitByElement(ElementType.Ice,dry,new NPC.HitInfo { Damage=1 },0,5.6f);
-            moist.GetGlobalNPC<ElementalGlobalNPC>().OnHitByElement(ElementType.Ice,moist,new NPC.HitInfo { Damage=1 },0,5.6f);
-            body.GetGlobalNPC<ElementalGlobalNPC>().OnHitByElement(ElementType.Ice,body,new NPC.HitInfo { Damage=10000 },0,5.6f);
+            var attack = new ElementBuildupBatch();
+            moist.GetGlobalNPC<ElementalGlobalNPC>().OnHitByElement(ElementType.Ice,moist,new NPC.HitInfo { Damage=1 },0,5.6f,attack);
+            body.GetGlobalNPC<ElementalGlobalNPC>().OnHitByElement(ElementType.Ice,body,new NPC.HitInfo { Damage=10000 },0,5.6f,attack);
         }
         Near(dry.GetGlobalNPC<ElementalGlobalNPC>().GetCurrentAccumulation(ElementType.Ice)??0,44.8,"dry buildup equals configured points per hit");
         Check(!moist.HasBuff<ElementalAffliction_Freeze>(),"body hits do not double freeze buildup or damage compensation");
@@ -211,8 +212,7 @@ static partial class Checks
             foreach (var target in new[] { wetTarget, wetBody, dry, moist }) {
                 var m=new NPC.HitModifiers(); element.ModifyHitNPC(spell.Projectile,target,ref m);
                 spell.ModifyHitNPC(target,ref m);
-                double expected=target==wetTarget || target==wetBody ? (spell==shard ? 1.5 : 1.1) : 1;
-                Near(m.SourceDamage.ApplyTo(1),expected,"combined skill and global hooks apply Wet bonus once, including body parts");
+                Near(m.SourceDamage.ApplyTo(1),1,"Wet does not multiply ice damage, including body parts");
             }
         }
         Near(ElementalGlobalNPC.FreezeCooldownDuration,1800,"independent-target freeze cooldown is thirty seconds");
@@ -272,8 +272,7 @@ static partial class Checks
     // 旧实现按 (玩家, 弹幕类型, identity) 记录脉冲序号，新施法复用旧槽位时序号从头计数，整段积蓄被静默丢弃。
     static void CheckStreamPulseDeduplication()
     {
-        var batchField=typeof(WaterLaser).GetField("waterBatch",All)!;
-        void Pulse(WaterLaser beam) { ((WaterExposureBatch)batchField.GetValue(beam)!).Reset(); beam.Projectile.GetGlobalProjectile<ElementalGlobalProjectile>().BeginBuildupBatch(); }
+        void Pulse(WaterLaser beam) => beam.Projectile.GetGlobalProjectile<ElementalGlobalProjectile>().BeginBuildupBatch();
         void BeamHit(WaterLaser beam,NPC target) {
             var m=new NPC.HitModifiers(); beam.ModifyHitNPC(target,ref m); Hit(target,new(ElementType.Water,WaterExposureNPC.BuildupFromTicks(10)),100,projectile:beam.Projectile);
         }

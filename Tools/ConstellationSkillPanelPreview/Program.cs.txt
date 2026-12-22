@@ -18,6 +18,7 @@ internal sealed class PanelGame : Game
     private static bool SpireOnly;
     private static bool DetailSectionsOnly;
     private static bool IceWaterOnly;
+    private static bool MagicOnly;
     private static bool ResolutionOnly;
     private static bool NodeLabelsOnly;
     private static bool RingsOnly;
@@ -154,6 +155,7 @@ internal sealed class PanelGame : Game
         if (PrimaryOnly) { PrimaryButtonPreview.Run(Device, batch, output); Exit(); return; }
         if (PolishOnly) PolishPreview.Run(Device, batch, output);
         string[] scenes = EquipPickerOnly ? ["equip-picker"]
+            : MagicOnly ? ["story", "ice-water-orb", "ice-water-lock", "fire-beam", "fire-tornado", "fire-burst", "spire", "thunder"]
             : SpireOnly ? ["spire"]
             : ThunderOnly ? ["thunder"]
             : IceWaterOnly ? ["ice-water-stream", "ice-water-orb", "ice-water-cone", "ice-water-lock", "ice-water-lock-bottom"]
@@ -170,7 +172,7 @@ internal sealed class PanelGame : Game
             : ["new", "passive", "passive-stats", "active", "equipped", "cooldown-shake", "missing", "off", "empty", "bottom", "editor", "editor-moved", "maxed", "growth", "growth-poor", "growth-long", "growth-maxed"];
         var sizes = EquipPickerOnly ? new[] { (1366, 768, 1f), (1920, 1080, 1.125f), (3840, 2160, 2f) }
             : FireOnly ? new[] { (1920, 1080, 1f), (1366, 768, 1f), (1280, 720, 1f), (1600, 1000, 1.25f), (3840, 2160, 2f) }
-            : ThunderOnly || SpireOnly ? new[] { (1920, 1080, 1f), (1366, 768, 1f), (1920, 1080, 1.25f), (3840, 2160, 2f) }
+            : MagicOnly || ThunderOnly || SpireOnly ? new[] { (1920, 1080, 1f), (1366, 768, 1f), (1920, 1080, 1.25f), (3840, 2160, 2f) }
             : DetailSectionsOnly || TermsOnly ? new[] { (1920, 1080, 1f), (1920, 1080, 1.25f), (3840, 2160, 2f) }
             : new[] { (1600, 1000, 1f), (1280, 720, 1f), (1600, 1000, 1.25f) };
         foreach (var (w, h, scale) in sizes)
@@ -217,6 +219,7 @@ internal sealed class PanelGame : Game
         EquipPickerOnly = args.Contains("--equip-picker-only");
         DetailSectionsOnly = args.Contains("--detail-sections-only");
         IceWaterOnly = args.Contains("--ice-water-only");
+        MagicOnly = args.Contains("--magic-only");
         ResolutionOnly = args.Contains("--resolution-only");
         NodeLabelsOnly = args.Contains("--node-labels-only");
         RingsOnly = args.Contains("--rings-only");
@@ -247,7 +250,7 @@ internal sealed class PanelGame : Game
         Terraria.Localization.Language.Text.Clear();
         Terraria.Localization.Language.Load(Repo, args[2], tml: tml);
         Terraria.Localization.Language.Load(Path.Combine(Repo, "../KL"), args[2]);
-        if (IceWaterOnly) PanelChecks.CheckCrystalCosts();
+        if (IceWaterOnly || MagicOnly) PanelChecks.CheckCrystalCosts();
         // 文案/配色方案对比：CONSTELLATION_TEXT_OVERRIDES 指向 {完整键: 文本} 的 JSON，加载正式 HJSON 后覆盖，不改正式文件。
         if (Environment.GetEnvironmentVariable("CONSTELLATION_TEXT_OVERRIDES") is { Length: > 0 } overridePath)
             foreach (var pair in System.Text.Json.JsonSerializer.Deserialize<Dictionary<string, string>>(File.ReadAllText(overridePath)))
@@ -273,7 +276,7 @@ internal sealed class PanelGame : Game
             () => Terraria.Localization.Language.GetTextValue("Mods.KL.Terms.Burning.Description", 100, KL.DamageSystem.ElementalStatusRules.ReplacementBuildupMultiplier * 100f),
             () => [(Terraria.Localization.Language.GetTextValue("Mods.KL.Terms.Burning.Duration"), "15", Terraria.Localization.Language.GetTextValue("Mods.KL.Terms.Seconds"))],
             () => Terraria.Localization.Language.GetTextValue("Mods.KL.Terms.Categories.ElementalAffliction")));
-        KL.Drawing.Snippets.KLTerms.Register(new("伊蕾娜/Snippets/MagicStarIcon", new Color(76, 145, 255),
+        KL.Drawing.Snippets.KLTerms.Register(new("伊蕾娜/Snippets/MagicStarIcon", 伊蕾娜.Localization.MagicPowerStyle.Ink,
             () => Terraria.Localization.Language.GetTextValue("Mods.伊蕾娜.Terms.MagicPower.Name"),
             () => Terraria.Localization.Language.GetTextValue("Mods.伊蕾娜.Terms.MagicPower.Description", 10f, 2f, 10f, 2f),
             Category: () => Terraria.Localization.Language.GetTextValue("Mods.KL.Terms.Categories.Mechanic")));

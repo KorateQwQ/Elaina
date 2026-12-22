@@ -90,7 +90,7 @@
 - `occupyRatio`：主动技能占手补偿倍率，缺省按 0 读取，范围 0–5。0 表示不补偿读条少打的普攻，伤害偏低的技能直接调高 `k`。单位是裸装基准 DPS B：1 表示每秒占手补 1 × B，不随所选参考普攻的倍率变化。
 - `skills`：主动技能每项包括 `id`、`name`、`cost`、`cd`、`cdRatio`、`cast`、`k`、`shots`、`unlockStageCap`、`unlockLevel`、`levelsPerPhase`、`maxCharges`、`initialCharges`。`cdRatio` 缺省时按 1 读取，以兼容旧配置。`k` 范围 0–200；`maxCharges` 1–99，`initialCharges` 0–`maxCharges`。
 - 普攻与主动技能的 `cost` 均可为小数（0–10000），游戏中特殊魔力按浮点扣除，技能面板显示最多两位小数。
-- `costPercent` 为可选的最大特殊魔力消耗百分比（0–100，缺省 0），网页列名“+最大魔力%”。实际耗蓝 = `cost` + 最大魔力 × `costPercent`%，游戏每帧按当前魔力上限刷新，不参与伤害定价。
+- `costPercent` 为最大魔力消耗百分比（0–100，缺省 0），非零时 `cost` 必须为正。额外投入 `E = 最大魔力 × costPercent / 100`。一次支付 `cost + E`，整次伤害按 `1 + E / cost` 放大。逐级预览可填实际最大魔力，填 0 只看基础。阶段表勾选配装后含灰之魔女换算，不预设已掌握几种魔法。正式配置按大师槽数保存，网页重置预设按专家槽数生成。
 - 所有技能 ID 全局唯一。`basicShotId` 和 `shotMultiplier`（0–5）成对使用，只能引用 `basicAttacks` 中的普攻。编辑器会同步更新改名的普攻 ID，并阻止删除仍被引用的普攻。
 - `loadouts`：可选，18 项，第 i 项 `stage` 必须为 i；每项包括 `name`（1–64 字符）、`armor`、`slots`（5/6/7）、`items`（固定 7 项，每项 `id`、`prefix` 与旧版原版对照前缀 `vPrefix`；游戏端不读取，旧配置缺少时网页按默认值补齐）、`baseMana`（20–200，20 的倍数）、`maxLife`（100–500，400 以内为 20 的倍数，之后为 5 的倍数）。`armor`、饰品 `id`、`prefix` 使用网页内的键名（如 `jungle`、`sorcerer`、`arcane`），游戏端用 `ElainaModSkills/Loadout/LoadoutItems.cs` 映射到物品与前缀；新增键时两边同时修改，游戏端遇到未知键会跳过该项。
 - `selectedBasicAttackId`：必须指向一项普攻（C# 解析要求）；页面自动维护，删除或改名普攻时跟随更新。
@@ -127,7 +127,7 @@ int nextDamage = GetConfiguredDamage(skillLevel: Level + 1);
 // 需要耗蓝、周期和发数时，同样不指定名称。
 if (!TryGetConfiguredBalance(out var balance))
     return;
-int mana = balance.Entry.ManaCost;
+float mana = balance.Investment.Cost;
 double interval = balance.Entry.BaseCooldown;
 int count = balance.HitCount;
 int damage = balance.DamagePerHit;
@@ -138,7 +138,7 @@ int damageNode = balance.CharacterLevel; // 当前技能等级对应的伤害基
 
 ### 在技能类外部：显式查询某个技能
 
-只有工具、UI 或其他对象要查询某个技能时，才调用 `SkillBalanceSystem.TryGetPlayerBalance(player, skillId, skillLevel, damageClass, out var balance)`。这是上述实例接口的底层实现，不是冰锥专属用法；必须提供实际技能等级，玩家参数只提供装备增伤。
+工具、UI 或其他对象查询技能时调用 `SkillBalanceSystem.TryGetPlayerBalance(player, skillId, skillLevel, damageClass, out var balance)`。提供实际技能等级，玩家提供装备增伤和最大魔力。`FixedDamagePerHit` 是含装备的固定部分，`DamagePerHit` 是最终值；二者相减得到显示用增量。
 
 只看理论基础数值：`GetBaseDps(skillLevel, skillId)`、`GetBaseDamage(skillLevel, skillId)`。飞弹的静态 `GetDps(int)` / `GetDamage(int)` 参数也改为技能等级，不再是角色等级。主动技能的 DPS 是整次伤害除以 CD（显式 `ratio` 的技能除以 CD + 读条），包含 `occupyRatio` 占手部分（默认为 0），不是净额外 DPS。
 

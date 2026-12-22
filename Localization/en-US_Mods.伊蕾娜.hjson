@@ -2,26 +2,6 @@ ModName: Elaina
 EssencesItem: Pure Essence
 
 Buffs: {
-	WaterJourney: {
-		DisplayName: Journey of Water
-		Description: Water is recorded
-	}
-
-	FireJourney: {
-		DisplayName: Journey of Fire
-		Description: Fire is recorded
-	}
-
-	IceJourney: {
-		DisplayName: Journey of Ice
-		Description: Ice is recorded
-	}
-
-	NextPage: {
-		DisplayName: Next Page
-		Description: Empowers elemental spells and increases {$Mods.伊蕾娜.SkillInfo.Snippets.MagicPoint} recovery. Inflict or clear an elemental affliction to refresh the duration
-	}
-
 	冻结: {
 		DisplayName: 冻结
 		Description: Mods.伊蕾娜.Buffs.冻结.Description
@@ -195,7 +175,7 @@ Items: {
 			'''
 			10% increased magic damage
 			5% increased magic critical strike chance
-			Increases Elaina's maximum [klicon/16,0:伊蕾娜/Snippets/MagicStarIcon][c/4C91FF:Magic Power] by 20
+			Increases Elaina's maximum {$Mods.伊蕾娜.SkillInfo.Snippets.MagicPoint} by 20
 			'''
 	}
 
@@ -567,7 +547,7 @@ ResourceDisplaySets: {
 		DisplayName: Elaina Resource Bar
 		lifeText: Life {0}/{1}
 		manaText: Mana {0}/{1}
-		magicPointText: "[klicon/16,0:伊蕾娜/Snippets/MagicStarIcon][c/4C91FF:Magic Power] {0}/{1}"
+		magicPointText: "{$Mods.伊蕾娜.SkillInfo.Snippets.MagicPoint} {0}/{1}"
 		shieldText: Shield {0}/{1}
 	}
 }
@@ -605,6 +585,7 @@ Terms: {
 		Description:
 			'''
 			Elaina's unique magic for casting skills while Ashen Witch is active. Each point of vanilla maximum mana, and each point of maximum life lost to Ashen Witch, adds 1 to its maximum.
+			Some spells spend an additional percentage of your maximum to deal proportionally more damage. Blue plus signs mark the extra cost and damage.
 			Regenerates {0} plus {1:0.##}% of its maximum per second, even while casting. Casting, hitting or taking damage keeps you in combat for {2} seconds; out of combat, recovery greatly increases and it refills in about {3:0.##} seconds.
 			While any boss is still alive, you never leave combat.
 			'''

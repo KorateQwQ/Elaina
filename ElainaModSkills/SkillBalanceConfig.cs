@@ -34,6 +34,14 @@ public sealed record FlightBalance(
 public enum SkillBalanceKind { BasicAttack, Active }
 public enum SkillGrowthMode { Phase, Interval }
 
+/// <summary>一次施法的投入。固定部分和上限部分按同一效率换算，先相加再分摊、取整。</summary>
+public readonly record struct MagicInvestment(double Fixed, double Extra, double MaxMagicPercent = 0)
+{
+    public float Cost => (float)(Fixed + Extra);
+    public double Scale(double damage) => Extra > 0 ? damage + damage * Extra / Fixed : damage;
+    public double DamageBonusPercent => Extra > 0 ? Extra / Fixed * 100 : 0;
+}
+
 /// <summary>所有技能共用的定价定义；BaseCooldown 对普攻表示完整攻击周期，HitCount 是整次预算的等额命中数。
 /// RatioCurve 按角色等级在节点间线性插值、超出两端取端点，替代该技能的伤害系数：普攻与显式 ratio 的主动技能替代 DpsRatio，
 /// 其他主动技能替代 ConversionRate（K）；为空时使用固定系数。
@@ -52,6 +60,7 @@ public sealed record SkillBalanceEntry(string Id, string Name, SkillBalanceKind 
     SkillBalanceEntry BasicShotSource = null, double ShotMultiplier = 1, double? DurationSeconds = null)
 {
     public int EnergyBudget => FixedEnergyBudget > 0 ? FixedEnergyBudget : EnergyCost;
+    public MagicInvestment Invest(double maximum) => new(ManaCost, Math.Max(0, maximum) * ManaCostMaxPercent / 100d, ManaCostMaxPercent);
 
     // 按未取整的普攻单发伤害换算整组预算，最后由公共入口分摊到每发。
     internal double ToCastDamage(double sourceDamage) => BasicShotSource == null ? sourceDamage
@@ -161,7 +170,10 @@ public sealed class SkillBalanceConfig
             }
             else if (row.TryGetProperty("shotMultiplier", out _))
                 throw new FormatException($"{id} 的 shotMultiplier 缺少 basicShotId。");
-            skills.Add(new(id, name, SkillBalanceKind.Active, Number(row, "cost", 0, 10000),
+            double cost = Number(row, "cost", 0, 10000);
+            double percent = OptionalNumber(row, "costPercent", 0, 100, 0);
+            if (percent > 0 && cost <= 0) throw new FormatException($"{id} 的百分比投入需要正的固定消耗。");
+            skills.Add(new(id, name, SkillBalanceKind.Active, cost,
                 Number(row, "cd", .1, 600), Integer(row, "shots", 1, 100), Integer(row, "unlockLevel", 1, 1000), Integer(row, "levelsPerPhase", 1, 10), Integer(row, "unlockStageCap", 1, 1000),
                 ConversionRate: Number(row, "k", 0, 200), RatioCurve: ReadRatioCurve(row, row.TryGetProperty("ratio", out _) ? 5 : 200), OccupySeconds: Number(row, "cast", 0, 60), CdDamageRatio: OptionalNumber(row, "cdRatio", 0, 1, 1),
                 MaxCharges: OptionalInteger(row, "maxCharges", 1, 99, 1), InitialCharges: OptionalInteger(row, "initialCharges", 0, 99, 1),
@@ -169,7 +181,7 @@ public sealed class SkillBalanceConfig
                 MaxLevel: OptionalInteger(row, "maxLevel", 0, 1000, 0), Flight: ReadFlight(row),
                 DpsRatio: OptionalNumber(row, "ratio", 0, 5, 0), UsesDpsRatio: row.TryGetProperty("ratio", out _),
                 GrowthStartLevel: OptionalInteger(row, "growthStartLevel", 0, 1000, 0),
-                ManaCostMaxPercent: OptionalNumber(row, "costPercent", 0, 100, 0),
+                ManaCostMaxPercent: percent,
                 EnergyCost: OptionalInteger(row, "energyCost", 0, 8, 0), EnergyEfficiency: OptionalNumber(row, "energyEfficiency", 0, 200, 1),
                 FixedEnergyBudget: OptionalInteger(row, "energyBudget", 0, 8, 0),
                 BasicShotSource: source, ShotMultiplier: source == null ? 1 : Number(row, "shotMultiplier", 0, 5),

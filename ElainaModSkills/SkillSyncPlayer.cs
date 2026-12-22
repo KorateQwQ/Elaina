@@ -16,12 +16,19 @@ public sealed class SkillSyncPlayer : KLModPlayer
     private bool hasSentState;
     private int lastLearnedMask;
     private int lastEnabledMask;
+    private int lastSpellCount;
+    internal int RemoteSpellCount { get; private set; }
+    // 每个角色本次入场只登记真正完成转换的施法。领域可无限续时，不按时间淘汰。
+    private HashSet<ulong> converted;
+    internal bool ClaimConversion(ulong group) => group != 0 && (converted ??= new()).Add(group);
 
     public override void Initialize()
     {
         hasSentState = false;
         lastLearnedMask = 0;
         lastEnabledMask = 0;
+        lastSpellCount = RemoteSpellCount = 0;
+        converted = null;
     }
 
     public override void OnEnterWorld()
@@ -40,7 +47,8 @@ public sealed class SkillSyncPlayer : KLModPlayer
             return;
 
         ReadState(out int learnedMask, out int enabledMask);
-        if (!hasSentState || learnedMask != lastLearnedMask || enabledMask != lastEnabledMask)
+        if (!hasSentState || learnedMask != lastLearnedMask || enabledMask != lastEnabledMask
+            || lastSpellCount != NextPageSkill.CountSpells(Player.GetModPlayer<ElainaSkillModPlayer>()))
             BroadcastState();
     }
 
@@ -65,7 +73,8 @@ public sealed class SkillSyncPlayer : KLModPlayer
     {
         ReadState(out lastLearnedMask, out lastEnabledMask);
         hasSentState = true;
-        RPC(nameof(ReceiveState), [lastLearnedMask, lastEnabledMask]);
+        lastSpellCount = NextPageSkill.CountSpells(Player.GetModPlayer<ElainaSkillModPlayer>());
+        RPC(nameof(ReceiveState), [lastLearnedMask, lastEnabledMask, lastSpellCount]);
     }
 
     private void RequestExistingStates()
@@ -75,12 +84,13 @@ public sealed class SkillSyncPlayer : KLModPlayer
             Main.LocalPlayer.GetModPlayer<SkillSyncPlayer>().BroadcastState();
     }
 
-    private void ReceiveState(int learnedMask, int enabledMask)
+    private void ReceiveState(int learnedMask, int enabledMask, int spellCount)
     {
         // 发送者先本地执行 RPC，不能据此替换自己的技能实例、等级或冷却。
         if (Main.netMode != NetmodeID.Server && Player.whoAmI == Main.myPlayer)
             return;
 
+        RemoteSpellCount = Math.Clamp(spellCount, 0, Skill.RegisterSkill.Count);
         var skills = Player.GetModPlayer<ElainaSkillModPlayer>();
         for (int i = 0; i < SyncedSkills.Length; i++)
         {

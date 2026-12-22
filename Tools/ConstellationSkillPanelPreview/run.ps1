@@ -6,6 +6,7 @@ param(
     [switch]$SpireOnly,
     [switch]$DetailSectionsOnly,
     [switch]$IceWaterOnly,
+    [switch]$MagicOnly,
     [switch]$ResolutionOnly,
     [switch]$NodeLabelsOnly,
     [switch]$RingsOnly,
@@ -82,7 +83,8 @@ $skillPlayerSource = [IO.File]::ReadAllText((Join-Path $repo 'ElainaModSkills/El
 $fireSkillSource = [IO.File]::ReadAllText("$repo/ElainaModSkills/Skills/Fire/FireLaserSkill.cs")
 $spireSource = [IO.File]::ReadAllText("$repo/ElainaModSkills/Skills/Ice/WinterSpireSkill.cs")
 $members = @{
-    '// LIVE_SPIRE_VALUES' = ([regex]::Matches($spireSource, '(?m)^    (private static float TestCooldown|private static float TestCost|internal static int (ImpactDamage|CrushDamage|CrushCooldown)|public override int MaxLevel|protected override object\[\] SkillDescriptionArgs)[^\r\n]+').Value -join "`n")
+    '// LIVE_SPIRE_VALUES' = ([regex]::Matches($spireSource, '(?m)^    (internal static double CrushRatio|internal static int (CrushDamage|CrushCooldown)|public override int MaxLevel)[^\r\n]+').Value -join "`n")
+    '// LIVE_PAGE_VALUES' = ([regex]::Matches([IO.File]::ReadAllText("$repo/ElainaModSkills/Skills/AshenWitch/NextPageSkill.cs"), '(?m)^    internal static (int MagicPerSpell|int MaximumBonus|float RestoreMissingPercent)[^\r\n]+').Value -join "`n")
     '// LIVE_FIRE_DAMAGE_PREVIEW' = [regex]::Match($fireSkillSource, '(?ms)^    public override \(string Label, string Current, string Next, string Unit\)\[\] GetConstellationUpgradePreview\(int nextLevel\)\s*\{.*?^    \}').Value
     '// LIVE_FIRE_COOLDOWN' = [regex]::Match($fireSkillSource, '(?m)^    public const float SkillCooldown = [^\r\n]+').Value
     '// LIVE_FIRE_INTERVAL' = [regex]::Match($fireSkillSource, '(?m)^    private static int IntervalFrames\([^\r\n]+').Value
@@ -114,6 +116,7 @@ function Add-Item([string]$kind, [string]$path) {
 }
 $null = Add-Item 'Compile' "$repo/Localization/UIText.cs"
 $null = Add-Item 'Compile' "$repo/Localization/SkillValueText.cs"
+$null = Add-Item 'Compile' "$repo/Localization/MagicPowerStyle.cs"
 $null = Add-Item 'Compile' "$repo/Tools/LocalizationChecks/PreviewLocalization.cs.txt"
 $null = Add-Item 'Compile' "$PSScriptRoot/RingPreview.cs.txt"
 $null = Add-Item 'Reference' "$Tml/Libraries/hjson/3.0.0/lib/netstandard1.3/Hjson.dll"
@@ -160,6 +163,7 @@ if ($LocalizationOnly) { $previewArgs += '--localization-only' }
 if ($FireOnly) { $previewArgs += '--fire-only' }
 if ($ThunderOnly) { $previewArgs += '--thunder-only' }
 if ($SpireOnly) { $previewArgs += '--spire-only' }
+if ($MagicOnly) { $previewArgs += '--magic-only' }
 if ($DetailSectionsOnly) { $previewArgs += '--detail-sections-only' }
 if ($IceWaterOnly) { $previewArgs += '--ice-water-only' }
 if ($ResolutionOnly) { $previewArgs += '--resolution-only' }

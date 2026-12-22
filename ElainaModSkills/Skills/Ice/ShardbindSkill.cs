@@ -93,20 +93,14 @@ public class ShardbindSkill : ElainaSkill
     protected override bool OnCast(IEntitySource source)
     {
         NPC target = CastTarget;
-        var attributes = Player.GetModPlayer<ElainaAttributeModPlayer>();
-        if (target == null || !CanUseSkill() || !attributes.ConsumeMagicPoint(MagicPointCost, false))
+        if (target == null || !CanUseSkill() || !TryGetConfiguredBalance(out var balance, hitCount: 1))
             return false;
 
-        if (!ShootShardbind3D(Player, target)) return false;
-        if (!attributes.ConsumeMagicPoint(MagicPointCost))
-        {
-            Player.GetModPlayer<ActionModPlayer>().InterruptCurrentAction();
-            return false;
-        }
-        return base.OnCast(source);
+        return ShootShardbind3D(Player, target, balance.DamagePerHit)
+            && PayCast(Player.GetModPlayer<ActionModPlayer>(), balance) && base.OnCast(source);
     }
     
-    public bool ShootShardbind3D(Player player, NPC target)
+    private bool ShootShardbind3D(Player player, NPC target, int damage)
     {
         Vector2 targetWorldPosition = target.Center;
         uint selectedSpawnSerial = target.GetGlobalNPC<IceboundNPC>().SpawnSerial;
@@ -114,20 +108,19 @@ public class ShardbindSkill : ElainaSkill
         Vector2 aimDirection = (targetWorldPosition - player.MountedCenter).SafeNormalize(Vector2.UnitX * (player.direction == 0 ? 1 : player.direction));
 
         var actions = player.GetModPlayer<ActionModPlayer>();
-        bool instant = quickCastTarget != null && AshenWitch.NextPageSkill.HasPage(player);
-        AnimAction animAction = instant ? new Action_NextPageCast() : new Action_Shardbind();
+        var animAction = new Action_Shardbind();
         animAction.AddNode(new ShootActionNode(
-                instant ? 0 : Action_Shardbind.SpawnFrame,
+                Action_Shardbind.SpawnFrame,
                 ModContent.ProjectileType<ShardbindProj>(),
                 _ => target.active ? target.Center : targetWorldPosition,
-                GetConfiguredDamage(hitCount: 1),
+                damage,
                 2f,
                 _ => Vector2.Zero,
                 projectile =>
                 {
                     ConfigureBuildup(projectile, KL.DamageSystem.ElementType.Ice, buildup);
                     var controller = (ShardbindProj)projectile.ModProjectile;
-                    controller.CastActionToken = instant ? 0 : actions.CurrentActionToken;
+                    controller.CastActionToken = actions.CurrentActionToken;
                     controller.BindTarget(target, selectedSpawnSerial);
                 }));
 
@@ -136,5 +129,5 @@ public class ShardbindSkill : ElainaSkill
             interruptCurrentAction: quickCastTarget != null, rotation: startRotation);
     }
 
-    protected override object[] SkillDescriptionArgs => [SkillValueText.Damage(GetConfiguredDamage(hitCount: 1), SkillValueKind.Ice), SkillHitBalance.ShardbindFinalBuildup, (SkillHitBalance.ShardbindWetDamageMultiplier - 1f) * 100f];
+    protected override object[] SkillDescriptionArgs => [ConfiguredDamageText(SkillValueKind.Ice), SkillHitBalance.ShardbindFinalBuildup];
 }

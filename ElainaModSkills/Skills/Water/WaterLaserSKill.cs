@@ -76,7 +76,6 @@ public class WaterLaserSKill : ElainaSkill
         SkillHitBalance.WaterStreamSplashDamageMultiplier * 100f,
         MagicPointCost,
 
-        SkillHitBalance.WaterStreamBuildup,
-        (SkillHitBalance.WaterStreamBurningDamageMultiplier - 1f) * 100f
+        SkillHitBalance.WaterStreamBuildup
     ];
 }

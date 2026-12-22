@@ -20,6 +20,14 @@ function emptyLoadout(armor='none'){return {stage:1,name:'测试',armor,slots:7,
 const gearOf=(l,side='e',nebula)=>B.gear(B.loadoutProbe(l,side,nebula),side);
 const configPath=path.join(__dirname,'../../ElainaModSkills/Data/SkillBalance.json');
 const savedConfig=()=>JSON.parse(fs.readFileSync(configPath,'utf8').replace(/^\uFEFF/,'')).configuration;
+test('Magic investment matches the fixed and extra portions of the gameplay budget',()=>{
+ const s=savedConfig(),orb=s.skills.find(r=>r.id==='WaterBallSkill'),beam=s.basicAttacks.find(r=>r.id==='WaterLaserSKill');
+ for(const maximum of [0,300,500,800,1000]){
+  const r=B.progressionBudget(s,orb,30,maximum);
+  near(r.total/r.baseline,2.8*(1+maximum*.08/160));
+  near(B.progressionBudget(s,beam,30,maximum).dps/B.levelDps(30),.85);
+ }
+});
 
 test('Page keeps only skill, growth and loadout configuration',()=>{
  assert.deepEqual(Object.keys(B.defaults()).sort(),['basicAttacks','loadoutRevision','loadouts','occupyRatio','progression','rate','selectedBasicAttackId','skills','version']);
@@ -126,10 +134,12 @@ test('Legacy buildup fields disappear when upgrading saved editor data',()=>{
 test('All recommended slots use mapped accessories and Spectre stays a full damage set',()=>{
  const mapping=fs.readFileSync(path.join(__dirname,'../../ElainaModSkills/Loadout/LoadoutItems.cs'),'utf8');
  const saved=savedConfig();
- assert.equal(JSON.stringify(saved.loadouts),JSON.stringify(B.loadoutDefaults()),'Published game loadouts must match browser defaults');
+ // The published sheet uses the extra Master slot; browser defaults model Expert.
+ const master=B.loadoutDefaults().map(l=>({...l,slots:l.slots+1}));
+ assert.equal(JSON.stringify(saved.loadouts),JSON.stringify(master),'Published Master loadouts must match the same gear and prefixes');
  for(const l of saved.loadouts){
   for(const x of l.items){assert.notEqual(x.id,'utility');if(x.id!=='empty'&&x.id!=='elainaHat')assert.ok(mapping.includes('["'+x.id+'"] = ItemID.'),x.id);}
-  if(l.stage>=3)assert.ok(l.items.slice(0,l.slots).every(x=>x.id!=='empty'));
+  if(l.stage>=3)assert.ok(l.items.slice(0,l.stage<8?5:7).every(x=>x.id!=='empty'));
   if(l.stage>=13&&l.stage<=17)assert.equal(l.armor,'spectre');
  }
  assert.ok(mapping.includes('["spectre"] = [ItemID.SpectreMask, ItemID.SpectreRobe, ItemID.SpectrePants]'));

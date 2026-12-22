@@ -51,7 +51,7 @@ public class FireLaser : ElainaBasicProjectile
 
     public override void SetDefaults()
     {
-        HeldInfo = new HeldProjInfo(true, 30, 0.2f, 100);
+        HeldInfo = new HeldProjInfo(true, 30, SkillHitBalance.FireLaserTurnSpeed, 100);
         InfusionElement = new(ElementType.Fire, SkillHitBalance.FireLaserBuildup);
         Projectile.GetGlobalProjectile<ElementalGlobalProjectile>().BeginBuildupBatch();
         Projectile.width = Projectile.height = 10;
@@ -155,7 +155,9 @@ public class FireLaser : ElainaBasicProjectile
                         action.FinishChannel(Owner.GetModPlayer<ActionModPlayer>());
                         return;
                     }
-                    Projectile.GetGlobalProjectile<ElementalGlobalProjectile>().BeginBuildupBatch();
+                    var element = Projectile.GetGlobalProjectile<ElementalGlobalProjectile>();
+                    element.BeginBuildupBatch();
+                    element.BeginConversionGroup();
                     manaTimer = Projectile.localNPCHitCooldown;
                 }
                 manaTimer--;
@@ -588,8 +590,6 @@ public class FireLaser : ElainaBasicProjectile
         if (singleTargetMultiplier > 1f && HasAuthority() && FireHitRules.IsEnemy(target)
             && (singleTargetThisUpdate ??= FireHitRules.IsOnlyTarget(this, target)))
             modifiers.SourceDamage *= singleTargetMultiplier;
-        if (ElementalStatusRules.IsFrozenOrFrostFractured(target))
-            modifiers.SourceDamage *= SkillHitBalance.FireLaserFrostDamageMultiplier;
         base.ModifyHitNPC(target, ref modifiers);
     }
 

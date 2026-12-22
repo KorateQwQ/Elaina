@@ -27,9 +27,9 @@ public class FireBurstSkill : ElainaSkill
     // 旧领域单体约每 1.92 秒落一道。能量定价后保留节奏，让调整系数直接改变伤害。
     private static double SoloStrikesPerSecond => .521;
 
-    private static int StrikeDamage(SkillBalanceResult balance) => balance.Entry.EnergyBudget == 0
-        ? balance.DamagePerHit
-        : SkillBalanceConfig.ToHitDamage(balance.CastDamage / (FireBurstDomain.BaseTicks / 60d
+    private static int StrikeDamage(SkillBalanceResult balance, bool fixedOnly = false) => balance.Entry.EnergyBudget == 0
+        ? (fixedOnly ? balance.FixedDamagePerHit : balance.DamagePerHit)
+        : SkillBalanceConfig.ToHitDamage((fixedOnly ? balance.FixedCastDamage : balance.CastDamage) / (FireBurstDomain.BaseTicks / 60d
             * SoloStrikesPerSecond * (1 + SkillHitBalance.FireBurstSingleTargetBonus)));
 
     private int GetStrikeDamage(int? level = null) => TryGetConfiguredBalance(out var balance, skillLevel: level)
@@ -39,10 +39,13 @@ public class FireBurstSkill : ElainaSkill
     {
         get
         {
-            int damage = GetStrikeDamage();
+            bool configured = TryGetConfiguredBalance(out var balance);
+            int damage = configured ? StrikeDamage(balance) : 0;
+            int fixedDamage = configured ? StrikeDamage(balance, true) : 0;
             // 描述只写高于基础伤害的部分：单体为基础 × SkillHitBalance.FireBurstSingleTargetBonus。
             int single = (int)Math.Round(damage * SkillHitBalance.FireBurstSingleTargetBonus);
-            return [SkillValueText.Damage(damage, SkillValueKind.Fire), MagicPointCost, MaxStack, MaxCD, FireBurstDomain.BaseTicks / 60f, FireBurstDomain.ExtendTicks / 60f,
+            return [SkillValueText.Damage(damage, SkillValueKind.Fire, fixedDamage, balance?.Investment.DamageBonusPercent ?? 0),
+                MagicPointCost, MaxStack, MaxCD, FireBurstDomain.BaseTicks / 60f, FireBurstDomain.ExtendTicks / 60f,
                 SkillValueText.Number(single, SkillValueKind.Fire),
                 FireBurstDomain.MaxRemainingTicks / 60f, SkillHitBalance.FireBurstBuildup,
                 (SkillHitBalance.FireBurstFrostDamageMultiplier - 1f) * 100f];
@@ -65,8 +68,6 @@ public class FireBurstSkill : ElainaSkill
 
     public override bool PreUpdateCD()
     {
-        if(CurrentCD>1) CurrentCD = 1;
-
         bool update = base.PreUpdateCD();
         if (Stack < MaxStack) return update;
         return false;
@@ -96,8 +97,7 @@ public class FireBurstSkill : ElainaSkill
         float startRotation = (Main.MouseWorld - Player.MountedCenter).ToRotation() * Player.gravDir;
         if (!Player.GetModPlayer<ActionModPlayer>().StartAction(animAction, interruptCurrentAction: false, rotation: startRotation))
             return false;
-        Player.GetModPlayer<ElainaAttributeModPlayer>().ConsumeMagicPoint(MagicPointCost);
-        return base.OnCast(source);
+        return PayCast(Player.GetModPlayer<ActionModPlayer>(), balance) && base.OnCast(source);
     }
 
 }

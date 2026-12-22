@@ -40,12 +40,11 @@ static partial class Checks
         Check((Vector2)velocity.GetValue(received)! == Vector2.UnitY * 35, "Received cone re-aims from its charging position");
         target.DelBuff(target.FindBuffIndex(ModContent.BuffType<ElementalAffliction_Freeze>()));
         target.Center = received.Projectile.Center + Vector2.UnitX * 90;
-        typeof(IceConeProj).GetProperty("PursuesTarget", All)!.SetValue(received, true);
         typeof(IceConeProj).GetField("time", All)!.SetValue(received, 50);
         received.Projectile.velocity = Vector2.UnitY * 40;
         aim.Invoke(received, null);
         typeof(IceConeProj).GetMethod("UpdateMovement", All)!.Invoke(received, null);
-        Check(received.Projectile.velocity == Vector2.UnitX * 40, "A launched enhanced cone turns toward a moving unfrozen enemy without losing speed");
+        Check(received.Projectile.velocity == Vector2.UnitY * 40, "A launched cone does not pursue a moving unfrozen enemy");
         velocity.SetValue(received, Vector2.UnitY * 35);
         var replacement = NpcFixture(30);
         replacement.Center = new Vector2(0, 30);

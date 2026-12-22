@@ -17,6 +17,8 @@ public sealed class WinterSpire : ModProjectile, IWorldScene
     private Vector2 landing;
     private bool locked;
     private bool initialized;
+    private int impactDamage;
+    private int crushDamage;
     private Vector2 origin, extent;
     private int tick;
     private static int CacheWarmup => 12;
@@ -49,6 +51,16 @@ public sealed class WinterSpire : ModProjectile, IWorldScene
     }
 
     public override bool? CanDamage() => false;
+    public override void OnSpawn(Terraria.DataStructures.IEntitySource source)
+    {
+        if (Main.netMode == NetmodeID.SinglePlayer) Snapshot(Projectile.damage);
+    }
+
+    private void Snapshot(int damage)
+    {
+        impactDamage = damage;
+        crushDamage = WinterSpireSkill.CrushDamage(damage);
+    }
     public override bool ShouldUpdatePosition() => false;
     public override bool PreDraw(ref Color lightColor) => false;
     public override void SendExtraAI(BinaryWriter writer)
@@ -66,6 +78,8 @@ public sealed class WinterSpire : ModProjectile, IWorldScene
             if (!initialized)
             {
                 origin = Projectile.Center;
+                Snapshot(SkillBalanceSystem.GetPlayerDamage(Caster, nameof(WinterSpireSkill), 1,
+                    ModContent.GetInstance<ElainaDamageClass.ElainaBasicDamage>()));
                 extent = new(Math.Clamp((int)Projectile.ai[1], 1, MaxExtent), Math.Clamp((int)Projectile.ai[2], 1, MaxExtent));
                 initialized = true;
             }
@@ -74,7 +88,7 @@ public sealed class WinterSpire : ModProjectile, IWorldScene
             Projectile.ai[0] = tick;
             Projectile.ai[1] = extent.X;
             Projectile.ai[2] = extent.Y;
-            Projectile.damage = WinterSpireSkill.ImpactDamage;
+            Projectile.damage = impactDamage;
         }
         else
         {
@@ -135,7 +149,7 @@ public sealed class WinterSpire : ModProjectile, IWorldScene
             if (ready && npc.active && npc.life > 0 && Main.npc[group].active && Main.npc[group].life > 0)
             {
                 Projectile.localNPCImmunity[group] = Projectile.localNPCHitCooldown;
-                Caster.ApplyDamageToNPC(npc, WinterSpireSkill.CrushDamage, 0, direction, damageType: Projectile.DamageType);
+                Caster.ApplyDamageToNPC(npc, crushDamage, 0, direction, damageType: Projectile.DamageType);
             }
         }
     }

@@ -7,8 +7,8 @@
 目前约定的专有名词如下：
 
 - 技能消耗的可回复星形资源称为“魔力结晶”（Magic Crystals），名称共用 `Terms.MagicCrystal.Name`。技能栏在消耗行使用 `SkillInfo.Snippets.MagicCrystalCost`，星图在魔力旁列出所需颗数；消耗为零时省略。
-- “伊蕾娜的独特魔力”或“伊蕾娜的专属魔力”统一使用图标与颜色标签指代：中文为 `[klicon/16,0:伊蕾娜/Snippets/MagicStarIcon][c/4C91FF:魔力]`，英文为 `[klicon/16,0:伊蕾娜/Snippets/MagicStarIcon][c/4C91FF:Magic Power]`。资源路径不翻译。
-- 效果判定根据角色使用原版魔力或独特魔力时，写成“最大魔力或[klicon/16,0:伊蕾娜/Snippets/MagicStarIcon][c/4C91FF:魔力]”，共用“最大”而不重复。单纯增加原版魔力上限时只写“最大魔力增加40”等表述，灰之魔女的被动转换无需在此再次说明。
+- “伊蕾娜的独特魔力”或“伊蕾娜的专属魔力”统一引用 `{$Mods.伊蕾娜.SkillInfo.Snippets.MagicPoint}`，即 `[klicon/16,0:伊蕾娜/Snippets/MagicStarIcon][c/BA9CFF:魔力]`（英文为 `Magic Power`）。资源路径不翻译。耗魔、魔力增伤与词条沿用魔力条的浅紫高光 `MagicPowerStyle.Ink`，与水元素的蓝色区分。
+- 效果判定根据角色使用原版魔力或独特魔力时，写成“最大魔力或{$Mods.伊蕾娜.SkillInfo.Snippets.MagicPoint}”，共用“最大”而不重复。单纯增加原版魔力上限时只写“最大魔力增加40”等表述，灰之魔女的被动转换无需在此再次说明。
 - KL 的冻结状态（冻结值、冻结冷却等）统一写成：中文 `[klicon/16,0:KL/Drawing/Snippets/Icons/IceIcon][c/8FE3FF:冻结]`，英文 `[klicon/16,0:KL/Drawing/Snippets/Icons/IceIcon][c/8FE3FF:Freeze]`。冻结时长、霜裂和无法行动由名词说明给出，技能描述只写自身的积累量与联动。
 - KL 的潮湿状态统一写成：中文 `[klicon/16,0:KL/Drawing/Snippets/Icons/WaterIcon][c/66C3E8:潮湿]`，英文 `[klicon/16,0:KL/Drawing/Snippets/Icons/WaterIcon][c/66C3E8:Wet]`。积累阈值、续时上限及状态转换由 `Mods.KL.Terms.Wet` 说明，技能正文只写自身每次积累的潮湿值与增伤效果。
 - KL 的燃烧状态统一写成：中文 `[klicon/16,0:KL/Drawing/Snippets/Icons/FireIcon][c/FF8F5A:燃烧]`，英文 `[klicon/16,0:KL/Drawing/Snippets/Icons/FireIcon][c/FF8F5A:Burning]`。积累阈值、持续上限、续燃及“生命上限较低更易点燃”由 `Mods.KL.Terms.Burning` 说明，技能正文不重复。“点燃”作动词时保留普通文字。

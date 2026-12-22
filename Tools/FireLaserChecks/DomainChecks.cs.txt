@@ -65,7 +65,7 @@ sealed partial class Checks
     {
         var npc = new NPC { active = true, whoAmI = index, type = NPCID.BlueSlime, life = 500, lifeMax = 500,
             width = 20, height = 20, Center = center };
-        Set(npc, "_globals", new GlobalNPC[] { new ElementalGlobalNPC() });
+        Set(npc, "_globals", new GlobalNPC[] { new ElementalGlobalNPC(), new ForcedFreeze() });
         return GameMain.npc[index] = npc;
     }
 
@@ -102,14 +102,15 @@ sealed partial class Checks
         Check(beam.CanDamage() == true, "Beam can damage after charging");
         var first = Enemy(1, player.Center + Vector2.UnitX * 100);
         var second = Enemy(2, player.Center + Vector2.UnitX * 500);
-        Check(DamageScale(first) == 150f, "A lone enemy before the clipped endpoint receives 0.75 instead of 0.5 DPS");
+        bool Solo(NPC enemy) => Math.Abs(DamageScale(enemy) - 210f) < .001f;
+        Check(Solo(first), "A lone enemy before the clipped endpoint receives 1.05 instead of 0.5 DPS");
         second.Center = player.Center + Vector2.UnitX * 200;
         Tick();
         Check(DamageScale(first) == 100f, "A second enemy enters between mana payments");
         first.active = false;
         Check(DamageScale(second) == 100f, "Killing the first enemy cannot boost the second hit in the same update");
         Tick();
-        Check(DamageScale(second) == 150f, "The surviving enemy regains single-target damage");
+        Check(Solo(second), "The surviving enemy regains single-target damage");
         first.active = true;
         first.type = NPCID.TheDestroyerBody;
         second.type = NPCID.TheDestroyerTail;
@@ -120,7 +121,7 @@ sealed partial class Checks
         Check(DamageScale(first) == 100f && DamageScale(second) == 100f, "Two Destroyer segments get no solo bonus even with a shared life pool");
         second.Center = head.Center;
         Tick();
-        Check(DamageScale(first) == 150f, "Only the segment touched by the beam counts");
+        Check(Solo(first), "Only the segment touched by the beam counts");
         head.active = false;
         first.realLife = second.realLife = -1;
         first.type = second.type = NPCID.EaterofWorldsBody;
@@ -130,24 +131,24 @@ sealed partial class Checks
         first.type = second.type = NPCID.BlueSlime;
         second.dontTakeDamage = true;
         Tick();
-        Check(DamageScale(first) == 150f, "Invulnerable NPCs do not count");
+        Check(Solo(first), "Invulnerable NPCs do not count");
         second.dontTakeDamage = false;
         second.friendly = true;
         Tick();
-        Check(DamageScale(first) == 150f, "Friendly NPCs do not count");
+        Check(Solo(first), "Friendly NPCs do not count");
         second.friendly = false;
         second.type = NPCID.Butterfly;
         Tick();
-        Check(DamageScale(first) == 150f, "Player-protected NPCs do not count");
+        Check(Solo(first), "Player-protected NPCs do not count");
         Set(first.GetGlobalNPC<ElementalGlobalNPC>(), "freezeCooldown", 60);
-        Check(Math.Abs(DamageScale(first) - 165f) < .001f, "Single-target and frost bonuses multiply");
+        Check(Solo(first), "Frost gives no extra beam damage");
         second.type = NPCID.BlueSlime;
         beam.Projectile.localNPCImmunity[second.whoAmI] = 4;
         Tick();
-        Check(Math.Abs(DamageScale(first) - 110f) < .001f, "Staggered hit timers cannot turn sustained multi-target hits into solo hits");
+        Check(Math.Abs(DamageScale(first) - 100f) < .001f, "Staggered hit timers cannot turn sustained multi-target hits into solo hits");
         first.active = second.active = false;
         var args = (object[])typeof(FireLaserSkill).GetProperty("SkillDescriptionArgs", All).GetValue(fireSkill);
-        Check(Convert.ToDouble(args[6]) == 50, "The beam tooltip shows the single-target bonus");
+        Check(Math.Abs(Convert.ToDouble(args[5])-110) < .001, "The beam tooltip shows the single-target bonus");
     }
 
     void CheckBurstDamage(float multiplier, float strikeRate)
@@ -253,6 +254,9 @@ sealed partial class Checks
         typeof(ModType).GetProperty("Mod", All).SetValue(elemental, new CheckMod());
         typeof(GlobalNPC).GetMethod("Register", All).Invoke(elemental, null);
         ContentInstance.Register(elemental);
+        var freeze = new ForcedFreeze();
+        ((ILoadable)freeze).Load(new CheckMod());
+        ContentInstance.Register(freeze);
         var prototype = new FireBurstDomain(); Entity(prototype, new Projectile { type = 0 }); ContentInstance.Register(prototype);
         PrepareTornadoQuickCast();
         CheckBeamDamage();
@@ -333,7 +337,6 @@ sealed partial class Checks
         var legacy = System.Text.Json.Nodes.JsonNode.Parse(json);
         var row = legacy["configuration"]["skills"].AsArray().Single(node => (string)node["id"] == nameof(FireBurstSkill));
         row["energyCost"] = 5;
-        row.AsObject().Remove("energyBudget");
         (int Damage, float Multiplier, float Rate) CastBurst(string config, int cost)
         {
             store.Apply(config);
@@ -376,7 +379,6 @@ sealed partial class Checks
         Entity(prototype, new Projectile { type = 12 });
         ContentInstance.Register(prototype);
         AnimActionRegistry.Register(typeof(Action_FireTornado));
-        AnimActionRegistry.Register(typeof(Action_NextPageCast));
         int spawned = 0;
         int lastDamage = 0;
         var shootMethod = typeof(AnimAction).GetMethod("ShootFromAction", new[] { typeof(Player), typeof(int), typeof(Vector2),
@@ -416,7 +418,11 @@ sealed partial class Checks
                     "manual and shortcut casts start without crystals");
                 int before = spawned;
                 for (int i = 0; i < 6; i++) Call(actions, "UpdateCurrentAction");
-                int expected = SkillBalanceSystem.GetBaseDamage(tornadoSkill.Level, nameof(FireTornadoSkill));
+                var config = SkillBalanceSystem.Current;
+                var active = config.Skills[nameof(FireTornadoSkill)];
+                int level = config.GetSkillCharacterLevel(active,tornadoSkill.Level);
+                var fixedDamage = (float)config.GetSkillDamage(SkillBalanceSystem.GetCharacterBaselineDps(level), active, level);
+                int expected = (int)(fixedDamage + fixedDamage * (double)magic.MaxMagicPoint * .24 / 180);
                 Check(spawned == before + 1 && lastDamage == expected,
                     $"tornado JSON damage: shortcut={shortcut}, expected={expected}, actual={lastDamage}");
                 if (pricing == json) originalDamage = lastDamage;
@@ -442,7 +448,7 @@ sealed partial class Checks
             Check(!beam.Projectile.active && !Get<bool>(fireSkill, "channelActive") && fireSkill.CurrentCD == beamCooldown,
                 phase + ": beam ends without restarting cooldown");
             Check(magic.MagicPoint == mana - tornadoSkill.MagicPointCost && tornadoSkill.Stack == stack - 1
-                && points.Current == crystals - tornadoSkill.ChargePointCost && tornadoSkill.CurrentCD > 0,
+                && points.Current == crystals - tornadoSkill.ChargePointCost && tornadoSkill.CurrentCD == 30,
                 phase + ": standard mana, crystals, charge and cooldown");
             Check(OwnsRight(), phase + ": held right stays reserved");
             for (int i = 0; i < 6; i++) Call(actions, "UpdateCurrentAction");
@@ -450,15 +456,14 @@ sealed partial class Checks
                 phase + ": holding right spawns once");
         }
         PrepareTornadoQuickCast();
-        using (var page = new Hook(typeof(NextPageSkill).GetMethod("HasPage", All),
-            (Func<Player, bool>)(p => p == player))) {
+        {
             GameMain.mouseRight = true;
             Call(actions, "UpdateCurrentAction");
-            Check(actions.CurrentAnimAction is Action_NextPageCast, "Next Page replaces only the shortcut's casting pose");
+            Check(actions.CurrentAnimAction is Action_FireTornado, "Quick cast uses the normal tornado pose");
             int before = spawned;
             Call(actions, "UpdateCurrentAction");
             Call(actions, "UpdateCurrentAction");
-            Check(!actions.HasAction && spawned == before + 1, "The fire tornado spawns once without holding the caster");
+            Check(actions.HasAction && spawned == before + 1, "The fire tornado opens once and retains its casting pose");
         }
         foreach (string blocked in new[] { "unlearned", "burst-only", "unequipped", "charges", "crystals", "mana", "ui", "focus", "chat", "menu",
             "dead", "cc", "no-items", "item", "slot", "remote", "released", "recovery", "beam-lost" }) {

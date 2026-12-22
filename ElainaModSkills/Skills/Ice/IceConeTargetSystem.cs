@@ -60,8 +60,7 @@ public class IceConeTargetSystem : ModSystem
     {
         ShardbindSkill => targetIndex >= 0 && IsValidTarget(Main.npc[targetIndex]) ? Main.npc[targetIndex] : null,
         IceConeSkill => QuickCastAction?.QuickCastTarget ?? (frozenTarget != null
-            && IsValidTarget(frozenTarget) && (AshenWitch.NextPageSkill.HasPage(Main.LocalPlayer)
-                || ElementalStatusRules.IsFrozen(frozenTarget)) ? frozenTarget : null),
+            && IsValidTarget(frozenTarget) && ElementalStatusRules.IsFrozen(frozenTarget) ? frozenTarget : null),
         _ => null
     };
 
@@ -72,7 +71,7 @@ public class IceConeTargetSystem : ModSystem
     internal static NPC ResolveFrozenTarget()
     {
         return frozenTarget = FindTarget(Main.MouseWorld, frozenTarget?.whoAmI ?? -1,
-            frozenOnly: !AshenWitch.NextPageSkill.HasPage(Main.LocalPlayer));
+            frozenOnly: true);
     }
 
     public static NPC FindTarget(Vector2 mouseWorld, int currentIndex) => FindTarget(mouseWorld, currentIndex, frozenOnly: false);

@@ -38,6 +38,16 @@ internal static class SkillValueText
         ? throw new ArgumentOutOfRangeException(nameof(kind), kind, "Use Heal for healing values.")
         : Colorize(Language.GetTextValue($"Mods.伊蕾娜.SkillInfo.Values.{kind}Damage", value), kind);
 
+    // 百分比取施法预算；括号内的加成用实际伤害差，避免多段分摊取整后对不上总数。
+    internal static string Damage(int total, SkillValueKind kind, int fixedDamage, double bonusPercent)
+    {
+        if (total <= fixedDamage) return Damage(total, kind);
+        string suffix = Language.GetTextValue($"Mods.伊蕾娜.SkillInfo.Values.{kind}Damage", "");
+        return Colorize($"{total} ({fixedDamage} +", kind)
+            + $"[klicon/16,0:{ElainaTerms.MagicPowerIcon}][c/{MagicPowerStyle.Hex}:{bonusPercent:0.##}%({total - fixedDamage})]"
+            + Colorize(") " + suffix.TrimStart(), kind);
+    }
+
     /// <summary>整段治疗短语，如“100生命”/“100 life”。</summary>
     internal static string Heal(int value) =>
         Colorize(Language.GetTextValue("Mods.伊蕾娜.SkillInfo.Values.Heal", value), SkillValueKind.Heal);

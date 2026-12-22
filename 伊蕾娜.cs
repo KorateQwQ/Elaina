@@ -282,8 +282,8 @@ namespace 伊蕾娜
             switch (msgType)
             {
                 case MessageType.StoryAffliction:
-                    ElainaModSkills.Skills.AshenWitch.NextPageSystem.Receive(playernumber,
-                        (KL.DamageSystem.ElementType)reader.ReadByte(), reader.ReadBoolean());
+                    if (Main.netMode == NetmodeID.MultiplayerClient && playernumber == Main.myPlayer)
+                        ElainaModSkills.Skills.AshenWitch.NextPageSystem.Restore(Main.LocalPlayer);
                     break;
                 case MessageType.SpellPageDiscovery:
                     ElainaModSkills.Spellbooks.SpellPageReader.Receive(reader, whoAmI, playernumber);

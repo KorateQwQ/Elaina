@@ -37,7 +37,7 @@ static partial class Checks
         var player = new Player { whoAmI = index, active = true };
         var parts = new ModPlayer[] { new ElainaSkillModPlayer(), new ElementalInfusionPlayer(),
             new ElainaAttributeModPlayer(), new ActionModPlayer(), new global::伊蕾娜.ElainaModplayer { Elaina = true },
-            new ElainaManaElixirPlayer(), new ChargePointPlayer(), new ElainaOutfitPlayer() };
+            new ElainaManaElixirPlayer(), new ChargePointPlayer(), new ElainaOutfitPlayer(), new SkillSyncPlayer() };
         for (ushort i = 0; i < parts.Length; i++) {
             typeof(ModPlayer).GetProperty("Entity", All)!.SetValue(parts[i], player);
             typeof(ModPlayer).GetProperty("Index", All)!.SetValue(parts[i], i);
@@ -127,6 +127,7 @@ static partial class Checks
     static void Main(string[] args)
     {
         rootDirectory = Path.GetFullPath(args[0]);
+        ((SkillBalanceFileStore)typeof(SkillBalanceSystem).GetField("store", All)!.GetValue(null)!).Apply(File.ReadAllText(Path.Combine(rootDirectory, SkillBalanceConfig.ResourcePath)));
         Terraria.Program.SavePath = Path.GetTempPath(); GameMain.dedServ = true; GameMain.netMode = NetmodeID.SinglePlayer; GameMain.myPlayer = 0;
         GameMain.combatText = Enumerable.Range(0, 100).Select(_ => new CombatText { active = true }).ToArray();
         for (int i = 0; i < GameMain.npc.Length; i++) GameMain.npc[i] = new NPC { active = false, whoAmI = i };
@@ -144,7 +145,6 @@ static partial class Checks
         Register(mod, new ElementalGlobalItem());
         Register(mod, new ElementalAffliction_Freeze()); Register(mod, new ElementalAffliction_Fire());
         Register(mod, new ElementalAffliction_Electrocuted()); Register(mod, new ElementalAffliction_Wet());
-        Register(mod, new WaterJourney()); Register(mod, new FireJourney()); Register(mod, new IceJourney()); Register(mod, new NextPage());
         System.Runtime.CompilerServices.RuntimeHelpers.RunClassConstructor(typeof(BuffID.Sets).TypeHandle);
         SetFactory.ResizeArrays(false);
         typeof(BuffLoader).GetMethod("ResizeArrays", All)!.Invoke(null, null);
@@ -292,15 +292,14 @@ static partial class Checks
         shotDirection = ShotDirection(cursor);
         Near(MathF.Atan2(shotDirection.Y, shotDirection.X), .12, "Ice Cone cursor correction stays capped");
         var waterBall = config.Skills["WaterBallSkill"];
-        Near(waterBall.ManaCost, 100, "Water Ball costs one hundred mana");
-        Near(config.GetSkillDamage(1, waterBall, 95), .8, "Water Ball costs two points at normal efficiency");
+        Near(waterBall.Invest(500).Cost, 200, "Water Ball at 500 mana");
+        Near(config.GetSkillDamage(1, waterBall, 95), 2.8, "Water Ball fixed budget");
         Near(waterBall.BaseCooldown, 10, "Water Ball ten-second cooldown");
-        Near(entry.BaseCooldown, savedLock.GetProperty("cd").GetDouble(), "Configured lock CD"); Near(entry.ManaCost, 250, "Configured mana cost"); Near(entry.OccupySeconds, .75, "Same 45-frame cast as Ice Cone");
-        Near(config.GetSkillDamage(1, entry, 95), .96, "Dry lock budget for three energy points at 0.8 efficiency");
-        Near(config.GetSkillDamage(1, entry, 95) * SkillHitBalance.ShardbindWetDamageMultiplier, 1.44, "Wet lock gains fifty percent damage");
+        Near(entry.BaseCooldown, savedLock.GetProperty("cd").GetDouble(), "Configured lock CD"); Near(entry.Invest(500).Cost, 250, "Configured mana cost"); Near(entry.OccupySeconds, .75, "Same 45-frame cast as Ice Cone");
+        Near(config.GetSkillDamage(1, entry, 95), 3.6, "Shardbind fixed budget");
         Check(entry.InitialCharges == 1 && entry.MaxCharges == 1, "One opening charge, no stockpile");
         var stream = config.Skills[nameof(WaterLaserSKill)];
-        foreach (var (level, ratio) in new[] { (26, .75), (35, .75), (40, .75), (50, .75), (65, .75), (95, .75) })
+        foreach (var (level, ratio) in new[] { (26, .85), (35, .85), (40, .85), (50, .85), (65, .85), (95, .85) })
             Near(config.GetSkillDps(1, stream, level), ratio, $"Water Stream DPS at character level {level}");
         CheckWaterDamage();
         CheckNewFreezeRules();
@@ -345,7 +344,8 @@ static partial class Checks
         var skills = player.GetModPlayer<ElainaSkillModPlayer>();
         var attributes = player.GetModPlayer<ElainaAttributeModPlayer>();
         var cone = Owned(new IceConeSkill { Stack = 0, CurrentCD = 10, MaxCD = 10, MagicPointCost = 9999 });
-        var shard = Owned(new ShardbindSkill { Stack = 1, MaxStack = 1, MaxCD = 60, MagicPointCost = 100 });
+        var shard = Owned(new ShardbindSkill { Level = 1 });
+        shard.ModSkill.Initialize();
         skills.UnlockedSkill.Clear();
         skills.UnlockedSkill[nameof(IceConeSkill)] = cone;
         skills.UnlockedSkill[nameof(ShardbindSkill)] = shard;
@@ -358,8 +358,8 @@ static partial class Checks
         typeof(ModItem).GetProperty("Entity", All)!.SetValue(wand, heldWand);
         typeof(Item).GetProperty("ModItem", All)!.SetValue(heldWand, wand);
         player.selectedItem = 0; player.inventory[0] = heldWand;
-        player.statManaMax2 = 200; player.statLife = 1;
-        attributes.Attributes.SetBase(ElainaMagicAttributes.MagicPoint, 150);
+        player.statManaMax2 = 500; player.statLife = 1;
+        attributes.Attributes.SetBase(ElainaMagicAttributes.MagicPoint, 300);
         for (int i = 0; i < GameMain.npc.Length; i++) GameMain.npc[i].active = false;
         new IceConeTargetSystem().OnWorldUnload();
         var target = NpcFixture(0); target.Center = GameMain.MouseWorld;
@@ -381,8 +381,8 @@ static partial class Checks
 
         int casts = 0;
         bool acceptAction = true;
-        using var castHook = new Hook(typeof(ShardbindSkill).GetMethod(nameof(ShardbindSkill.ShootShardbind3D))!,
-            (Func<ShardbindSkill, Player, NPC, bool>)((_, caster, npc) => {
+        using var castHook = new Hook(typeof(ShardbindSkill).GetMethod("ShootShardbind3D", All)!,
+            (Func<ShardbindSkill, Player, NPC, int, bool>)((_, caster, npc, damage) => {
                 if (!acceptAction) return false;
                 Check(caster == player && npc == target, "Real cast forwards shared target and owner"); casts++; return true;
             })); // Only intercept animation/projectile creation; conditions, mana and cooldowns run unchanged.
@@ -394,24 +394,24 @@ static partial class Checks
         Check(!wand.AltFunctionUse(player), "Shardbind is a normal primary-use spell");
         Check(IceConeTargetSystem.LockedTarget == target, "Selecting independent Shardbind enables its reticle");
         Check(wand.CanUseItem(player), "Ready Shardbind casts on an unfrozen target without any prior freeze");
-        Near(attributes.MagicPoint, 150, "Eligibility does not spend magic");
+        Near(attributes.MagicPoint, 300, "Eligibility does not spend magic");
         acceptAction = false; wand.UseItem(player);
         Check(shard.Stack == 1 && shard.CurrentCD == 0 && casts == 0, "Failed action start preserves charge and cooldown");
-        Near(attributes.MagicPoint, 150, "Failed action start does not pay");
+        Near(attributes.MagicPoint, 300, "Failed action start does not pay");
         acceptAction = true;
         wand.UseItem(player);
         Check(casts == 1 && shard.Stack == 0, "Left click uses the selected nonzero slot and spends one charge");
         Near(attributes.MagicPoint, 50, "Shardbind pays its own cost");
-        Near(shard.CurrentCD, 60, "Shardbind starts its own cooldown");
+        Near(shard.CurrentCD, 30, "Shardbind starts its own cooldown");
         Near(cone.CurrentCD, 10, "Casting does not alter Ice Cone cooldown");
         Check(!wand.CanUseItem(player), "Cooling skill cannot cast");
         wand.UseItem(player); Check(casts == 1, "Repeated input cannot cast through cooldown");
         Near(attributes.MagicPoint, 50, "Failed cooldown attempt spends nothing");
 
         var update = typeof(KLSkillModPlayer).GetMethod("UpdateSkillCooldowns", All)!;
-        update.Invoke(skills, [1f]); Near(shard.CurrentCD, 59, "Equipped skill cooldown ticks");
+        update.Invoke(skills, [1f]); Near(shard.CurrentCD, 29, "Equipped skill cooldown ticks");
         ElainaSkillModPlayer.CurrentSkillIndex = 0;
-        update.Invoke(skills, [1f]); Near(shard.CurrentCD, 58, "Switching away keeps equipped skill cooldown ticking");
+        update.Invoke(skills, [1f]); Near(shard.CurrentCD, 28, "Switching away keeps equipped skill cooldown ticking");
         skills.ActiveSkill[0] = null;
         update.Invoke(skills, [58f]); Check(shard.Stack == 1 && shard.CurrentCD == 0, "Charge recovers without equipping Ice Cone");
         Check(!wand.CanUseItem(player), "Empty selected slot cannot cast Shardbind");
@@ -419,22 +419,22 @@ static partial class Checks
         Check(!wand.CanUseItem(player), "Insufficient own magic blocks cast");
         wand.UseItem(player);
         Check(casts == 1 && shard.Stack == 1 && shard.CurrentCD == 0, "Failed mana attempt preserves charge and cooldown");
-        attributes.Attributes.SetBase(ElainaMagicAttributes.MagicPoint, 150);
+        attributes.Attributes.SetBase(ElainaMagicAttributes.MagicPoint, 300);
         target.dontTakeDamage = true; Check(!wand.CanUseItem(player), "Invulnerable target blocks Shardbind");
         target.dontTakeDamage = false; target.chaseable = false;
         Check(!wand.CanUseItem(player), "Unchaseable target blocks Shardbind");
         target.chaseable = true; target.active = false;
         wand.UseItem(player); Check(casts == 1 && shard.Stack == 1, "Missing target does not spend a charge");
-        Near(attributes.MagicPoint, 150, "Missing target does not spend magic");
+        Near(attributes.MagicPoint, 300, "Missing target does not spend magic");
         target.active = true;
         attributes.Attributes.SetBase(CharacterAttributes.CooldownHaste, 100); attributes.Attributes.Commit();
-        wand.UseItem(player); Near(shard.CurrentCD, 30, "Skill cooldown uses published haste");
+        wand.UseItem(player); Near(shard.CurrentCD, 15, "Skill cooldown uses published haste");
         Check(casts == 2 && shard.Stack == 0, "Recovered Shardbind casts again without a freeze between casts");
-        Near(shard.CurrentCD, 30, "No water refund changes the equipped instance");
+        Near(shard.CurrentCD, 15, "No water refund changes the equipped instance");
         var saved = new Terraria.ModLoader.IO.TagCompound();
         shard.ModSkill.SerializeData(saved);
         shard.ModSkill.DeserializeData(saved);
-        Near(shard.CurrentCD, 30, "Loading preserves independent cooldown");
+        Near(shard.CurrentCD, 15, "Loading preserves independent cooldown");
         KLSkillManager.UnEquipSkill(skills.ActiveSkill, 1);
         Check(!wand.CanUseItem(player), "Unequipped Shardbind cannot cast");
         GameMain.netMode = NetmodeID.SinglePlayer;

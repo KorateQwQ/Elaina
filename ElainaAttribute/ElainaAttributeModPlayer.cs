@@ -183,7 +183,7 @@ public partial class ElainaAttributeModPlayer : RPGAttributeModPlayer
     {
         /*if (consume && Player.whoAmI == Main.myPlayer && Main.netMode != NetmodeID.Server)
         {
-            PrintText($"[伊蕾娜] 本次施法需要消耗 {cost:0.##} 点[klicon/16,0:伊蕾娜/Snippets/MagicStarIcon][c/4C91FF:魔力]");
+            PrintText($"[伊蕾娜] 本次施法需要消耗 {cost:0.##} 点[klicon/16,0:伊蕾娜/Snippets/MagicStarIcon][c/BA9CFF:魔力]");
         }*/
 
         if (float.IsNaN(cost) || float.IsInfinity(cost) || cost <= 0f)
@@ -262,16 +262,14 @@ public partial class ElainaAttributeModPlayer : RPGAttributeModPlayer
             return 0f;
         }
 
-        float pageRecovery = NextPageSkill.HasPage(Player)
-            ? MaxMagicPoint * NextPageSkill.RecoveryPercentPerSecond / 100f : 0f;
         if (!InBattle)
         {
             float refillSeconds = Math.Max(0.01f,
                 ElainaMagicAttributes.OutOfCombatRefillSeconds);
-            return MaxMagicPoint / refillSeconds + pageRecovery;
+            return MaxMagicPoint / refillSeconds;
         }
 
-        return pageRecovery + Math.Max(0f, ElainaMagicAttributes.CombatRecoveryPerSecond)
+        return Math.Max(0f, ElainaMagicAttributes.CombatRecoveryPerSecond)
             + MaxMagicPoint * Math.Max(0f,
                 ElainaMagicAttributes.CombatMaxMagicPointRecoveryPercentPerSecond);
     }

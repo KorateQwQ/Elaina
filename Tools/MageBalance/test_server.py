@@ -204,8 +204,9 @@ class BasicDesignTests(unittest.TestCase):
             server.validate_payload(self.payload)
 
     def test_active_curve_limit_follows_pricing(self):
-        k_skill = next(row for row in self.c["skills"] if "ratio" not in row)
-        ratio_skill = next(row for row in self.c["skills"] if "ratio" in row)
+        k_skill, ratio_skill = self.c["skills"][:2]
+        k_skill.pop("ratio", None)
+        ratio_skill["ratio"] = .2
         k_skill["ratioCurve"] = [[1, 150], [50, 200]]
         ratio_skill["ratioCurve"] = [[1, .1], [50, 5]]
         server.validate_payload(self.payload)
@@ -216,6 +217,11 @@ class BasicDesignTests(unittest.TestCase):
                 with self.assertRaises(ValueError):
                     server.validate_payload(self.payload)
             row["ratioCurve"] = original
+
+    def test_percent_investment_needs_fixed_cost(self):
+        self.c["skills"][0].update(cost=0, costPercent=8)
+        with self.assertRaises(ValueError):
+            server.validate_payload(self.payload)
 
     def test_cd_ratio_defaults_and_validates(self):
         self.c["skills"][0].pop("cdRatio", None)

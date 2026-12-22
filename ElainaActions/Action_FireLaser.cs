@@ -142,7 +142,7 @@ public sealed class Action_FireLaser : ElainaAction
     {
         if (!Main.mouseRight) return false;
         var current = player.GetModPlayer<ActionModPlayer>().CurrentAnimAction;
-        if (current is Action_FireTornado { UsesQuickCastInput: true } or Action_NextPageCast) return true;
+        if (current is Action_FireTornado { UsesQuickCastInput: true }) return true;
         if (EquippedTornadoSlot(player.GetModPlayer<ElainaSkillModPlayer>()) < 0) return false;
         if (current is Action_FireLaser laser) return laser.CanQuickCast;
         if (current != null || !Main.mouseLeft) return false;

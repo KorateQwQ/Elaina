@@ -15,6 +15,6 @@ if ($LASTEXITCODE) { throw 'Compile failed' }
 <Compile Include="$PSScriptRoot/LogicCheck.cs.txt" Link="LogicCheck.cs"/>
 </ItemGroup></Project>
 "@ | Set-Content -Encoding utf8 "$out/Checks.csproj"
-dotnet run --project "$out/Checks.csproj" -c Release -v:q *> "$out/logic.log"
+dotnet run --project "$out/Checks.csproj" -c Release -v:q -- $repo *> "$out/logic.log"
 Get-Content "$out/logic.log" -Tail 18
 if ($LASTEXITCODE) { throw 'Logic checks failed' }

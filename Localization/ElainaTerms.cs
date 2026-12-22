@@ -18,7 +18,7 @@ public sealed class ElainaTerms : ModSystem
             () => Language.GetTextValue("Mods.伊蕾娜.Terms.MagicCrystal.Name"),
             () => Language.GetTextValue("Mods.伊蕾娜.Terms.MagicCrystal.Description", ChargePoints.Maximum, ElainaModSkills.SkillBalanceConfig.BaseSecondsPerEnergyPoint),
             Category: () => Language.GetTextValue("Mods.KL.Terms.Categories.Mechanic")));
-        KLTerms.Register(new KLTerm(MagicPowerIcon, new Color(76, 145, 255),
+        KLTerms.Register(new KLTerm(MagicPowerIcon, MagicPowerStyle.Ink,
             () => Language.GetTextValue("Mods.伊蕾娜.Terms.MagicPower.Name"),
             () => Language.GetTextValue("Mods.伊蕾娜.Terms.MagicPower.Description",
                 ElainaMagicAttributes.CombatRecoveryPerSecond,

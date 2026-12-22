@@ -141,8 +141,8 @@ Test("Crystal-priced spells use the configured efficiency without charging cryst
     store.Apply(json);
     var configured = JsonNode.Parse(json)["configuration"]["skills"].AsArray();
     var config = SkillBalanceSystem.Current;
-    foreach (var (id, budget) in new[] { ("WaterBallSkill",3), ("FireBurstSkill",5),
-        ("ShardbindSkill",3), ("FireTornadoSkill",4) })
+    foreach (var (id, budget) in new[] { ("WaterBallSkill",1), ("FireBurstSkill",1),
+        ("ShardbindSkill",1), ("FireTornadoSkill",1), ("WinterSpireSkill",1), ("prototype.Lightning",1) })
     {
         double efficiency = (double)configured.Single(r => (string)r["id"] == id)["energyEfficiency"];
         var row = config.Skills[id];
@@ -160,6 +160,18 @@ Test("Crystal-priced spells use the configured efficiency without charging cryst
         Near(config.GetSkillDamage(1000,row with { BaseCooldown=200, OccupySeconds=50, ManaCost=9999, DpsRatio=3 },30), expected);
         Near(config.GetSkillDamage(1000,row with { EnergyEfficiency=row.EnergyEfficiency / 2 },30), expected / 2);
     }
+});
+Test("Active damage scales both portions, and the paid snapshot survives equipment changes", () =>
+{
+    var caster = new Player { DamageMultiplier=1.2f };
+    var magic = new DamageClass();
+    caster.Attributes.MaxMagicPoint = 500;
+    Check(SkillBalanceSystem.TryGetPlayerBalance(caster,"WaterBallSkill",5,magic,out var orb),"Missing water orb");
+    Near(orb.Investment.Cost,200); Near(orb.CastDamage,orb.FixedCastDamage*1.25);
+    Near(orb.FixedCastDamage,orb.BaseCastDamage*1.2);
+    caster.Attributes.MaxMagicPoint = 800;
+    Check(SkillBalanceSystem.TryGetPlayerBalance(caster,"WaterBallSkill",5,magic,out var next),"Missing second orb");
+    Near(next.Investment.Cost,224); Near(next.CastDamage,orb.FixedCastDamage*1.4); Near(orb.Investment.Cost,200);
 });
 Test("Multi-shot uses the editable multiplier and its own learned level for all five shots", () =>
 {
@@ -453,11 +465,14 @@ Test("Hot configuration changes update both level caps and damage mapping withou
 Console.WriteLine($"{passed} C# runtime tests passed.");
 
 namespace Microsoft.Xna.Framework {public class GameTime {}}
+namespace 伊蕾娜.ElainaAttribute {public class ElainaAttributeModPlayer {public float MaxMagicPoint;}}
 namespace Terraria
 {
     public class Player
     {
         public float DamageMultiplier = 1;
+        public readonly 伊蕾娜.ElainaAttribute.ElainaAttributeModPlayer Attributes = new();
+        public bool TryGetModPlayer(out 伊蕾娜.ElainaAttribute.ElainaAttributeModPlayer attributes) {attributes=Attributes;return true;}
         public float FlatDamage;
         public StatModifier GetTotalDamage(DamageClass damageClass) => new(DamageMultiplier, FlatDamage);
         public T GetModPlayer<T>() => throw new Exception("Damage must not query player progression");

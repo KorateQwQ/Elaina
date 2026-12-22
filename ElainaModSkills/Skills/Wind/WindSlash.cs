@@ -32,6 +32,7 @@ public class WindSlash : ElainaBasicProjectile
     public override void SetDefaults()
     {
         InfusionElement = new(KL.DamageSystem.ElementType.Wind, SkillHitBalance.WindSlashBuildup);
+        BeginConversionGroup();
         Projectile.tileCollide = false;
         Projectile.timeLeft = 600;
         Projectile.friendly = true;

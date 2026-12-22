@@ -125,6 +125,12 @@ internal sealed class PanelScene
             if (!_state.Unlock()) throw new InvalidOperationException("Expected the shield to be learnable.");
             if (scenario == "witch-relations") _state.Select(nameof(AshenWitchSkill));
         }
+        if (scenario == "story")
+        {
+            var player = Fixtures.Player(typeof(NextPageSkill));
+            player.UnlockSkill(KL.SkillSystem.Skill.NewSkill(typeof(NextPageSkill)));
+            _state = new(player); _state.Select(nameof(NextPageSkill));
+        }
         if (scenario == "spire")
         {
             _state = new(Fixtures.Player(typeof(WinterSpireSkill)));
@@ -143,6 +149,7 @@ internal sealed class PanelScene
         {
             _state = new(Fixtures.Player(typeof(FireTornadoSkill)));
             _state.Select(nameof(FireTornadoSkill));
+            _state.Current.Skill.MaxCD = (float)伊蕾娜.ElainaModSkills.SkillBalanceSystem.Entries[nameof(FireTornadoSkill)].BaseCooldown;
         }
         else if (scenario.StartsWith("fire-"))
         {
@@ -318,6 +325,13 @@ internal sealed class PanelScene
         _draw.Batch = batch; _draw.Scale = scale; _draw.Origin = origin;
         var detail = new ConstellationDetail(_state, _draw);
         _detail = detail;
+        if (scenario == "ice-water-orb")
+        {
+            var values = detail.Rows.SelectMany(row => row.Actions)
+                .Where(a => a.Kind == "term" && a.Id == 伊蕾娜.Localization.ElainaTerms.MagicPowerIcon).ToArray();
+            if (values.Length != 1 || values[0].Area.Width < 50 || values[0].Area.Right > ConstellationDetail.Width)
+                throw new InvalidOperationException("魔力星图标和加成数值应在正文中形成同一处可悬停区域。");
+        }
         if (scenario is "witch-relations" or "barrier-prerequisites")
         {
             int toggle = detail.Rows.FindIndex(row => row.Actions.Any(a => a.Kind == "toggle"));

@@ -27,7 +27,6 @@ public class WaterLaser : ElainaBasicProjectile
     private float manaPerPulse;
     private int manaTimer;
     private int primaryTarget = -1;
-    private readonly WaterExposureBatch waterBatch = new();
     private bool IsChanneling => Projectile.ai[0] == 1f;
 
     private readonly Vector2[] drawPoints = new Vector2[200];
@@ -125,8 +124,9 @@ public class WaterLaser : ElainaBasicProjectile
                         action.FinishChannel(Owner.GetModPlayer<ActionModPlayer>());
                         return;
                     }
-                    waterBatch.Reset();
-                    Projectile.GetGlobalProjectile<ElementalGlobalProjectile>().BeginBuildupBatch();
+                    var element = Projectile.GetGlobalProjectile<ElementalGlobalProjectile>();
+                    element.BeginBuildupBatch();
+                    element.BeginConversionGroup();
                     manaTimer = Projectile.localNPCHitCooldown;
                 }
                 manaTimer--;
@@ -208,7 +208,6 @@ public class WaterLaser : ElainaBasicProjectile
 
     public override void ModifyHitNPC(NPC target, ref NPC.HitModifiers modifiers)
     {
-        if (waterBatch.Capture(target)) modifiers.SourceDamage *= SkillHitBalance.WaterStreamBurningDamageMultiplier;
         if (target.whoAmI != primaryTarget)
             modifiers.SourceDamage *= SkillHitBalance.WaterStreamSplashDamageMultiplier;
         base.ModifyHitNPC(target, ref modifiers);

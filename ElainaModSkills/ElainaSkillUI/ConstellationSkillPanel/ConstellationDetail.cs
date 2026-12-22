@@ -71,9 +71,10 @@ internal sealed class ConstellationDetail
         var growth = Owned ? node.ModSkill.GetConstellationUpgradePreview(Level + 1) ?? [] : [];
 
         var stats = new List<(string Label, string Value, string Unit)>();
+        var cost = node.Active ? node.ModSkill.DisplayCost : default;
         if (node.Active)
         {
-            stats.Add((LocalizeUI("MagicPower"), node.ModSkill.MagicPointCost <= 0 ? null : node.ModSkill.MagicPointCost.ToString("0.##"), "MP"));
+            stats.Add((LocalizeUI("MagicPower"), cost.Cost <= 0 ? null : Number(cost.Fixed), "MP"));
             int crystals = node.ModSkill.ChargePointCost;
             if (crystals > 0) stats.Add((Language.GetTextValue("Mods.伊蕾娜.Terms.MagicCrystal.Name"), Number(crystals), ""));
             stats.Add((LocalizeUI("Cooldown"), node.Skill.MaxCD <= 0 ? null : Number(node.Skill.MaxCD), LocalizeUI("Seconds")));
@@ -84,12 +85,15 @@ internal sealed class ConstellationDetail
         {
             var left = stats[i];
             var right = i + 1 < stats.Count ? stats[i + 1] : default((string Label, string Value, string Unit)?);
+            bool splitCost = i == 0 && cost.MaxMagicPercent > 0;
             Add(44, (d, _) =>
             {
-                Stat(d, 0, left.Label, left.Value, left.Unit);
+                float divider = splitCost ? MagicDivider : Width / 2f;
+                if (splitCost) MagicStat(d, left.Label, cost);
+                else Stat(d, 0, left.Label, left.Value, left.Unit);
                 if (right is not { } r) return;
-                d.Dots(138, 2, 138, 42, DotColor);
-                Stat(d, 159.5f, r.Label, r.Value, r.Unit);
+                d.Dots(divider, 2, divider, 42, DotColor);
+                Stat(d, divider + (splitCost ? MagicColumnGap : 21.5f), r.Label, r.Value, r.Unit);
             });
             DotRule();
         }
@@ -101,7 +105,6 @@ internal sealed class ConstellationDetail
             Add(paragraph.Height + 4, (d, hover) =>
             {
                 paragraph.Draw(d);
-                // A faint underline marks terms that explain themselves on hover.
                 foreach (var (area, term) in paragraph.Terms)
                     d.Line(new Vector2(area.X + 1, area.Y + TermUnderline), new Vector2(area.Right - 2, area.Y + TermUnderline),
                         term.Color * (hover == TermHover(area) ? .85f : .35f));
@@ -278,12 +281,40 @@ internal sealed class ConstellationDetail
         return width;
     }
 
+    private static float MagicDivider => 180;
+    private static float MagicColumnGap => 16;
+    private static float MagicAmountSize => 24;
+    private static float MagicExtraSize => 16;
+    private static Color MagicColor => Localization.MagicPowerStyle.Ink;
+
+    private static void MagicStat(ConstellationDrawing d, string label, MagicInvestment cost)
+    {
+        d.FittedText(label, 0, 0, MagicDivider - MagicColumnGap, 10, Muted2, spacing: 2);
+        string fixedCost = Number(cost.Fixed), percent = " + " + Number(cost.MaxMagicPercent) + "%";
+        string extra = " (" + Number(cost.Extra) + ")";
+        float room = MagicDivider - MagicColumnGap - d.LatinWidth("MP", 11, .5f) - 5;
+        float full = d.LatinWidth(fixedCost, MagicAmountSize) + d.LatinWidth(percent, MagicAmountSize) + d.LatinWidth(extra, MagicExtraSize);
+        float scale = Math.Min(1, room / full);
+        float x = 0;
+        void Part(string text, float size, Color color)
+        {
+            size *= scale;
+            d.LatinText(text, x, 17 + (MagicAmountSize - size) * .88f, size, color);
+            x += d.LatinWidth(text, size);
+        }
+        Part(fixedCost, MagicAmountSize, Ink);
+        Part(percent, MagicAmountSize, MagicColor);
+        Part(extra, MagicExtraSize, MagicColor);
+        d.LatinText("MP", x + 5, 28.5f, 11, Muted, spacing: .5f);
+    }
+
     private static void Stat(ConstellationDrawing d, float x, string label, string value, string unit)
     {
-        d.FittedText(label, x, 0, 117, 10, Muted2, spacing: 2);
+        d.FittedText(label, x, 0, Math.Min(117, Width - x), 10, Muted2, spacing: 2);
         if (value == null) { d.LatinText("—", x, 17, 24, Faint); return; }
-        d.LatinText(value, x, 17, 24, Ink);
-        float unitLeft = x + d.LatinWidth(value, 24) + 5;
+        float size = unit == "MP" ? Math.Min(24, 24 * 106 / Math.Max(1, d.LatinWidth(value, 24))) : 24;
+        d.LatinText(value, x, 17, size, Ink);
+        float unitLeft = x + d.LatinWidth(value, size) + 5;
         if (Latin(unit)) d.LatinText(unit, unitLeft, 28.5f, 11, Muted, spacing: .5f);
         else d.Text(unit, unitLeft, 28, 10, Muted, spacing: 1);
     }

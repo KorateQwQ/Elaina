@@ -45,14 +45,23 @@ public abstract partial class ElainaSkill
     /// <summary>魔力不足时能否通过灰之魔女消耗生命补足施法消耗。为 false 时描述末尾自动追加通用警告。</summary>
     public virtual bool AllowsLifeConversion => true;
 
+    internal MagicInvestment DisplayCost => Investment;
+
     internal string GetTooltipResourceCost()
     {
         string magic = Language.GetTextValue("Mods.伊蕾娜.SkillInfo.Snippets.MagicPoint");
-        string magicCost = MagicPointCost < 0 ? "--" : $"{MagicPointCost:0.##} {magic}";
+        var cost = DisplayCost;
+        string magicCost = cost.MaxMagicPercent > 0
+            ? Language.GetTextValue("Mods.伊蕾娜.SkillInfo.Snippets.MagicBreakdown", cost.Fixed, cost.MaxMagicPercent, cost.Extra)
+            : cost.Cost < 0 ? "--" : $"{cost.Cost:0.##} {magic}";
         int crystals = ChargePointCost;
-        if (crystals <= 0) return magicCost;
-        string crystalCost = Language.GetTextValue("Mods.伊蕾娜.SkillInfo.Snippets.MagicCrystalCost", crystals);
-        return MagicPointCost > 0 ? $"{magicCost} + {crystalCost}" : crystalCost;
+        if (crystals > 0)
+        {
+            string crystalCost = Language.GetTextValue("Mods.伊蕾娜.SkillInfo.Snippets.MagicCrystalCost", crystals);
+            if (cost.Cost <= 0) return crystalCost;
+            magicCost += " + " + crystalCost;
+        }
+        return magicCost;
     }
 
     /// <summary>在技能描述后追加由技能属性决定的通用说明，技能栏提示与星图详情共用。</summary>

@@ -10,6 +10,8 @@ using KL.Drawing;
 using KL.DamageSystem;
 using KL.Buffs.ElementalDebuff;
 using 伊蕾娜.ElainaModSkills.Skills.Ice;
+using 伊蕾娜.ElainaModSkills;
+using 伊蕾娜.ElainaAttribute;
 
 const BindingFlags All = BindingFlags.Public|BindingFlags.NonPublic|BindingFlags.Instance|BindingFlags.Static;
 void Check(bool ok,string msg) { if(!ok)throw new Exception(msg);Console.WriteLine("PASS: "+msg); }
@@ -123,7 +125,8 @@ var extraBody=Enemy(4,120);extraBody.realLife=0;
 var target=Enemy(5,-220);var late=Enemy(6,1600);var hits=new List<(int tick,int id,int damage)>();
 using var hitHook=new Hook(typeof(Player).GetMethod("ApplyDamageToNPC",All),
     (Action<Player,NPC,int,float,int,bool,DamageClass,bool>)((player,npc,damage,kb,dir,crit,kind,variation)=>hits.Add(((int)p.ai[0],npc.whoAmI,damage))));
-Main.netMode=NetmodeID.Server; p.damage=320;
+Main.netMode=NetmodeID.SinglePlayer; p.damage=320; s.OnSpawn(null);
+Main.netMode=NetmodeID.Server;
 typeof(WinterSpire).GetField("locked",All).SetValue(s,true);
 void ProjectileStep(){
     // 对应原版 Projectile.Update：在每次 AI 前推进局部免疫表。
@@ -150,6 +153,22 @@ using(var packet=new MemoryStream()){
     Check(second.timeLeft==272 && (Vector2)typeof(WinterSpire).GetField("landing",All).GetValue(other)==point,"mid-effect join keeps landing and lifetime");
 }
 Main.netMode=NetmodeID.Server;
+var store = (SkillBalanceFileStore)typeof(SkillBalanceSystem).GetField("store",All).GetValue(null);
+store.Apply(File.ReadAllText(Path.Combine(args[0],SkillBalanceConfig.ResourcePath)));
+var magic = new ElainaAttributeModPlayer();
+ModPlayer[] parts = [magic,new 伊蕾娜.ElainaModplayer {Elaina=true},new ElainaSkillModPlayer()];
+for(ushort i=0;i<parts.Length;i++) {
+    typeof(ModPlayer).GetProperty("Entity",All).SetValue(parts[i],viewer);
+    typeof(ModPlayer).GetProperty("Index",All).SetValue(parts[i],i);
+    ContentInstance.Register(parts[i]);
+}
+typeof(Player).GetField("modPlayers",All).SetValue(viewer,parts);
+var kind = new 伊蕾娜.ElainaModSkills.ElainaDamageClass.ElainaBasicDamage();
+ContentInstance.Register(kind);
+viewer.statManaMax2=500;
+var expected = SkillBalanceSystem.GetPlayerDamage(viewer,nameof(WinterSpireSkill),1,kind);
 void Incoming(){using var packet=new MemoryStream(new byte[]{0});other.ReceiveExtraAI(new BinaryReader(packet));}
-var origin=second.Center;Incoming();other.AI();second.Center+=Vector2.One*500;second.ai[0]=368;second.ai[1]=1;Incoming();
+var origin=second.Center;Incoming();other.AI();second.Center+=Vector2.One*500;second.ai[0]=368;second.ai[1]=1;
+viewer.statManaMax2=800;second.damage=99999;Incoming();
+Check(expected>0 && second.damage==expected && (int)typeof(WinterSpire).GetField("crushDamage",All).GetValue(other)==expected/4,"server retains impact and crush budgets after resync and equipment changes");
 Check(second.Center==origin && second.ai[0]==1 && second.ai[1]==1920,"owner updates cannot rewind/skip the server clock or move the area");

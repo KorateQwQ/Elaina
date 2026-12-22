@@ -28,11 +28,12 @@ sealed partial class Checks
         Entity(wandMod, wandItem);
         typeof(Item).GetProperty("ModItem", All).SetValue(wandItem, wandMod);
         player.inventory[0] = wandItem;
-        ballSkill = new WaterBallSkill { Stack = 1, MaxStack = 1, MaxCD = 10f, MagicPointCost = 100f,
+        ballSkill = new WaterBallSkill { Stack = 1, MaxStack = 1, MaxCD = 10f,
             Level = 1, BasicStatus = Skill.SKillBasicStatus.UnLock };
         var state = new Skill();
         typeof(Skill).GetProperty("ModSkill", All).SetValue(state, ballSkill);
         ballSkill.Skill = state;
+        ballSkill.Initialize();
         Skills.UnlockedSkill[nameof(WaterBallSkill)] = state;
         var laserSkill = new Skill();
         typeof(Skill).GetProperty("ModSkill", All).SetValue(laserSkill, new WaterLaserSKill());
@@ -57,13 +58,12 @@ sealed partial class Checks
         AnimActionRegistry.Register(typeof(Action_WaterBall));
 
         PrepareQuickCast();
-        using (var page = new MonoMod.RuntimeDetour.Hook(typeof(伊蕾娜.ElainaModSkills.Skills.AshenWitch.NextPageSkill)
-            .GetMethod("HasPage", All), (Func<Player, bool>)(p => p == player))) {
+        {
             GameMain.mouseRight = true;
             Call(actions, "UpdateCurrentAction");
             var cast = (Action_WaterBall)actions.CurrentAnimAction;
-            Check((bool)Call(cast, "ShouldRelease", 1) && cast.TotalFrame == Action_WaterBall.RecoveryFrame + 2,
-                "Next Page fires the quick orb on its first shot frame while the buttons are held and retains recovery");
+            Check(!(bool)Call(cast, "ShouldRelease", 1) && cast.TotalFrame > Action_WaterBall.RecoveryFrame + 2,
+                "Quick orb retains charge and recovery");
         }
 
         foreach (string phase in new[] { "simultaneous", "channel" }) {
@@ -79,7 +79,7 @@ sealed partial class Checks
             Check(actions.CurrentAnimAction is Action_WaterBall && actions.CurrentActionToken != oldToken,
                 phase + ": switches in the same action update");
             Check(!beam.Projectile.active && beam.CanDamage() == false, phase + ": old beam stops immediately");
-            Check(magic.MagicPoint == 100f && ballSkill.Stack == 0 && ballSkill.CurrentCD == ballSkill.MaxCD
+            Check(magic.MagicPoint == 200f - ballSkill.MagicPointCost && ballSkill.Stack == 0 && ballSkill.CurrentCD == ballSkill.MaxCD
                 && ballSkill.ChargePointCost == 0 && points.Current == crystals,
                 $"{phase}: expected one cast, got mana={magic.MagicPoint}, stacks={ballSkill.Stack}, cooldown={ballSkill.CurrentCD}");
             Check(ElainaSkillModPlayer.CurrentSkillIndex == 0 && OwnsRight(), phase + ": selection retained and wheel stays closed");
@@ -90,7 +90,7 @@ sealed partial class Checks
             Check(actions.IsActionHolding && actions.CurrentAnimAction is Action_WaterBall, phase + ": holds at charge end");
             GameMain.mouseLeft = GameMain.mouseRight = false;
             Call(actions, "UpdateCurrentAction");
-            Check(!actions.IsActionHolding && magic.MagicPoint == 100f && ballSkill.Stack == 0,
+            Check(!actions.IsActionHolding && magic.MagicPoint == 200f - ballSkill.MagicPointCost && ballSkill.Stack == 0,
                 phase + ": automatic recovery at configured duration, paid once");
         }
 

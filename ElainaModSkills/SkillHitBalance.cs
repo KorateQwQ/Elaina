@@ -8,26 +8,23 @@ public static class SkillHitBalance
 
     // 冰锥术
     public static float IceConeBuildup => 1.6f;
-    public static float IceConeWetDamageMultiplier => 1.1f;
 
     // 冰凌锁（仅最终冰爆积累冻结）
-    public static float ShardbindFinalBuildup => 35f;
-    public static float ShardbindWetDamageMultiplier => 1.2f;
+    public static float ShardbindFinalBuildup => 25f;
 
     // 水流术
     public static float WaterStreamBuildup => 5.5555556f;
-    public static float WaterStreamBurningDamageMultiplier => 1.1f;
     public static float WaterStreamSplashDamageMultiplier => .5f;
 
     // 水球魔法
-    public static float WaterBallBuildup => 60f;
+    public static float WaterBallBuildup => 40f;
     public static float WaterBallBurningDamageMultiplier => 1.2f;
 
     // 火焰射线
     public static float FireLaserBuildup => 5.5555556f;
-    public static float FireLaserFrostDamageMultiplier => 1.1f;
+    public static float FireLaserTurnSpeed => .1f;
     // 单体目标 DPS 相对角色基准的系数。群体沿用技能配置，调高群体系数时不反向削弱单体。
-    public static double FireLaserSingleTargetDpsRatio => .75;
+    public static double FireLaserSingleTargetDpsRatio => 1.05;
 
     public static float FireLaserSingleTargetMultiplier(SkillBalanceEntry entry, int characterLevel)
     {
@@ -36,11 +33,10 @@ public static class SkillHitBalance
     }
 
     // 火焰龙卷，每次伤害脉冲
-    public static float FireTornadoBuildup => 20f;
-    public static float FireTornadoFrostDamageMultiplier => 1.2f;
+    public static float FireTornadoBuildup => 10f;
 
     // 炎爆。单目标加成是相对基础伤害的比例，.43 表示额外 43%。
-    public static float FireBurstBuildup => 50f;
+    public static float FireBurstBuildup => 25f;
     public static float FireBurstFrostDamageMultiplier => 1.2f;
     public static double FireBurstSingleTargetBonus => .43;
 

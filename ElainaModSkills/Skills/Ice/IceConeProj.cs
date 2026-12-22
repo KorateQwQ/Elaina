@@ -27,11 +27,6 @@ public class IceConeProj : ElainaBasicProjectile
 
     private int time;
     private uint targetSpawnSerial;
-    internal bool PursuesTarget
-    {
-        get => Projectile.ai[1] != 0f;
-        set => Projectile.ai[1] = value ? 1f : 0f;
-    }
     private Vector2 forwardVelocity;
     private TrailManager.TrailHandle managedTrail;
     private (Texture2D Texture, Vector2 Direction, float TimeOffset) lastTrailState;
@@ -64,6 +59,7 @@ public class IceConeProj : ElainaBasicProjectile
         Projectile.DamageType = ModContent.GetInstance<ElainaBasicDamage>();
         // 冰元素身份；每发积蓄点数由IceConeSkill生成时从自身配置写入，不在这里统一加1。
         InfusionElement = ElementType.Ice;
+        BeginConversionGroup();
         //ProjectileID.Sets.DrawScreenCheckFluff[Projectile.type] = 2000;
 
         base.SetDefaults();
@@ -80,7 +76,7 @@ public class IceConeProj : ElainaBasicProjectile
         {
             Projectile.position += Owner.position - Owner.oldPosition;
         }
-        if (time < BackwardFlyTime || PursuesTarget) AimAtLockedTarget();
+        if (time < BackwardFlyTime) AimAtLockedTarget();
         UpdateMovement();
 
         if (time == BackwardFlyTime - 1)
@@ -125,7 +121,7 @@ public class IceConeProj : ElainaBasicProjectile
             return;
 
         NPC target = Main.npc[targetIndex];
-        if (!IceConeTargetSystem.IsValidTarget(target) || (!PursuesTarget && !ElementalStatusRules.IsFrozen(target))
+        if (!IceConeTargetSystem.IsValidTarget(target) || !ElementalStatusRules.IsFrozen(target)
             || targetSpawnSerial == 0 || target.GetGlobalNPC<IceboundNPC>().SpawnSerial != targetSpawnSerial)
             return;
 
@@ -159,7 +155,6 @@ public class IceConeProj : ElainaBasicProjectile
             return;
         }
 
-        if (PursuesTarget) Projectile.velocity = forwardDirection * Projectile.velocity.Length();
     }
     public override bool PreDraw(ref Color lightColor)
     {
@@ -343,13 +338,6 @@ public class IceConeProj : ElainaBasicProjectile
 
         LayerDrawRequestSystem.RequestBloom("Elaina:IceCone", SkillProjectileBloom.Layer,
             SkillProjectileBloom.Timing, DrawVisual, order: SkillProjectileBloom.Body);
-    }
-
-    public override void ModifyHitNPC(NPC target, ref NPC.HitModifiers modifiers)
-    {
-        base.ModifyHitNPC(target, ref modifiers);
-        if (WaterExposureNPC.IsWet(target))
-            modifiers.SourceDamage *= SkillHitBalance.IceConeWetDamageMultiplier;
     }
 
     public override void OnHitNPC(NPC target, NPC.HitInfo hit, int damageDone)

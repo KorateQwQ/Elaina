@@ -123,6 +123,7 @@ public class ShardbindProj : ElainaBasicProjectile
         Projectile.usesLocalNPCImmunity = true;
         Projectile.localNPCHitCooldown = -1;
         InfusionElement = ElementType.Ice;
+        BeginConversionGroup();
 
         //ProjectileID.Sets.DrawScreenCheckFluff[Projectile.type] = 5000;
         base.SetDefaults();
@@ -312,13 +313,6 @@ public class ShardbindProj : ElainaBasicProjectile
     // 共享血池只吃一次；独立血条的 Boss 部件和不同敌人正常受到范围伤害。
     public override bool? CanHitNPC(NPC target) =>
         damagedEntities.Contains(target.realLife >= 0 ? target.realLife : target.whoAmI) ? false : null;
-
-    public override void ModifyHitNPC(NPC target, ref NPC.HitModifiers modifiers)
-    {
-        if (WaterExposureNPC.IsWet(target))
-            modifiers.SourceDamage *= SkillHitBalance.ShardbindWetDamageMultiplier;
-        base.ModifyHitNPC(target, ref modifiers);
-    }
 
     public override void OnHitNPC(NPC target, NPC.HitInfo hit, int damageDone)
     {

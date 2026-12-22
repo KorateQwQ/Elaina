@@ -13,6 +13,7 @@ using Terraria.ID;
 using Terraria.ModLoader;
 using Terraria.ModLoader.IO;
 using 伊蕾娜.ElainaAttribute;
+using 伊蕾娜.Localization;
 using 伊蕾娜.ElainaModSkills.ElainaDamageClass;
 
 namespace 伊蕾娜.ElainaModSkills;
@@ -36,12 +37,14 @@ public abstract partial class ElainaSkill : ModSkill
     /// <summary>
     /// 释放技能消耗的魔力点数。
     /// </summary>
-    public float MagicPointCost = 0;
-
-
-    // JSON costPercent：额外消耗的最大魔力百分比，随魔力上限变化，每帧刷新到 MagicPointCost。
-    private float magicPointCostBase;
-    private float magicPointCostMaxPercent;
+    private float fixedCost;
+    private SkillBalanceEntry scalingCost;
+    private MagicInvestment Investment => scalingCost == null ? new(fixedCost, 0) : SkillBalanceSystem.Investment(Player, scalingCost);
+    public float MagicPointCost
+    {
+        get => Investment.Cost;
+        set { fixedCost = value; scalingCost = null; }
+    }
 
     /// <summary>
     /// 按技能类名自动使用 JSON 配置；特殊技能可关闭或覆写对应接口。
@@ -69,10 +72,8 @@ public abstract partial class ElainaSkill : ModSkill
         if (!UsesLiveBalance) return;
         if (SkillBalanceSystem.TryGetSkill(BalanceId, out SkillBalanceEntry entry))
         {
-            magicPointCostBase = (float)entry.ManaCost;
-            magicPointCostMaxPercent = (float)entry.ManaCostMaxPercent;
-            MagicPointCost = magicPointCostBase;
-            RefreshMaxPercentMagicPointCost();
+            MagicPointCost = (float)entry.ManaCost;
+            if (entry.ManaCostMaxPercent > 0) scalingCost = entry;
             MaxCD = (float)entry.BaseCooldown;
             MaxStack = entry.MaxCharges;
             if (Stack > MaxStack) Stack = MaxStack;
@@ -83,12 +84,16 @@ public abstract partial class ElainaSkill : ModSkill
         // 不修改正在进行的 CurrentCD / CooldownDuration：已开始的冷却继续，新一轮才使用新的基准 CD。
     }
 
-    private void RefreshMaxPercentMagicPointCost()
+    protected string ConfiguredDamageText(SkillValueKind kind) => TryGetConfiguredBalance(out var value)
+        ? SkillValueText.Damage(value.DamagePerHit, kind, value.FixedDamagePerHit, value.Investment.DamageBonusPercent)
+        : SkillValueText.Damage(0, kind);
+
+    // 与伤害共用起手快照。动作占用失败不扣费，支付失败不留下待发射的节点。
+    protected bool PayCast(KL.ActionsSystem.ActionModPlayer actions, SkillBalanceResult balance)
     {
-        // 模组加载阶段的技能实例挂在尚未初始化 ModPlayer 的玩家上，需安全跳过。
-        if (magicPointCostMaxPercent <= 0f || Player == null
-            || !Player.TryGetModPlayer(out ElainaAttributeModPlayer attributes)) return;
-        MagicPointCost = magicPointCostBase + attributes.MaxMagicPoint * magicPointCostMaxPercent / 100f;
+        if (Player.GetModPlayer<ElainaAttributeModPlayer>().ConsumeMagicPoint(balance.Investment.Cost, true, AllowsLifeConversion)) return true;
+        actions.InterruptCurrentAction();
+        return false;
     }
 
     protected virtual DamageClass SkillDamageClass => ModContent.GetInstance<ElainaBasicDamage>();
@@ -290,7 +295,6 @@ public abstract partial class ElainaSkill : ModSkill
         // 配置只在 Debug 下热重载，同步耗蓝、基准 CD 与层数上限；Release 配置加载后不变。
         ApplyBalanceConfiguration();
 #endif
-        RefreshMaxPercentMagicPointCost();
         return base.PreUpdateCD();
     }
 

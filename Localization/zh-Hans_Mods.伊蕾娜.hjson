@@ -2,26 +2,6 @@ ModName: 伊蕾娜
 EssencesItem: 纯净基石
 
 Buffs: {
-	WaterJourney: {
-		DisplayName: 水之旅途
-		Description: 已记录水元素
-	}
-
-	FireJourney: {
-		DisplayName: 火之旅途
-		Description: 已记录火元素
-	}
-
-	IceJourney: {
-		DisplayName: 冰之旅途
-		Description: 已记录冰元素
-	}
-
-	NextPage: {
-		DisplayName: 下一页
-		Description: 元素法术获得强化，{$Mods.伊蕾娜.SkillInfo.Snippets.MagicPoint}回复加快。施加或清除元素异常可续时
-	}
-
 	冻结: {
 		DisplayName: 冻结
 		// Description: Mods.伊蕾娜.Buffs.冻结.Description
@@ -195,7 +175,7 @@ Items: {
 			'''
 			魔法伤害提高10%
 			魔法暴击率提高5%
-			伊蕾娜的[klicon/16,0:伊蕾娜/Snippets/MagicStarIcon][c/4C91FF:魔力]上限增加20
+			伊蕾娜的{$Mods.伊蕾娜.SkillInfo.Snippets.MagicPoint}上限增加20
 			'''
 	}
 
@@ -566,7 +546,7 @@ ResourceDisplaySets: {
 		DisplayName: 伊蕾娜资源条
 		lifeText: 生命 {0}/{1}
 		manaText: 魔力 {0}/{1}
-		magicPointText: "[klicon/16,0:伊蕾娜/Snippets/MagicStarIcon][c/4C91FF:魔力] {0}/{1}"
+		magicPointText: "{$Mods.伊蕾娜.SkillInfo.Snippets.MagicPoint} {0}/{1}"
 		shieldText: 护盾 {0}/{1}
 	}
 }
@@ -604,6 +584,7 @@ Terms: {
 		Description:
 			'''
 			伊蕾娜开启灰之魔女后，施放技能所消耗的独特魔力。每1点原版最大魔力，以及灰之魔女减少的每1点生命上限，各提供1点上限。
+			部分魔法会额外消耗最大值的一定比例，等比例提高伤害。蓝色加号后的数值为额外消耗和伤害。
 			每秒自动回复{0}点＋最大值的{1:0.##}%，施法时也不会停止回复。施法、命中或受到伤害后{2}秒内视为战斗中；脱离战斗后，魔力恢复大幅提升，约{3:0.##}秒即可回满。
 			地图上若还有存活的Boss，始终不会视为脱离战斗。
 			'''

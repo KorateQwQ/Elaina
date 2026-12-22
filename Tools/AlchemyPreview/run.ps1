@@ -44,6 +44,7 @@ function Add-PreviewItem([string]$kind, [string]$path) {
     return $node
 }
 $null = Add-PreviewItem 'Compile' "$repo/Localization/UIText.cs"
+$null = Add-PreviewItem 'Compile' "$repo/Localization/MagicPowerStyle.cs"
 $null = Add-PreviewItem 'Compile' "$repo/Tools/LocalizationChecks/PreviewLocalization.cs.txt"
 $null = Add-PreviewItem 'Reference' "$Tml/Libraries/hjson/3.0.0/lib/netstandard1.3/Hjson.dll"
 foreach ($name in @('FNA','ReLogic')) { $null = Add-PreviewItem 'Reference' "$Tml/Libraries/$name/1.0.0/$name.dll" }

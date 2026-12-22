@@ -89,6 +89,7 @@ public class WaterBall : ElainaBasicProjectile
     {
         HoldDistance = 150;
         InfusionElement = new(ElementType.Water, SkillHitBalance.WaterBallBuildup);
+        BeginConversionGroup();
         Projectile.GetGlobalProjectile<ElementalGlobalProjectile>().BeginBuildupBatch();
         state = State.Hold;
         TrailLength = 30;

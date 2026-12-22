@@ -28,11 +28,20 @@ internal sealed class AlchemyPreviewGame : Game
         new GraphicsDeviceManager(this) { PreferredBackBufferWidth = 320, PreferredBackBufferHeight = 180,
             GraphicsProfile = GraphicsProfile.HiDef, SynchronizeWithVerticalRetrace = false };
         SDL.SDL_HideWindow(Window.Handle);
+        AssertHidden();
         IsFixedTimeStep = false;
+    }
+
+    private void AssertHidden()
+    {
+        var flags = (SDL.SDL_WindowFlags)SDL.SDL_GetWindowFlags(Window.Handle);
+        if (!flags.HasFlag(SDL.SDL_WindowFlags.SDL_WINDOW_HIDDEN) || flags.HasFlag(SDL.SDL_WindowFlags.SDL_WINDOW_SHOWN))
+            throw new InvalidOperationException($"离线炼金预览窗口意外显示：{flags}");
     }
 
     protected override void LoadContent()
     {
+        AssertHidden();
         Device = GraphicsDevice;
         Content.RootDirectory = Path.GetFullPath(Path.Combine(Repo, "../KL/Fonts"));
         KL.Drawing.FontManager.HarmonyOS_Sans_SC = new(Content.Load<DynamicSpriteFont>("HarmonyOS_Sans_SC"));
@@ -69,6 +78,7 @@ internal sealed class AlchemyPreviewGame : Game
 
     protected override void Update(GameTime gameTime)
     {
+        AssertHidden();
         if (done) return;
         done = true;
         string output = Path.Combine(Repo, ".vissandbox/alchemy-preview/output", Terraria.Localization.Language.Culture);
@@ -79,6 +89,7 @@ internal sealed class AlchemyPreviewGame : Game
             Directory.CreateDirectory(export);
             foreach (var material in AlchemyCatalog.Materials.Where(m => m.Art is null))
             {
+                AssertHidden();
                 var texture = VanillaItemTexture(material.ItemType);
                 using var stream = File.Create(Path.Combine(export, $"Item_{material.ItemType}.png"));
                 texture.SaveAsPng(stream, texture.Width, texture.Height);
@@ -144,6 +155,7 @@ internal sealed class AlchemyPreviewGame : Game
         foreach (var (width, height, uiScale) in displays)
         foreach (string scene in scenes)
         {
+            AssertHidden();
             using var target = new RenderTarget2D(Device, width, height);
             Device.SetRenderTarget(target);
             Device.Clear(new Color(20, 21, 28));
@@ -341,6 +353,8 @@ internal sealed class AlchemyPreviewGame : Game
         FocusScene = args.FirstOrDefault(a => a.StartsWith("--scene="))?[8..];
         ScrollOnly = args.Contains("--scroll-only");
         using var game = new AlchemyPreviewGame();
-        game.Run();
+        game.RunOneFrame();
+        game.AssertHidden();
+        if (!game.done) throw new InvalidOperationException("离线炼金预览未绘制。");
     }
 }
