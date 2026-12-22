@@ -13,7 +13,7 @@ namespace 伊蕾娜.ElainaAttribute;
 /// 在通用 RPG 属性组件中接入伊蕾娜魔力规则，上限由原版魔力和灰之魔女牺牲的生命换算。
 /// 急速与当前魔力共用继承得到的组件，本类只负责伊蕾娜的专属业务。
 /// </summary>
-public class ElainaAttributeModPlayer : RPGAttributeModPlayer
+public partial class ElainaAttributeModPlayer : RPGAttributeModPlayer
 {
     private float loadedMagicPoint;
     private double recoveryRemainder;

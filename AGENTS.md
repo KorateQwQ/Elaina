@@ -32,6 +32,7 @@
 
 ## 战斗特效（与 KL 共用）
 
+- 以后用 HTML 制作或预览特效时，默认使用[实时渲染](../KL/Drawing/VFX_DESIGN.md#html-特效实时预览与游戏接入)。网页负责交互，本机 FNA 按需调用与游戏共用的 C# 绘制、Shader 和后处理。图片序列只用于对照、回归或离线分享。
 - 设计或调整技能、弹幕、爆点、粒子和拖尾时，参考[共用特效设计指南](../KL/Drawing/VFX_DESIGN.md)。先确定起止、粒子运动与前后遮挡，再看原速演出和关键连续帧。
 - 涉及 KL Bloom 时以[当前请求与合成流程](../KL/Drawing/BLOOM_RENDERING.md)为准。通用经验在同级 KL 仓库维护，技能参数、试验和对照图留在对应工具目录。在 GitHub 上可直接阅读[特效指南](https://github.com/KorateQwQ/KorateLibrary/blob/main/Drawing/VFX_DESIGN.md)和 [Bloom 说明](https://github.com/KorateQwQ/KorateLibrary/blob/main/Drawing/BLOOM_RENDERING.md)。
 
