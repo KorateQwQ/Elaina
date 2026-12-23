@@ -1,5 +1,7 @@
 # 花蔓资源条
 
+`PortraitSource.png` 和 `MinimapFrame.png` 是预览输入。下文的对比图按需生成：在本目录用 Node 运行同名的 `*-study.cjs` 生成对应 PNG；`native-preview.png` 由下方验证流程中的 `verify.py` 生成。
+
 `bars.html` 是用户确认的视觉来源。正式入口是 `ElainaAttribute/ElainaPlayerResourceDisplaySet.cs`，
 共享绘制与状态分别在 `ResourceBarDrawing.cs`、`ResourceBarState.cs`。
 采用 A 款：生命条 262×8、魔力条 262×7，顶部 y=18/46，右侧预留 36 UI 像素。

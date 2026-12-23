@@ -11,3 +11,34 @@ logfile.txt
 *.csproj
 __pycache__/
 *.py[cod]
+
+# 只忽略预览输出；保留输入贴图、可编辑源稿和回归用的 before*.html。
+/Tools/GoldenShockwavePreview/beam-checks/
+/Tools/GoldenShockwavePreview/cross-preview/
+/Tools/GoldenShockwavePreview/contraction-frames/
+/Tools/GoldenShockwavePreview/scale-checks/*.jpg
+/Tools/GoldenShockwavePreview/scale-checks/*.png
+/Tools/GoldenShockwavePreview/trail-checks/*.png
+/Tools/GoldenShockwavePreview/*-preview.png
+/Tools/GoldenShockwavePreview/impact-star-contraction.gif
+/Tools/ResourceBarPreview/*-study.png
+/Tools/ResourceBarPreview/*-preview.png
+/Tools/ResourceBarPreview/charge-*.gif
+/Tools/ResourceBarPreview/charge-glow-sheet.png
+/Tools/WaterLaserPreview/output/clear-textures/*-comparison.png
+
+# 图标放大图和对比表。原尺寸候选图也可能是其他生成器的输入。
+/Tools/PotionPixel/output/*_Compare.png
+/Tools/PotionPixel/output/*_OnCard_x4.png
+/Tools/PotionPixel/output/*_Pixel_x8.png
+/Tools/PotionPixel/preview/*_Pixel_x8.png
+/Tools/CurioPixel/*/*_Review.png
+/Tools/BuffIcons/output/*-review.png
+/Tools/DollCommandIcons/output/**/_preview*.png
+/Tools/DollCommandIcons/output/pixel/_compare.png
+/Tools/DollPixel/output/*_x10.gif
+/Tools/DollPixel/output/*_x10.png
+/Tools/DollPixel/output/Outlined_Compare_x8.png
+/Tools/CooldownIcon/Preview.png
+/Tools/OblivionBookPixel/BookOfOblivion_Review.png
+/Tools/RightClickIcon/output/Preview.png
