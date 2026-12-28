@@ -1,5 +1,7 @@
 # 火焰射线 FNA 离线预览
 
+新做或调整光线消融按[共用手册的虹冕单挂标准](../../../KL/Drawing/VFX/Dissolve.md)验收。下文记录火焰射线自身的材质、头部、散逸粒子和距离测试；不要把其火星或具体时长当成其他光束的默认配置。
+
 当前预览入口与游戏一致，`DrawVisual2` 调用 `FireLaserBeamVisual`：保留 `Eff_Trail_1679` / `Eff_Trail_2014` 两层持续射线及 `wind3` 火焰头。下文的法球、缎带和圆柱火焰说明对应保留的旧 `DrawVisual`，当前入口不调用它们。
 
 入场在 24 个游戏 tick 内完成：先由零宽度展开，第 10 tick 达到 2.2 倍，保持 4 tick 后回落到原宽度。入场独立参数为 EntranceGrowTicks、EntrancePeakTick、EntrancePeakHoldTicks、EntrancePeakWidth。结束时伤害弹幕立即 Kill，通过 KL TrailManager 留下 42 tick 的世界坐标快照，复用 `Projectiles.After` Bloom；`FireLaserRelease.fx` 使用正式 `PerlinX`，按不同位置的噪声先收细再断成残余线段。噪声坐标固定，纹理仅按原速度的 30% 继续流动，头部按独立的 ReleaseHeadShrinkTicks 收缩。`LineSparkle` 从中心线的独立随机位置沿射线喷射方向前进，随机向两侧张开；少量局部聚集形成疏密变化，不绑定已结束的弹幕。游戏暂停时残影按 TrailManager 的游戏时间暂停，世界卸载时一并清理。

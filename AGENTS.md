@@ -32,9 +32,9 @@
 
 ## 战斗特效（与 KL 共用）
 
-- 以后用 HTML 制作或预览特效时，默认使用[实时渲染](../KL/Drawing/VFX_DESIGN.md#html-特效实时预览与游戏接入)。网页负责交互，本机 FNA 按需调用与游戏共用的 C# 绘制、Shader 和后处理。图片序列只用于对照、回归或离线分享。
-- 设计或调整技能、弹幕、爆点、粒子和拖尾时，参考[共用特效设计指南](../KL/Drawing/VFX_DESIGN.md)。先确定起止、粒子运动与前后遮挡，再看原速演出和关键连续帧。
-- 涉及 KL Bloom 时以[当前请求与合成流程](../KL/Drawing/BLOOM_RENDERING.md)为准。通用经验在同级 KL 仓库维护，技能参数、试验和对照图留在对应工具目录。在 GitHub 上可直接阅读[特效指南](https://github.com/KorateQwQ/KorateLibrary/blob/main/Drawing/VFX_DESIGN.md)和 [Bloom 说明](https://github.com/KorateQwQ/KorateLibrary/blob/main/Drawing/BLOOM_RENDERING.md)。
+- 制作或修改战斗特效前，从[共用战斗特效手册](../KL/Drawing/VFX_DESIGN.md)按任务阅读对应章节。通用规则只在 KL 手册维护，具体参数、实验与回归入口放在工具 README。
+- **光线消融默认采用已确认的虹冕单挂随机断裂。** 新做或调整激光、光柱、雷电及发光拖尾消融前，先读[光线消融标准](../KL/Drawing/VFX/Dissolve.md)并看连续帧。除非用户明确指定其他表现，否则不换束身、不停顿、不默认从断口喷粒子。
+- HTML 特效默认按[实时预览与验收](../KL/Drawing/VFX/Preview.md)用网页控制、本机 FNA 按需绘制。图片序列仅用于对照、回归或离线分享。涉及 KL Bloom 时以[当前请求与合成流程](../KL/Drawing/BLOOM_RENDERING.md)为准。GitHub 入口：[手册](https://github.com/KorateQwQ/KorateLibrary/blob/main/Drawing/VFX_DESIGN.md) · [Bloom](https://github.com/KorateQwQ/KorateLibrary/blob/main/Drawing/BLOOM_RENDERING.md)。
 
 ## UI 分辨率与栅格清晰度（与 KL 共用）
 
